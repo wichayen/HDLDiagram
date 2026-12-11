@@ -329,6 +329,102 @@ function renderSymbol(n: InstanceNodeGeom): string {
       o.push(`<path class="hdl-sym-open" d="M 0 40 L 7 46 L 0 52"/>`);
       break;
     }
+    // ---------------- Circuit & Electronic library ----------------
+    case "amplifier": {
+      o.push(lead(0, 24, 8, 24), lead(56, 24, w, 24));
+      o.push(`<path class="hdl-sym" d="M 8 4 L 56 24 L 8 44 Z"/>`);
+      break;
+    }
+    case "comparator": {
+      o.push(lead(0, 20, 8, 20), lead(0, 44, 8, 44));
+      o.push(`<path class="hdl-sym" d="M 8 2 L 66 32 L 8 62 Z"/>`);
+      o.push(lead(66, 32, w, 32));
+      o.push(pinText(12, 24, "−"), pinText(12, 48, "+"));
+      // Hysteresis glyph marks a comparator (vs. a linear op-amp).
+      o.push(`<path class="hdl-sym-thin" d="M 26 38 L 38 38 L 38 26 L 46 26 M 30 38 L 30 26 L 42 26"/>`);
+      break;
+    }
+    case "filter-lp":
+    case "filter-hp":
+    case "filter-bp": {
+      // Box with three stacked sine waves; struck-through waves mark the stop band (IEC 60617 style).
+      o.push(lead(0, 26, 6, 26), lead(62, 26, w, 26));
+      o.push(`<rect class="hdl-sym" x="6" y="2" width="56" height="48" rx="1"/>`);
+      const wave = (y: number) =>
+        `<path class="hdl-sym-thin" d="M 18 ${y} q 4 -6 8 0 t 8 0 t 8 0 t 8 0"/>`;
+      o.push(wave(14), wave(26), wave(38));
+      const strike = (y: number) =>
+        `<line class="hdl-sym-thin" x1="24" y1="${y + 4}" x2="44" y2="${y - 4}"/>`;
+      // Rows from top: high, mid, low frequency.
+      if (symbol === "filter-lp") o.push(strike(14));
+      if (symbol === "filter-hp") o.push(strike(38));
+      if (symbol === "filter-bp") o.push(strike(14), strike(38));
+      break;
+    }
+    case "mixer": {
+      o.push(lead(0, 28, 8, 28), lead(48, 28, w, 28), lead(28, 48, 28, h));
+      o.push(`<circle class="hdl-sym" cx="28" cy="28" r="20"/>`);
+      o.push(`<path class="hdl-sym-open" d="M 14 14 L 42 42 M 42 14 L 14 42"/>`);
+      break;
+    }
+    case "summer": {
+      o.push(lead(0, 28, 8, 28), lead(48, 28, w, 28), lead(28, 48, 28, h));
+      o.push(`<circle class="hdl-sym" cx="28" cy="28" r="20"/>`);
+      o.push(`<text class="hdl-conv-letter" x="28" y="34" text-anchor="middle">Σ</text>`);
+      break;
+    }
+    case "oscillator": {
+      o.push(lead(48, 28, w, 28));
+      o.push(`<circle class="hdl-sym" cx="28" cy="28" r="20"/>`);
+      o.push(`<path class="hdl-sym-open" d="M 14 28 q 3.5 -10 7 0 t 7 0 t 7 0 t 7 0"/>`);
+      break;
+    }
+    case "switch": {
+      o.push(lead(0, 22, 18, 22), lead(50, 22, w, 22));
+      o.push(`<circle class="hdl-sym" cx="18" cy="22" r="2.5"/>`, `<circle class="hdl-sym" cx="50" cy="22" r="2.5"/>`);
+      o.push(`<line class="hdl-lead" x1="20" y1="21" x2="48" y2="8"/>`);
+      // Control actuation (dashed) down to the ctrl pin.
+      o.push(`<line class="hdl-sym-dashed" x1="34" y1="15" x2="34" y2="${h}"/>`);
+      break;
+    }
+    case "regulator": {
+      o.push(`<rect class="hdl-sym" x="0" y="0" width="${w}" height="${h}" rx="1"/>`);
+      o.push(`<text class="hdl-conv-letter" x="${w / 2}" y="${h / 2 + 5}" text-anchor="middle">LDO</text>`);
+      o.push(pinText(5, 26, "in"), pinText(5, 50, "en"), pinText(w - 5, 26, "out", "end"), pinText(w - 5, 50, "pg", "end"));
+      break;
+    }
+    case "dcdc": {
+      o.push(`<rect class="hdl-sym" x="0" y="0" width="${w}" height="${h}" rx="1"/>`);
+      o.push(`<line class="hdl-sym-open" x1="${w}" y1="0" x2="0" y2="${h}"/>`);
+      o.push(`<text class="hdl-pin-text" x="${w * 0.36}" y="${h * 0.36}" text-anchor="middle">DC</text>`);
+      o.push(`<text class="hdl-pin-text" x="${w * 0.72}" y="${h * 0.82}" text-anchor="middle">DC</text>`);
+      o.push(pinText(5, 50, "en"));
+      break;
+    }
+    case "battery": {
+      o.push(lead(36, 28, w, 28));
+      // Two cells: long plate (+) and short thick plate (-).
+      o.push(`<line class="hdl-lead" x1="10" y1="10" x2="10" y2="46"/>`);
+      o.push(`<line class="hdl-plate" x1="18" y1="18" x2="18" y2="38"/>`);
+      o.push(`<line class="hdl-lead" x1="26" y1="10" x2="26" y2="46"/>`);
+      o.push(`<line class="hdl-plate" x1="34" y1="18" x2="34" y2="38"/>`);
+      o.push(lead(10, 28, 4, 28), lead(4, 28, 4, 52), lead(4, 52, 40, 52), lead(40, 52, 40, 28));
+      o.push(pinText(6, 8, "+"));
+      break;
+    }
+    case "sensor": {
+      o.push(`<rect class="hdl-sym" x="10" y="4" width="52" height="40" rx="8"/>`);
+      o.push(lead(62, 24, w, 24));
+      // Stimulus arrow entering from the outside world.
+      o.push(`<path class="hdl-sym-open" d="M 0 24 L 18 24 M 12 19 L 18 24 L 12 29"/>`);
+      o.push(`<text class="hdl-pin-text" x="40" y="28" text-anchor="middle">SNS</text>`);
+      break;
+    }
+    case "antenna": {
+      o.push(lead(22, 60, 22, 14));
+      o.push(`<path class="hdl-sym-open" d="M 6 2 L 22 20 L 38 2 Z"/>`);
+      break;
+    }
     default:
       o.push(`<rect class="hdl-block" x="0" y="0" width="${w}" height="${h}"/>`);
   }

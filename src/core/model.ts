@@ -49,7 +49,21 @@ export type SymbolKind =
   | "mux"
   | "opamp"
   | "adc"
-  | "dac";
+  | "dac"
+  | "amplifier"
+  | "comparator"
+  | "filter-lp"
+  | "filter-hp"
+  | "filter-bp"
+  | "mixer"
+  | "summer"
+  | "oscillator"
+  | "switch"
+  | "regulator"
+  | "dcdc"
+  | "battery"
+  | "sensor"
+  | "antenna";
 
 export interface ComponentDecl {
   name: string;

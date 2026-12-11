@@ -1,6 +1,6 @@
 node_modules/
 main.js
-preview.html
+preview*.html
 demo-vault/.obsidian/workspace*.json
 demo-vault/.obsidian/plugins/hdldiagram/main.js
 demo-vault/.obsidian/plugins/hdldiagram/styles.css
