@@ -182,6 +182,7 @@ begin
     U_CPU : cpu      port map ( clk => clk, reset_n => rst_n, irq => irq, data => ctrl, addr => addr );
     U_DMA : axi-dma  port map ( clk => clk, reset_n => rst_n, s_axis => stream, s_axi_lite => ctrl, m_axi => mem, irq => irq );
     U_MEM : memory   port map ( clk => clk, addr => addr, data => mem );
+    U_FPGA : fpga    port map ( clk => clk, reset_n => rst_n, host => ctrl );
 end diagram;
 
 layout is

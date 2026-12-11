@@ -1,19 +1,11 @@
-/* HDLDiagram: scale every diagram to the full note width (default is 1:1 with horizontal scroll). */
-
-/* Container: no horizontal scrollbar */
-.block-language-hdldiagram .hdldiagram-canvas {
-    overflow-x: hidden !important;
+/* HDLDiagram: default zoom of every diagram.
+   Values: fit (scale to the note width) or a percentage of the real size, e.g. 100, 75, 50.
+   The toolbar under each diagram (− / % / + / fit) still changes it per diagram while viewing. */
+body {
+    --hdl-zoom: fit;
 }
 
-/* Diagram fills 100% of the note width; height follows the aspect ratio */
-.block-language-hdldiagram svg.hdl-svg {
-    display: block !important;
-    width: 100% !important;
-    height: auto !important;
-    max-width: 100% !important;
-}
-
-/* Alternative: shrink wide diagrams only, keep small ones at their real size.
-   Replace the "width: 100% !important;" line above with:
-    width: auto !important;
-*/
+/* Per note: add `cssclasses: hdl-50` (or hdl-75, hdl-100) to the note's frontmatter. */
+.hdl-50  { --hdl-zoom: 50; }
+.hdl-75  { --hdl-zoom: 75; }
+.hdl-100 { --hdl-zoom: 100; }

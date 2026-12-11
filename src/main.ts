@@ -1,13 +1,14 @@
 // Obsidian adapter: registers the `hdldiagram` code block processor.
-import { MarkdownPostProcessorContext, Plugin } from "obsidian";
+import { MarkdownPostProcessorContext, MarkdownRenderChild, Plugin } from "obsidian";
 import { Diagnostic, renderHdlDiagram } from "./core";
+import { attachZoom } from "./zoom";
 
 export default class HDLDiagramPlugin extends Plugin {
   async onload() {
     this.registerMarkdownCodeBlockProcessor("hdldiagram", (source, el, ctx) => this.render(source, el, ctx));
   }
 
-  private async render(source: string, el: HTMLElement, _ctx: MarkdownPostProcessorContext) {
+  private async render(source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) {
     const root = el.createDiv({ cls: "hdldiagram" });
     try {
       const result = await renderHdlDiagram(source);
@@ -16,6 +17,10 @@ export default class HDLDiagramPlugin extends Plugin {
         const svg = doc.documentElement;
         const wrap = root.createDiv({ cls: "hdldiagram-canvas" });
         wrap.appendChild(document.importNode(svg, true));
+        // Zoom toolbar (−, %, +, fit); its resize observer stops when the block is unloaded.
+        const child = new MarkdownRenderChild(el);
+        child.register(attachZoom(wrap));
+        ctx.addChild(child);
       }
       this.renderDiagnostics(root, result.diagnostics, !result.svg);
     } catch (e) {
