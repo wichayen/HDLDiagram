@@ -59,6 +59,10 @@ function polyline(ps: Point[], cls: string): string {
  */
 /** Half the bus outer stroke width (styles.css .hdl-bus-outer: 12). */
 const BUS_HALF = 6;
+/** Width of each visible bus edge: (outer 12 - inner 8.6) / 2; equals .hdl-bus-arrow stroke-width. */
+const BUS_EDGE = 1.7;
+/** Bus arrowhead length; the shaft is trimmed by exactly this so it ends at the head base. */
+const BUS_HEAD_LEN = 17;
 
 function busHead(from: Point, tip: Point, len: number, half: number, shaftHalf: number): string {
   const d = Math.hypot(tip.x - from.x, tip.y - from.y) || 1;
@@ -68,7 +72,10 @@ function busHead(from: Point, tip: Point, len: number, half: number, shaftHalf: 
     x: tip.x - ux * back - uy * side,
     y: tip.y - uy * back + ux * side,
   });
-  const outline = [at(len, shaftHalf), at(len, half), tip, at(len, -half), at(len, -shaftHalf)];
+  // Outline starts on the centre line of each shaft edge and overlaps it a little,
+  // so the edge and the outline join as one stroke (no step, no gap).
+  const e = shaftHalf - BUS_EDGE / 2;
+  const outline = [at(len + 3, e), at(len, e), at(len, half), tip, at(len, -half), at(len, -e), at(len + 3, -e)];
   return (
     `<polygon class="hdl-bus-head-fill" points="${pts([at(len, half), tip, at(len, -half)])}"/>` +
     polyline(outline, "hdl-bus-arrow")
@@ -115,7 +122,7 @@ function renderNet(n: NetGeom, simple: boolean): string {
     // Diagram Bus: hollow block arrow (wide stroke with a background-colored core).
     // Arrowheads follow port direction: one at each receiving end (in / inout), none at out.
     // All outer strokes first so overlapping branches merge cleanly.
-    const trimmed = n.wires.map((w, i) => trimEnds(w, 15, receives(n.ends[i][0]), receives(n.ends[i][1])));
+    const trimmed = n.wires.map((w, i) => trimEnds(w, BUS_HEAD_LEN, receives(n.ends[i][0]), receives(n.ends[i][1])));
     for (const w of trimmed) o.push(polyline(w, "hdl-bus-outer"));
     for (const w of trimmed) o.push(polyline(w, "hdl-bus-inner"));
     const tips = new Set<string>();
@@ -123,7 +130,7 @@ function renderNet(n: NetGeom, simple: boolean): string {
       const k = `${Math.round(tip.x)},${Math.round(tip.y)}`;
       if (tips.has(k)) return;
       tips.add(k);
-      o.push(busHead(from, tip, 17, 14, BUS_HALF));
+      o.push(busHead(from, tip, BUS_HEAD_LEN, 14, BUS_HALF));
     };
     n.wires.forEach((w, i) => {
       if (receives(n.ends[i][0])) head(w[1], w[0]);
