@@ -6,10 +6,10 @@ import { findJunctions, layoutDiagram } from "../src/core/layout";
 
 /** Fan-in/fan-out diagram used by the placement tests: A, B -> C -> X, Y. */
 const placed = (layout: string) => `diagram "P" is
-  component S is port ( o : out flow ); end component;
-  component M is port ( a, b : in flow; x, y : out flow ); end component;
-  component D is port ( i : in flow ); end component;
-  signal f1, f2, f3, f4 : flow;
+  component S is port ( o : out bus ); end component;
+  component M is port ( a, b : in bus; x, y : out bus ); end component;
+  component D is port ( i : in bus ); end component;
+  signal f1, f2, f3, f4;
 begin
   A : S port map ( o => f1 );
   B : S port map ( o => f2 );
@@ -101,7 +101,7 @@ describe("parser", () => {
       end diagram;`);
     assert.equal(diagnostics.length, 0);
     assert.deepEqual(diagram!.signals.map((s) => s.name), ["a", "b", "v", "s"]);
-    assert.equal(diagram!.signals[3].type.kind, "bus");
+    assert.equal(diagram!.signals[3].type!.kind, "bus");
   });
 
   it("lexes hyphenated built-in names and layout directions", () => {
@@ -274,11 +274,11 @@ describe("layout and rendering", () => {
     assert.match(r.svg!, /data-instance="U_FIR"/);
   });
 
-  it("draws bus as a double line with an arrowhead at both ends", async () => {
+  it("draws bus as a hollow arrow with heads at inout ends", async () => {
     const r = await renderHdlDiagram(
       wrap(
         `U1 : A port map ( b => s ); U2 : B port map ( b => s );`,
-        `component A is port ( b : out bus ); end component; component B is port ( b : in bus ); end component; signal s : bus;`,
+        `component A is port ( b : inout bus ); end component; component B is port ( b : inout bus ); end component; signal s : bus;`,
       ),
     );
     assert.ok(r.svg);
@@ -311,30 +311,57 @@ describe("layout and rendering", () => {
     assert.ok(!r.svg!.includes("<script>"));
   });
 
-  it("draws flow as a one-way block arrow (head at the receiver only)", async () => {
+  it("draws an out -> in bus as a one-way arrow (head at the receiver only)", async () => {
     const r = await renderHdlDiagram(
       wrap(
         `U1 : A port map ( o => f ); U2 : B port map ( i => f );`,
-        `component A is port ( o : out flow ); end component; component B is port ( i : in flow ); end component; signal f : flow;`,
+        `component A is port ( o : out bus ); end component; component B is port ( i : in bus ); end component; signal f;`,
       ),
     );
     assert.ok(r.svg, JSON.stringify(r.diagnostics));
-    assert.equal((r.svg!.match(/hdl-flow-arrow/g) ?? []).length, 1);
+    assert.equal((r.svg!.match(/hdl-bus-arrow/g) ?? []).length, 1);
   });
 
-  it("rejects flow <-> bus connections", () => {
+  it("rejects bus <-> std_logic connections with a hint to drop the type", () => {
     const { errors } = errorsOf(
-      wrap(`U1 : A port map ( o => b );`, `component A is port ( o : out flow ); end component; signal b : bus;`),
+      wrap(`U1 : A port map ( o => b );`, `component A is port ( o : out bus ); end component; signal b : std_logic;`),
     );
     assert.equal(errors.length, 1);
+    assert.match(errors[0].message, /leave the type out \(signal b;\)/);
+  });
+
+  it("reports flow as removed and points to bus", () => {
+    for (const src of [
+      `diagram "X" is signal f : flow; begin end diagram;`,
+      `diagram "X" is component A is port ( o : out flow ); end component; begin end diagram;`,
+    ]) {
+      assert.match(parse(src).diagnostics[0].message, /'flow' was removed\. Use bus/);
+    }
+  });
+
+  it("infers an untyped signal's type from its ports", async () => {
+    const decls = `
+      component A is port ( o : out bus; v : out std_logic_vector(7 downto 0) ); end component;
+      component B is port ( i : in bus; w : in std_logic_vector(7 downto 0) ); end component;
+      component C is port ( i : in std_logic ); end component;
+      signal f, d;`;
+    const body = `U1 : A port map ( o => f, v => d ); U2 : B port map ( i => f, w => d );`;
+    const ok = errorsOf(wrap(body, decls));
+    assert.equal(ok.errors.length, 0, JSON.stringify(ok.errors));
+    const r = await renderHdlDiagram(wrap(body, decls));
+    assert.equal((r.svg!.match(/hdl-bus-arrow/g) ?? []).length, 1);
+    assert.match(r.svg!, /hdl-wire-vector/);
+    // Ports that disagree: the first port decides, the other one is reported.
+    const bad = errorsOf(wrap(`U1 : A port map ( o => f ); U3 : C port map ( i => f );`, decls));
+    assert.ok(bad.errors.some((e) => /U3\.i: .*type taken from U1\.o.* is bus/.test(e.message)), JSON.stringify(bad.errors));
   });
 
   it("simple style renders label-only boxes with straight arrows and custom labels", async () => {
     const src = `diagram "S" is
-      component A is port ( o : out flow ); end component;
-      component B is port ( i1 : in flow; i2 : in flow ); end component;
-      component C is port ( o : out flow ); end component;
-      signal f1, f2 : flow;
+      component A is port ( o : out bus ); end component;
+      component B is port ( i1 : in bus; i2 : in bus ); end component;
+      component C is port ( o : out bus ); end component;
+      signal f1, f2;
     begin
       SENSOR_ONE : A port map ( o => f1 );
       SENSOR_TWO : C port map ( o => f2 );
@@ -352,7 +379,7 @@ describe("layout and rendering", () => {
     assert.ok(!r.svg!.includes("hdl-port-label"), "simple style hides port names");
     assert.ok(!r.svg!.includes("hdl-net-label"), "simple style hides wire labels");
     // Both arrows should run straight into CTRL.
-    for (const m of r.svg!.matchAll(/<polyline class="hdl-flow-outer" points="([^"]+)"/g)) {
+    for (const m of r.svg!.matchAll(/<polyline class="hdl-bus-outer" points="([^"]+)"/g)) {
       assert.equal(m[1].split(" ").length, 2, `bent arrow: ${m[1]}`);
     }
   });

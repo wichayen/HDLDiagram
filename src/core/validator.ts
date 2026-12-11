@@ -8,6 +8,7 @@ import {
   PortDecl,
   SignalDecl,
   SourceLoc,
+  TypedSignal,
   TypeRef,
   typeToString,
   vectorWidth,
@@ -26,7 +27,7 @@ export interface NetEndpoint {
 }
 
 export interface Net {
-  signal: SignalDecl;
+  signal: TypedSignal;
   endpoints: NetEndpoint[];
 }
 
@@ -87,10 +88,11 @@ export function validate(d: Diagram): ValidationResult {
   }
 
   // Signals
-  const signals = new Map<string, SignalDecl>();
+  // Typed copies; the parsed diagram is left unchanged.
+  const signals = new Map<string, TypedSignal>();
   for (const s of d.signals) {
     if (signals.has(s.name)) err(`Signal '${s.name}' is declared more than once.`, s.loc);
-    else signals.set(s.name, s);
+    else signals.set(s.name, s.type ? { ...s, type: s.type, inferred: false } : { ...s, type: { kind: "std_logic" }, inferred: true });
   }
 
   // Instances and port maps
@@ -98,6 +100,22 @@ export function validate(d: Diagram): ValidationResult {
   const instNames = new Set<string>();
   const endpoints = new Map<string, NetEndpoint[]>();
   const referenced = new Set<string>();
+
+  // Untyped signals (`signal x;`) take the type of the first port they connect to.
+  // Analog library pins count as std_logic; unconnected untyped signals default to std_logic.
+  const typeSource = new Map<string, string>();
+  for (const inst of d.instances) {
+    const comp = local.get(inst.component) ?? lookupBuiltin(inst.component);
+    if (!comp) continue;
+    for (const a of inst.assocs) {
+      const sig = signals.get(a.signal);
+      const port = comp.ports.find((p) => p.name === a.port);
+      if (!sig || !port || sig.inferred === false || typeSource.has(sig.name)) continue;
+      sig.type = port.type.kind === "analog" ? { kind: "std_logic" } : port.type;
+      typeSource.set(sig.name, `${inst.name}.${port.name}`);
+    }
+  }
+  for (const s of signals.values()) if (s.inferred && !typeSource.has(s.name)) s.type = { kind: "std_logic" };
 
   for (const inst of d.instances) {
     if (instNames.has(inst.name)) err(`Instance name '${inst.name}' is used more than once.`, inst.loc);
@@ -128,7 +146,7 @@ export function validate(d: Diagram): ValidationResult {
           : "";
         err(`Component '${comp.name}' has no port '${a.port}'. Available ports: ${known}.${hint}`, a.portLoc);
       }
-      if (!sig) err(`Signal '${a.signal}' is not declared. Add 'signal ${a.signal} : <type>;'.`, a.signalLoc);
+      if (!sig) err(`Signal '${a.signal}' is not declared. Add 'signal ${a.signal};'.`, a.signalLoc);
       if (!port || !sig) continue;
       if (attempted.has(a.port)) {
         err(`Port '${a.port}' is mapped more than once in instance '${inst.name}'.`, a.portLoc);
@@ -137,8 +155,10 @@ export function validate(d: Diagram): ValidationResult {
       attempted.add(a.port);
       const problem = checkTypes(port.type, sig.type);
       if (problem) {
+        const src = sig.inferred ? ` (type taken from ${typeSource.get(sig.name)})` : "";
+        const hint = sig.inferred ? "" : ` Or leave the type out (signal ${sig.name};) to take it from the ports.`;
         err(
-          `Type mismatch on ${inst.name}.${a.port}: port is ${typeToString(port.type)} but signal '${sig.name}' is ${typeToString(sig.type)} (${problem}).`,
+          `Type mismatch on ${inst.name}.${a.port}: port is ${typeToString(port.type)} but signal '${sig.name}'${src} is ${typeToString(sig.type)} (${problem}).${hint}`,
           a.signalLoc,
         );
         continue;
@@ -163,8 +183,7 @@ export function validate(d: Diagram): ValidationResult {
 
   // Net-level rules
   const nets: Net[] = [];
-  for (const s of d.signals) {
-    if (signals.get(s.name) !== s) continue; // duplicate
+  for (const s of signals.values()) {
     const eps = endpoints.get(s.name) ?? [];
     if (eps.length === 0 && !referenced.has(s.name)) warn(`Signal '${s.name}' is declared but not connected.`, s.loc);
     // Diagram Bus signals are exempt from driver checks (spec §4.8).

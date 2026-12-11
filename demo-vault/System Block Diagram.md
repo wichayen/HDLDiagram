@@ -189,5 +189,5 @@ end diagram;
 ## Notes
 
 - `pgood` is an output of the power stage that nothing inside the diagram consumes, so it is drawn as an off-diagram connector. The same applies to `sys_pwr_en`, which comes from outside the board.
-- All interfaces use `bus`, so each one is drawn as a double line with arrowheads at both ends. The protocol name lives in the signal name (e.g. `rgmii_bus`), not in the type.
+- All interfaces use `bus`, so each one is drawn as a hollow block arrow; arrowheads sit at the `in`/`inout` ports. The protocol name lives in the signal name (e.g. `rgmii_bus`), not in the type.
 - Move the blocks with a `layout is ... end layout;` block if a different arrangement is preferred. This changes only the presentation, not the structure.

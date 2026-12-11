@@ -2,7 +2,7 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import { NODE_GAP, Neighbour, NodeShape, PlacedPort, Side, shapeFor, sidesFor, textWidth } from "./geometry";
-import { LayoutDirection, LayoutNodeSpec, PortDecl, RoutingMode, SignalDecl } from "./model";
+import { LayoutDirection, LayoutNodeSpec, PortDecl, RoutingMode, TypedSignal } from "./model";
 import { Net, ResolvedDiagram, ResolvedInstance } from "./validator";
 
 export interface Point {
@@ -38,7 +38,7 @@ export interface TerminalNodeGeom {
   y: number;
   width: number;
   height: number;
-  signal: SignalDecl;
+  signal: TypedSignal;
   /** Side of the terminal where the wire attaches. */
   side: Side;
   /** "in": signal enters the diagram here; "out": signal leaves. */
@@ -48,7 +48,7 @@ export interface TerminalNodeGeom {
 export type NodeGeom = InstanceNodeGeom | TerminalNodeGeom;
 
 export interface NetGeom {
-  signal: SignalDecl;
+  signal: TypedSignal;
   /** Each wire is a polyline from one attachment point to another. */
   wires: Point[][];
   /** Role of the first and last point of each wire (parallel to `wires`). */
@@ -660,7 +660,7 @@ export function displayLabel(rd: ResolvedDiagram, ri: ResolvedInstance): string 
 }
 
 /** Text shown inside a terminal: signal name, plus width for vectors. */
-export function terminalText(s: SignalDecl): string {
+export function terminalText(s: TypedSignal): string {
   const t = s.type;
   return t.kind === "std_logic_vector" && t.range ? `${s.name} [${t.range.left}:${t.range.right}]` : s.name;
 }

@@ -120,7 +120,7 @@ end layout;
 
 ## 3. Diagram Bus: CPU and memory
 
-`bus` is a visual type: arrowheads appear at both ends even though `addr` is `out` on the CPU and `in` on the RAM.
+`bus` is drawn as a hollow block arrow. Arrowheads follow the port directions: `data` is `inout` on both sides (arrowheads at both ends), `addr` is `out` on the CPU and `in` on the RAM (one-way arrow into the RAM).
 
 ```hdldiagram
 diagram "CPU and Memory" is

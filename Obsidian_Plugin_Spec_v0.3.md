@@ -15,13 +15,13 @@
 |---|---|---|
 | Naming | Plugin and language both called "EngDraw"; code fence `engdraw` | Plugin and language both called **HDLDiagram**; code fence `hdldiagram`; "EngDraw" retired (§1.1) |
 | Signal types | `std_logic`, `std_logic_vector` | Adds **`bus`**, a visual-only Diagram Bus type (§4.3) |
-| Signal rendering | Bus "visually distinguishable" (unspecified) | Fixed visual rules for each type: normal line / thick line + width label / double line with arrowheads at both ends (§7.2) |
+| Signal rendering | Bus "visually distinguishable" (unspecified) | Fixed visual rules for each type: normal line / thick line + width label / hollow block arrow with arrowheads at receiving ports (§7.2) |
 | Component library | Short candidate list | **Standard Component Library**: 3 groups, component definition = ports + symbol, MVP shortlist, built-in vs. custom resolution (§5) |
 | Built-in usage | Implied | Built-in components can be instantiated **without** a local `component` declaration (§4.5, §5.4) |
 | Name conflicts | Not addressed | Resolution rule for custom vs. built-in names (§5.5) |
 | Validation | Types: `std_logic`, `std_logic_vector` | Adds `bus` compatibility and direction rules (§4.8) |
 | Architecture | — | Adds `library/` module (§8.2) |
-| Flow type | — | **(Proposed)** `flow`: one-way Diagram Flow block arrow (§4.3.1) |
+| Signal type | Required | Optional: `signal x;` takes its type from the connected ports (§4.4) |
 | Profile | `profile: x` at the top of the diagram | `profile : x;` in the layout block; default `system` (§3) |
 | Structure | `diagram "..." { ... }`, every scope closed with `end;` | **VHDL architecture style**: `diagram "..." is` / `begin` / `end diagram;`, `end component;`, `layout is ... end layout;` (§2.3, §4.1, §6.1) |
 | Presentation style | — | **(Proposed)** `style : simple;` and per-instance `label` (§6.5) |
@@ -265,24 +265,18 @@ Rules:
 - `bus` is a **visual type** only. It expresses "this connection is a bus" without stating width or internal structure.
 - `bus` takes no width or range.
 - `bus` is **not** tied to any protocol (AXI, SPI, PCIe, etc.). Protocol is a separate concept and is out of scope.
-- `bus` is always drawn as a **bidirectional** connection: arrowheads at both ends, regardless of the `in`, `out`, or `inout` direction of the connected ports.
+- `bus` is drawn as a **hollow block arrow**. Arrowheads follow the port directions: one at each receiving port (`in` or `inout`), none at an `out` port. So `out` → `in` is a one-way arrow (*Sensor ⇒ MCU*), and `inout` ↔ `inout` has arrowheads at both ends.
+- **(Proposed)** This replaces the earlier rule "arrowheads at both ends, always" and the separate `flow` type, which was removed: the arrow is defined by the ports, not by a second type.
 - The specification refers to it as a **Diagram Bus**, not an electrical bus, so it is not mistaken for a model of electrical behavior or bus protocol.
 - MVP scope: `bus` does not group, split, or reference other signals. Grouped buses (combining or breaking out sub-signals) may be considered later.
 
-#### 4.3.1 `flow` — Diagram Flow **(Proposed)**
+Example of a one-way textbook arrow:
 
-```text
-signal sensor_data : flow;
+```vhdl
+component Light_Sensor is port ( level : out bus ); end component;
+component MCU          is port ( light : in  bus ); end component;
+signal sensor_data;          -- untyped: bus, from the ports; drawn Sensor => MCU
 ```
-
-`flow` covers the one-way "fat arrow" used in textbook system block diagrams (e.g. *Sensor ⇒ MCU ⇒ Display*). `bus` cannot express this, because a Diagram Bus always has arrowheads at both ends.
-
-Rules:
-
-- `flow` is a **visual type** only. It takes no width and is tied to no protocol.
-- It is drawn as a hollow block arrow (double line) with **one arrowhead at each receiving end**. Receivers are `in` ports and `inout` ports; `out` ports get no arrowhead.
-- `flow` connects only to `flow` (like `bus`, it does not mix with other types).
-- The multiple-driver rule applies, as for `std_logic`.
 
 Choosing between types:
 
@@ -302,6 +296,12 @@ signal adc_clk  : std_logic;
 signal sys_clk  : std_logic;
 signal adc_data : std_logic_vector(11 downto 0);
 signal data_bus : bus;
+```
+
+The type may be omitted (`signal x;`). The signal then takes the type of the first port it connects to; other ports must match it, or an error names both ports. An untyped signal that connects to no port is `std_logic`.
+
+```vhdl
+signal motor_cmd;            -- type from the ports
 ```
 
 A signal is a logical connection net. The renderer may draw one or more connected line segments to represent it.
@@ -426,7 +426,7 @@ begin
 end diagram;
 ```
 
-Both `data_bus` and `addr_bus` render as double lines with arrowheads at both ends, even though `addr` is `out` on the CPU and `in` on the RAM.
+`data_bus` connects two `inout` ports, so it has arrowheads at both ends. `addr` is `out` on the CPU and `in` on the RAM, so `addr_bus` is a one-way arrow into the RAM.
 
 ### 4.8 Port-map validation rules
 
@@ -698,7 +698,7 @@ Routing modes:
 - `straight`
 - `polyline`
 
-Diagram Bus connections must be routed with enough clearance for the double-line style and the arrowheads at both ends.
+Diagram Bus connections must be routed with enough clearance for the block-arrow style and its arrowheads.
 
 ### 6.5 Presentation style **(Proposed)**
 
@@ -711,7 +711,7 @@ end layout;
 
 | Style | Blocks | Wires |
 |---|---|---|
-| `classic` (default) | Instance name, component type, pins and port names | Signal labels; arrowheads only on `bus` and `flow` |
+| `classic` (default) | Instance name, component type, pins and port names | Signal labels; arrowheads only on `bus` |
 | `simple` | Plain box with one centred label; unused ports hidden | No signal labels; thin lines get an arrowhead at `in` ports |
 
 Rules:
@@ -778,15 +778,14 @@ The default appearance should resemble professional engineering documentation ra
 |---|---|---|---|
 | `std_logic` | Normal (thin) single line | Signal name | None |
 | `std_logic_vector` | Thick single line | Signal name and **width label** (e.g. `[11:0]` or `12`) | None |
-| `bus` | **Double (parallel) line** | Signal name | **Both ends, always** |
-| `flow` **(Proposed)** | **Wide hollow block arrow** | Signal name (classic style) | **Receiving end(s) only** |
+| `bus` | **Hollow block arrow** (wide double line) | Signal name | **Each receiving port** (`in`, `inout`); none at `out` |
 
 In `style : simple` (§6.5), `std_logic` and `std_logic_vector` lines also get a small filled arrowhead at each `in` port, and wire labels are hidden.
 
 Rules:
 
 - The three styles must be distinguishable without color (line weight and line count, not color alone).
-- Diagram Bus arrowheads do not depend on port direction (`in`, `out`, `inout`).
+- Diagram Bus arrowheads follow port direction: `in` and `inout` ports receive an arrowhead, `out` ports do not.
 - When a `bus` signal connects more than two instances, each endpoint at a port gets an arrowhead. Junction style follows the general branching decision in §13.
 - The width-label format for `std_logic_vector` is finalized in the renderer and applied consistently.
 
@@ -1065,7 +1064,7 @@ The first release is acceptable when all of the following work:
 8. An instance can map its ports to declared signals using `port map`.
 9. The parser accepts `end;`, `end <keyword>;` and `end <keyword> <name>;` consistently.
 10. Shared signals are rendered as shared connections.
-11. `std_logic`, `std_logic_vector`, and `bus` render with their distinct styles (§7.2), including the width label and the double line with arrowheads at both ends.
+11. `std_logic`, `std_logic_vector`, and `bus` render with their distinct styles (§7.2), including the width label and the hollow block arrow with arrowheads at receiving ports.
 12. Unknown components, ports, or signals produce understandable errors.
 13. Basic direction, type, and vector-width mismatches are detected.
 14. Custom components render as readable blocks; built-in components render with their symbols.

@@ -89,35 +89,24 @@ function renderNet(n: NetGeom, simple: boolean): string {
   const name = esc(n.signal.name);
   const o: string[] = [`<g class="hdl-net hdl-net-${kind}" data-signal="${name}">`];
 
-  if (kind === "flow") {
-    // Diagram Flow: hollow block arrow, one head at each receiving end.
-    const trimmed = n.wires.map((w, i) => trimEnds(w, 15, receives(n.ends[i][0]), receives(n.ends[i][1])));
-    for (const w of trimmed) o.push(polyline(w, "hdl-flow-outer"));
-    for (const w of trimmed) o.push(polyline(w, "hdl-flow-inner"));
-    n.wires.forEach((w, i) => {
-      if (receives(n.ends[i][0])) o.push(arrowHead(w[1], w[0], 17, 14, "hdl-flow-arrow"));
-      if (receives(n.ends[i][1])) o.push(arrowHead(w[w.length - 2], w[w.length - 1], 17, 14, "hdl-flow-arrow"));
-    });
-  } else if (kind === "bus") {
-    // Double line: wide stroke, then a narrower background-colored stroke on top.
+  if (kind === "bus") {
+    // Diagram Bus: hollow block arrow (wide stroke with a background-colored core).
+    // Arrowheads follow port direction: one at each receiving end (in / inout), none at out.
     // All outer strokes first so overlapping branches merge cleanly.
-    const trimmed = n.wires.map((w) => trimEnds(w, 9));
+    const trimmed = n.wires.map((w, i) => trimEnds(w, 15, receives(n.ends[i][0]), receives(n.ends[i][1])));
     for (const w of trimmed) o.push(polyline(w, "hdl-bus-outer"));
     for (const w of trimmed) o.push(polyline(w, "hdl-bus-inner"));
-    // Arrowheads at both ends of every wire, regardless of port direction (spec §4.3).
     const tips = new Set<string>();
-    for (const w of n.wires) {
-      const ends: [Point, Point][] = [
-        [w[1], w[0]],
-        [w[w.length - 2], w[w.length - 1]],
-      ];
-      for (const [from, tip] of ends) {
-        const k = `${Math.round(tip.x)},${Math.round(tip.y)}`;
-        if (tips.has(k)) continue;
-        tips.add(k);
-        o.push(arrowHead(from, tip));
-      }
-    }
+    const head = (from: Point, tip: Point) => {
+      const k = `${Math.round(tip.x)},${Math.round(tip.y)}`;
+      if (tips.has(k)) return;
+      tips.add(k);
+      o.push(arrowHead(from, tip, 17, 14, "hdl-bus-arrow"));
+    };
+    n.wires.forEach((w, i) => {
+      if (receives(n.ends[i][0])) head(w[1], w[0]);
+      if (receives(n.ends[i][1])) head(w[w.length - 2], w[w.length - 1]);
+    });
   } else {
     const cls = kind === "std_logic_vector" ? "hdl-wire hdl-wire-vector" : "hdl-wire hdl-wire-single";
     for (const w of n.wires) o.push(polyline(w, cls));
