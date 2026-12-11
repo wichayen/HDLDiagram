@@ -27,7 +27,7 @@ begin
 end diagram;
 
 layout is
-    profile : circuit;
+    style : schematic;
 end layout;
 ```
 
@@ -85,7 +85,7 @@ begin
 end diagram;
 
 layout is
-    profile : circuit;
+    style : schematic;
 end layout;
 ```
 
@@ -106,7 +106,7 @@ begin
 end diagram;
 
 layout is
-    profile : circuit;
+    style : schematic;
 end layout;
 ```
 
@@ -122,7 +122,7 @@ begin
 end diagram;
 
 layout is
-    profile : circuit;
+    style : schematic;
 end layout;
 ```
 
@@ -155,7 +155,7 @@ begin
 end diagram;
 
 layout is
-    profile : circuit;
+    style : schematic;
 end layout;
 ```
 
@@ -186,6 +186,6 @@ begin
 end diagram;
 
 layout is
-    profile : fpga;
+    style : rtl;
 end layout;
 ```

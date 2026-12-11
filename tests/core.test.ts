@@ -2,7 +2,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { listBuiltins, parse, renderHdlDiagram, validate } from "../src/core";
-import { findJunctions, layoutDiagram } from "../src/core/layout";
+import { findJunctions, layoutDiagram, routeOrthogonal } from "../src/core/layout";
+
+/** Render, with the embedded <style> removed so class-name checks see only the drawing. */
+const render = async (src: string) => {
+  const r = await renderHdlDiagram(src);
+  return { ...r, svg: r.svg?.replace(/<style>[\s\S]*?<\/style>/, "") };
+};
 
 /** Fan-in/fan-out diagram used by the placement tests: A, B -> C -> X, Y. */
 const placed = (layout: string) => `diagram "P" is
@@ -62,7 +68,7 @@ begin
 end diagram;
 
 layout is
-    profile : fpga;
+    style : rtl;
 end layout;`;
 
 const errorsOf = (src: string) => {
@@ -79,7 +85,7 @@ describe("parser", () => {
     assert.equal(diagnostics.length, 0);
     assert.ok(diagram);
     assert.equal(diagram.title, "FPGA FM Receiver");
-    assert.equal(diagram.profile, "fpga");
+    assert.equal(diagram.layout.style, "rtl");
     assert.deepEqual(diagram.components.map((c) => c.name), ["ADC_Interface", "FIR_Filter"]);
     assert.equal(diagram.signals.length, 4);
     assert.deepEqual(diagram.signals[2].type, {
@@ -137,12 +143,16 @@ describe("parser", () => {
     assert.equal(diagram!.instances[0].component, "A");
   });
 
-  it("reads profile from the layout block (default system) and rejects it before begin", () => {
-    assert.equal(parse(`diagram "X" is begin end diagram;`).diagram!.profile, "system");
-    const bad = parse(`diagram "X" is profile : fpga; begin end diagram;`);
-    assert.ok(bad.diagnostics.some((d) => /'profile' is a layout setting/.test(d.message)));
-    const unknown = parse(`diagram "X" is begin end diagram; layout is profile : asic; end layout;`);
-    assert.ok(unknown.diagnostics.some((d) => /Unknown profile 'asic'/.test(d.message)));
+  it("reads style (default classic) and points old 'profile' code to the matching style", () => {
+    assert.equal(parse(`diagram "X" is begin end diagram;`).diagram!.layout.style, "classic");
+    for (const st of ["simple", "schematic", "rtl"]) {
+      assert.equal(parse(`diagram "X" is begin end diagram; layout is style : ${st}; end layout;`).diagram!.layout.style, st);
+    }
+    const msg = (src: string) => parse(src).diagnostics.map((d) => d.message).join("\n");
+    assert.match(msg(`diagram "X" is profile : fpga; begin end diagram;`), /'profile' was removed/);
+    assert.match(msg(`diagram "X" is begin end diagram; layout is profile : circuit; end layout;`), /Use style : schematic/);
+    assert.match(msg(`diagram "X" is begin end diagram; layout is profile : fpga; end layout;`), /Use style : rtl/);
+    assert.match(msg(`diagram "X" is begin end diagram; layout is style : asic; end layout;`), /Unknown style 'asic'.*classic, simple, schematic, rtl/);
   });
 
   it("accepts the layout block before begin or after end diagram, but only once", () => {
@@ -266,7 +276,7 @@ describe("validator", () => {
 
 describe("layout and rendering", () => {
   it("renders the spec example to SVG with typed wires", async () => {
-    const r = await renderHdlDiagram(FM);
+    const r = await render(FM);
     assert.ok(r.svg, JSON.stringify(r.diagnostics));
     assert.match(r.svg!, /^<svg /);
     assert.match(r.svg!, /hdl-wire-vector/);
@@ -275,7 +285,7 @@ describe("layout and rendering", () => {
   });
 
   it("draws bus as a hollow arrow with heads at inout ends", async () => {
-    const r = await renderHdlDiagram(
+    const r = await render(
       wrap(
         `U1 : A port map ( b => s ); U2 : B port map ( b => s );`,
         `component A is port ( b : inout bus ); end component; component B is port ( b : inout bus ); end component; signal s : bus;`,
@@ -288,7 +298,7 @@ describe("layout and rendering", () => {
   });
 
   it("produces only orthogonal wire segments", async () => {
-    const r = await renderHdlDiagram(FM);
+    const r = await render(FM);
     for (const m of r.svg!.matchAll(/<polyline class="hdl-wire[^"]*" points="([^"]+)"/g)) {
       const pts = m[1].split(" ").map((s) => s.split(",").map(Number));
       for (let i = 0; i < pts.length - 1; i++) {
@@ -300,13 +310,13 @@ describe("layout and rendering", () => {
   });
 
   it("returns diagnostics instead of throwing for invalid input", async () => {
-    const r = await renderHdlDiagram(`diagram "X" { this is not valid`);
+    const r = await render(`diagram "X" { this is not valid`);
     assert.equal(r.svg, undefined);
     assert.ok(r.diagnostics.length > 0);
   });
 
   it("escapes text in the SVG output", async () => {
-    const r = await renderHdlDiagram(`diagram "<script>" is begin end diagram;`);
+    const r = await render(`diagram "<script>" is begin end diagram;`);
     assert.ok(r.svg);
     assert.ok(!r.svg!.includes("<script>"));
   });
@@ -316,14 +326,14 @@ describe("layout and rendering", () => {
       component A is port ( o : out std_logic; v : out std_logic_vector(3 downto 0); t : inout std_logic ); end component;
       component B is port ( i : in std_logic; v : in std_logic_vector(3 downto 0); t : inout std_logic ); end component;
       signal s, d, x;`;
-    const r = await renderHdlDiagram(wrap(`U1 : A port map ( o => s, v => d, t => x ); U2 : B port map ( i => s, v => d, t => x );`, decls));
+    const r = await render(wrap(`U1 : A port map ( o => s, v => d, t => x ); U2 : B port map ( i => s, v => d, t => x );`, decls));
     assert.ok(r.svg, JSON.stringify(r.diagnostics));
     // s: 1 (out -> in), d: 1 (out -> in), x: 2 (inout <-> inout)
     assert.equal((r.svg!.match(/hdl-wire-arrow/g) ?? []).length, 4);
   });
 
   it("draws an out -> in bus as a one-way arrow (head at the receiver only)", async () => {
-    const r = await renderHdlDiagram(
+    const r = await render(
       wrap(
         `U1 : A port map ( o => f ); U2 : B port map ( i => f );`,
         `component A is port ( o : out bus ); end component; component B is port ( i : in bus ); end component; signal f;`,
@@ -359,7 +369,7 @@ describe("layout and rendering", () => {
     const body = `U1 : A port map ( o => f, v => d ); U2 : B port map ( i => f, w => d );`;
     const ok = errorsOf(wrap(body, decls));
     assert.equal(ok.errors.length, 0, JSON.stringify(ok.errors));
-    const r = await renderHdlDiagram(wrap(body, decls));
+    const r = await render(wrap(body, decls));
     assert.equal((r.svg!.match(/hdl-bus-arrow/g) ?? []).length, 1);
     assert.match(r.svg!, /hdl-wire-vector/);
     // Ports that disagree: the first port decides, the other one is reported.
@@ -382,7 +392,7 @@ describe("layout and rendering", () => {
       style : simple;
       CTRL ( label => "Arduino Uno" );
     end layout;`;
-    const r = await renderHdlDiagram(src);
+    const r = await render(src);
     assert.ok(r.svg, JSON.stringify(r.diagnostics));
     assert.match(r.svg!, /hdl-style-simple/);
     assert.match(r.svg!, />SENSOR ONE</);
@@ -454,7 +464,7 @@ describe("layout and rendering", () => {
     begin
       U1 : Pre_Amp port map ( mic => a, gain => g, line_out => b );
     end diagram;`;
-    const r = await renderHdlDiagram(src);
+    const r = await render(src);
     assert.ok(r.svg, JSON.stringify(r.diagnostics));
     assert.equal(r.diagnostics.filter((d) => d.severity === "error").length, 0);
     assert.match(r.svg!, /hdl-icon-amplifier/);
@@ -473,7 +483,7 @@ describe("layout and rendering", () => {
   it("size applies to library blocks too", async () => {
     const src = `diagram "W" is signal a, b : std_logic; begin U1 : gate-not port map ( a => a, y => b ); end diagram;
       layout is U1 ( size => (240, 170) ); end layout;`;
-    const r = await renderHdlDiagram(src);
+    const r = await render(src);
     assert.match(r.svg!, /class="hdl-block" x="0" y="0" width="240" height="170"/);
   });
 
@@ -487,7 +497,7 @@ describe("layout and rendering", () => {
         })
         .join("\n");
       const map = c.ports.map((p) => `${p.name} => s_${p.name}`).join(", ");
-      const r = await renderHdlDiagram(wrap(`U1 : ${c.name} port map ( ${map} );`, sigs));
+      const r = await render(wrap(`U1 : ${c.name} port map ( ${map} );`, sigs));
       assert.ok(r.svg, `${c.name}: ${JSON.stringify(r.diagnostics)}`);
       assert.match(r.svg!, /class="hdl-block"/, c.name);
       if (c.builtin!.symbol !== "block") assert.match(r.svg!, new RegExp(`hdl-icon-${c.builtin!.symbol}\\b`), c.name);
@@ -522,7 +532,7 @@ describe("diagram port (terminal) placement", () => {
   };
 
   it("places a terminal at its position hint", async () => {
-    const r = await renderHdlDiagram(withLayout(`filtered ( position => (500, 300) );`));
+    const r = await render(withLayout(`filtered ( position => (500, 300) );`));
     assert.equal(r.diagnostics.length, 0, JSON.stringify(r.diagnostics));
     const at = terminalAt(r.svg!, "filtered");
     const o = offset(r.svg!);
@@ -530,7 +540,7 @@ describe("diagram port (terminal) placement", () => {
   });
 
   it("keeps a terminal beside its block when the block is moved", async () => {
-    const r = await renderHdlDiagram(withLayout(`U_AAF ( position => (300, 400) );`));
+    const r = await render(withLayout(`U_AAF ( position => (300, 400) );`));
     const at = terminalAt(r.svg!, "filtered");
     const node = /data-instance="U_AAF" transform="translate\(([-\d.]+),([-\d.]+)\)"/.exec(r.svg!)!;
     // To the right of the block, roughly level with it.
@@ -543,5 +553,54 @@ describe("diagram port (terminal) placement", () => {
     const msgs = validate(diagram!).diagnostics.map((d) => d.message);
     assert.ok(msgs.some((m) => /'filtered' is a diagram port: only position applies/.test(m)), msgs.join("\n"));
     assert.ok(msgs.some((m) => /Signal 'pre' is not drawn as a diagram port/.test(m)), msgs.join("\n"));
+  });
+});
+
+describe("styles schematic and rtl", () => {
+  const SRC = (style: string) =>
+    `diagram "P" is\n` +
+    `component A is port ( clk : in std_logic; d : out std_logic_vector(7 downto 0) ); end component;\n` +
+    `component B is port ( x : in std_logic_vector(7 downto 0) ); end component;\n` +
+    `signal sys_clk : std_logic; signal bus8 : std_logic_vector(7 downto 0);\n` +
+    `begin\nU1 : A port map ( clk => sys_clk, d => bus8 );\nU2 : B port map ( x => bus8 );\nend diagram;\n` +
+    `layout is\n    style : ${style};\nend layout;`;
+
+  it("classic keeps square pins and one label per net", async () => {
+    const svg = (await render(SRC("classic"))).svg!;
+    assert.match(svg, /<rect class="hdl-pin"/);
+    assert.doesNotMatch(svg, /hdl-module-frame|hdl-clock-mark|hdl-width-mark|hdl-net-end/);
+  });
+
+  it("schematic draws round pins and names the net at its ends", async () => {
+    const svg = (await render(SRC("schematic"))).svg!;
+    assert.match(svg, /<circle class="hdl-pin hdl-pin-dot"/);
+    assert.doesNotMatch(svg, /<rect class="hdl-pin"/);
+    assert.match(svg, /class="hdl-net-label hdl-net-end"[^>]*>bus8 \[7:0\]</);
+  });
+
+  it("rtl adds the module frame, clock marks and width marks", async () => {
+    const svg = (await render(SRC("rtl"))).svg!;
+    assert.match(svg, /hdl-module-frame[\s\S]*>P<\/text>/);
+    assert.equal((svg.match(/hdl-clock-mark/g) ?? []).length, 1);
+    assert.match(svg, /class="hdl-width-text"[^>]*>8</);
+  });
+});
+
+describe("standalone SVG", () => {
+  it("embeds its own styles with fallback colours", async () => {
+    const r = await renderHdlDiagram(wrap(`U1 : A port map ( o => s );`, `component A is port ( o : out std_logic ); end component; signal s;`));
+    const style = /<style>([\s\S]*?)<\/style>/.exec(r.svg!);
+    assert.ok(style, "no <style> in the SVG");
+    assert.match(style![1], /\.hdl-svg \.hdl-block \{[^}]*fill: var\(--hdl-block-fill, var\(--background-secondary, #f6f8fa\)\)/);
+    assert.doesNotMatch(style![1], /var\(--hdl-(fg|bg|muted|accent|block-fill|font)\)/, "a variable without a fallback");
+  });
+});
+
+describe("override routing", () => {
+  it("never doubles back when ports are close, whatever the lane", () => {
+    for (const lane of [-54, -18, 0, 18, 54]) {
+      const w = routeOrthogonal({ x: 160, y: 225 }, "EAST", { x: 214, y: 99 }, "WEST", lane);
+      for (let i = 0; i < w.length - 1; i++) assert.ok(w[i + 1].x >= w[i].x - 0.01, `lane ${lane}: ${JSON.stringify(w)}`);
+    }
   });
 });

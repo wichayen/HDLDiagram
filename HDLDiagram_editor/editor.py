@@ -55,8 +55,7 @@ begin
 end diagram;
 
 layout is
-    profile : system;      -- system | circuit | fpga
-    style   : classic;     -- classic | simple
+    style : classic;     -- classic | simple | schematic | rtl
 end layout;
 """
 

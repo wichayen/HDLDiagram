@@ -30,7 +30,7 @@ export async function renderHdlDiagram(source: string): Promise<RenderResult> {
 
   try {
     const geom = await layoutDiagram(v.resolved);
-    const svg = renderSvg(parsed.diagram.title, parsed.diagram.profile, geom, parsed.diagram.layout.style);
+    const svg = renderSvg(parsed.diagram.title, geom, parsed.diagram.layout.style);
     return { svg, diagram: parsed.diagram, diagnostics };
   } catch (e) {
     diagnostics.push({

@@ -74,7 +74,6 @@ begin
 end diagram;
 
 layout is
-    profile : system;
     style : simple;
 end layout;
 ```

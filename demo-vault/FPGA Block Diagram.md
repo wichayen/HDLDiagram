@@ -1,6 +1,6 @@
 # FPGA Block Diagram — SDR Receiver on a Zynq-class SoC FPGA
 
-An example **FPGA Block Diagram** (`profile : fpga;` in the layout block) written in HDLDiagram.
+An example **FPGA Block Diagram** (`style : rtl;` in the layout block) written in HDLDiagram.
 
 It shows the IP blocks inside the FPGA, the sample-data path with its bit widths, and the AXI interconnect to the processor system and DDR memory.
 
@@ -140,7 +140,7 @@ begin
 end diagram;
 
 layout is
-    profile : fpga;
+    style : rtl;
 end layout;
 ```
 

@@ -1,7 +1,8 @@
 // SVG renderer: LayoutResult -> SVG markup string (spec §7).
 import { HEADER, NodeShape, SYMBOL_SIZE, Side, textWidth } from "./geometry";
 import { EndRole, InstanceNodeGeom, LayoutResult, NetGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
-import { DiagramStyle, Profile, SymbolKind, TypeRef } from "./model";
+import { DiagramStyle, PortDecl, SymbolKind, TypeRef } from "./model";
+import { SVG_CSS } from "./svgStyle";
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -14,16 +15,21 @@ export function widthLabel(t: TypeRef): string {
   return `[${t.range.left}:${t.range.right}]`;
 }
 
-export function renderSvg(title: string, profile: Profile, g: LayoutResult, style: DiagramStyle = "classic"): string {
+export function renderSvg(title: string, g: LayoutResult, style: DiagramStyle = "classic"): string {
   const simple = style === "simple";
   const parts: string[] = [];
   parts.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" class="hdl-svg hdl-profile-${profile} hdl-style-${style}" ` +
+    `<svg xmlns="http://www.w3.org/2000/svg" class="hdl-svg hdl-style-${style}" ` +
       `viewBox="0 0 ${g.width} ${g.height}" width="${g.width}" height="${g.height}" ` +
       // data-offset lets editors turn drawing coordinates back into layout `position` values.
       `data-offset="${f(g.offset.x)},${f(g.offset.y)}" role="img" aria-label="${esc(title)}">`,
   );
   parts.push(`<title>${esc(title)}</title>`);
+  // Self-contained styling: exports and copies of the SVG need no plugin stylesheet.
+  parts.push(`<style>${SVG_CSS}</style>`);
+
+  // rtl: dashed frame for the top-level module, titled with the diagram name.
+  if (style === "rtl") parts.push(renderModuleFrame(title, g));
 
   // Wires first, nodes on top so pins sit over wire ends.
   parts.push(`<g class="hdl-nets">`);
@@ -33,14 +39,16 @@ export function renderSvg(title: string, profile: Profile, g: LayoutResult, styl
   parts.push(`<g class="hdl-nodes">`);
   for (const n of g.nodes) {
     if (n.kind === "terminal") parts.push(renderTerminal(n));
-    else parts.push(simple ? renderSimpleBlock(n) : renderInstance(n));
+    else parts.push(simple ? renderSimpleBlock(n) : renderInstance(n, style));
   }
   parts.push(`</g>`);
 
   // Simple style mirrors hand-drawn block diagrams: no signal names on the wires.
   if (!simple) {
     parts.push(`<g class="hdl-labels">`);
-    for (const n of g.nets) parts.push(renderNetLabel(n));
+    for (const n of g.nets) parts.push(style === "schematic" ? renderNetEndLabels(n) : renderNetLabel(n));
+    // rtl: width mark (slash + bit count) on every vector wire.
+    if (style === "rtl") for (const n of g.nets) parts.push(renderWidthMarks(n));
     parts.push(`</g>`);
   }
 
@@ -189,6 +197,104 @@ function renderNetLabel(n: NetGeom): string {
   return `<text class="hdl-net-label" x="${f(x)}" y="${f(y)}" text-anchor="start">${esc(text)}</text>`;
 }
 
+/**
+ * schematic: name the net at every block connection, like net labels on a schematic,
+ * instead of once in the middle. Each label sits just off the port, above the wire.
+ */
+function renderNetEndLabels(n: NetGeom): string {
+  if (n.hasTerminal) return "";
+  // Full text (with the range) where the wire starts at the driver; the name alone at the other ends.
+  const fullText = n.signal.name + (n.signal.type.kind === "std_logic_vector" ? " " + widthLabel(n.signal.type) : "");
+  const seen = new Set<string>();
+  const o: string[] = [];
+  /** Boxes of labels already placed for this net: a label that would overlap one is left out. */
+  const boxes: { x1: number; x2: number; y1: number; y2: number }[] = [];
+  const at = (end: Point, next: Point, raw: string) => {
+    const k = `${Math.round(end.x)},${Math.round(end.y)}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    const w = textWidth(raw) * (10 / 11); // .hdl-net-end is 10px; textWidth measures 11px
+    const horizontal = Math.abs(next.y - end.y) < Math.abs(next.x - end.x);
+    let x: number;
+    let y: number;
+    let anchor: "start" | "end";
+    if (horizontal) {
+      const right = next.x > end.x;
+      x = end.x + (right ? 6 : -6);
+      y = end.y - 4;
+      anchor = right ? "start" : "end";
+    } else {
+      x = end.x + 4;
+      y = end.y + (next.y > end.y ? 14 : -6);
+      anchor = "start";
+    }
+    const box = { x1: anchor === "start" ? x : x - w, x2: anchor === "start" ? x + w : x, y1: y - 9, y2: y + 2 };
+    if (boxes.some((b) => box.x1 < b.x2 + 4 && b.x1 < box.x2 + 4 && box.y1 < b.y2 && b.y1 < box.y2)) return;
+    boxes.push(box);
+    o.push(`<text class="hdl-net-label hdl-net-end" x="${f(x)}" y="${f(y)}" text-anchor="${anchor}">${esc(raw)}</text>`);
+  };
+  for (const w of n.wires) {
+    if (w.length < 2) continue;
+    at(w[0], w[1], fullText);
+    at(w[w.length - 1], w[w.length - 2], n.signal.name);
+  }
+  return o.join("");
+}
+
+/** rtl: bit-width mark (short slash with the width) on each wire of a ranged vector. */
+function renderWidthMarks(n: NetGeom): string {
+  const t = n.signal.type;
+  if (t.kind !== "std_logic_vector" || !t.range) return "";
+  const l = Number(t.range.left);
+  const r = Number(t.range.right);
+  if (!Number.isFinite(l) || !Number.isFinite(r)) return "";
+  const width = Math.abs(l - r) + 1;
+  const o: string[] = [];
+  const seen = new Set<string>();
+  for (const w of n.wires) {
+    // Longest segment of the wire, so the mark has room and is not hidden under an arrowhead.
+    let best = -1;
+    let bestLen = 0;
+    for (let i = 0; i < w.length - 1; i++) {
+      const len = Math.abs(w[i + 1].x - w[i].x) + Math.abs(w[i + 1].y - w[i].y);
+      if (len > bestLen) (bestLen = len), (best = i);
+    }
+    if (best < 0 || bestLen < 40) continue;
+    const a = w[best];
+    const b = w[best + 1];
+    // A quarter along the segment: away from the centre, where the name label sits.
+    const p = { x: a.x + (b.x - a.x) * 0.25, y: a.y + (b.y - a.y) * 0.25 };
+    const k = `${Math.round(p.x / 8)},${Math.round(p.y / 8)}`;
+    if (seen.has(k)) continue; // shared trunk of a branching net
+    seen.add(k);
+    const horizontal = Math.abs(b.y - a.y) < Math.abs(b.x - a.x);
+    o.push(`<line class="hdl-width-mark" x1="${f(p.x - 4)}" y1="${f(p.y + 6)}" x2="${f(p.x + 4)}" y2="${f(p.y - 6)}"/>`);
+    o.push(
+      horizontal
+        ? `<text class="hdl-width-text" x="${f(p.x)}" y="${f(p.y + 17)}" text-anchor="middle">${width}</text>`
+        : `<text class="hdl-width-text" x="${f(p.x - 8)}" y="${f(p.y + 4)}" text-anchor="end">${width}</text>`,
+    );
+  }
+  return o.join("");
+}
+
+/** rtl: dashed border of the top-level module with its name on the top edge. */
+function renderModuleFrame(title: string, g: LayoutResult): string {
+  const inset = 6;
+  const tw = textWidth(title) + 12;
+  return (
+    `<g class="hdl-module-frame">` +
+    `<rect class="hdl-module-border" x="${inset}" y="${inset}" width="${f(g.width - 2 * inset)}" height="${f(g.height - 2 * inset)}" rx="4"/>` +
+    `<rect class="hdl-module-title-bg" x="16" y="0" width="${f(tw)}" height="13"/>` +
+    `<text class="hdl-module-title" x="22" y="10">${esc(title)}</text>` +
+    `</g>`
+  );
+}
+
+/** Clock inputs get the edge-triggered clock mark (rtl style). */
+const isClock = (p: { port: PortDecl }) =>
+  p.port.dir === "in" && /^(clk|clock)(\d*|_.*)$|_(clk|clock)\d*$/i.test(p.port.name);
+
 // ---------------- terminals ----------------
 
 function renderTerminal(t: TerminalNodeGeom): string {
@@ -253,27 +359,31 @@ function renderSimpleBlock(n: InstanceNodeGeom): string {
   return o.join("");
 }
 
-function renderInstance(n: InstanceNodeGeom): string {
+function renderInstance(n: InstanceNodeGeom, style: DiagramStyle): string {
   const o: string[] = [];
   const builtin = n.ri.comp.builtin;
   const cls = ["hdl-node", builtin ? "hdl-builtin" : "hdl-custom"];
   if (n.shape.icon) cls.push(`hdl-sym-${n.shape.icon.kind}`);
   if (builtin) cls.push(`hdl-lib-${n.ri.comp.name}`);
   o.push(`<g class="${cls.join(" ")}" data-instance="${esc(n.id)}" transform="translate(${f(n.x)},${f(n.y)})">`);
-  o.push(renderBlock(n));
+  o.push(renderBlock(n, style));
 
   for (const p of n.ports) {
     const px = p.ax - n.x;
     const py = p.ay - n.y;
+    const cls = `hdl-pin${p.connected ? "" : " hdl-pin-unused"}`;
     o.push(
-      `<rect class="hdl-pin${p.connected ? "" : " hdl-pin-unused"}" x="${f(px - 2.5)}" y="${f(py - 2.5)}" width="5" height="5"/>`,
+      style === "schematic"
+        ? // Schematic pin: round dot on the block edge.
+          `<circle class="${cls} hdl-pin-dot" cx="${f(px)}" cy="${f(py)}" r="2.6"/>`
+        : `<rect class="${cls}" x="${f(px - 2.5)}" y="${f(py - 2.5)}" width="5" height="5"/>`,
     );
   }
   o.push(`</g>`);
   return o.join("");
 }
 
-function renderBlock(n: InstanceNodeGeom): string {
+function renderBlock(n: InstanceNodeGeom, style: DiagramStyle = "classic"): string {
   const { width: w, height: h } = n.shape;
   const o: string[] = [];
   const builtin = n.ri.comp.builtin;
@@ -311,18 +421,30 @@ function renderBlock(n: InstanceNodeGeom): string {
     const py = p.ay - n.y;
     const label = esc(p.port.name);
     const c = `hdl-port-label${p.connected ? "" : " hdl-port-unused"}`;
+    // rtl: clock inputs get the edge-triggered '>' mark inside the block; the label moves past it.
+    const clock = style === "rtl" && isClock(p);
+    const gap = clock ? 13 : 8;
+    if (clock) {
+      const m = 6;
+      const tri =
+        p.side === "WEST" ? [{ x: px, y: py - m }, { x: px + m + 2, y: py }, { x: px, y: py + m }]
+        : p.side === "EAST" ? [{ x: px, y: py - m }, { x: px - m - 2, y: py }, { x: px, y: py + m }]
+        : p.side === "NORTH" ? [{ x: px - m, y: py }, { x: px, y: py + m + 2 }, { x: px + m, y: py }]
+        : [{ x: px - m, y: py }, { x: px, y: py - m - 2 }, { x: px + m, y: py }];
+      o.push(`<polyline class="hdl-clock-mark" points="${pts(tri)}"/>`);
+    }
     switch (p.side as Side) {
       case "WEST":
-        o.push(`<text class="${c}" x="${f(px + 8)}" y="${f(py + 4)}" text-anchor="start">${label}</text>`);
+        o.push(`<text class="${c}" x="${f(px + gap)}" y="${f(py + 4)}" text-anchor="start">${label}</text>`);
         break;
       case "EAST":
-        o.push(`<text class="${c}" x="${f(px - 8)}" y="${f(py + 4)}" text-anchor="end">${label}</text>`);
+        o.push(`<text class="${c}" x="${f(px - gap)}" y="${f(py + 4)}" text-anchor="end">${label}</text>`);
         break;
       case "NORTH":
-        o.push(`<text class="${c}" x="${f(px)}" y="${f(py + 16)}" text-anchor="middle">${label}</text>`);
+        o.push(`<text class="${c}" x="${f(px)}" y="${f(py + 16 + (clock ? 5 : 0))}" text-anchor="middle">${label}</text>`);
         break;
       case "SOUTH":
-        o.push(`<text class="${c}" x="${f(px)}" y="${f(py - 7)}" text-anchor="middle">${label}</text>`);
+        o.push(`<text class="${c}" x="${f(px)}" y="${f(py - 7 - (clock ? 5 : 0))}" text-anchor="middle">${label}</text>`);
         break;
     }
   }

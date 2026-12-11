@@ -91,7 +91,6 @@ begin
 end diagram;
 
 layout is
-    profile : system;
     style : simple;
     PSU ( region => bottom-left );
     USB ( column => 3, region => bottom );

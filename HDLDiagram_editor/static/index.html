@@ -60,17 +60,12 @@
         <span id="diagram-title" class="diagram-title"></span>
         <span id="render-status" class="render-status"></span>
         <div class="look">
-          <label>Profile
-            <select id="profile" title="profile : … in the layout block">
-              <option value="system">system</option>
-              <option value="circuit">circuit</option>
-              <option value="fpga">fpga</option>
-            </select>
-          </label>
           <label>Style
             <select id="style" title="style : … in the layout block">
-              <option value="classic">classic</option>
-              <option value="simple">simple</option>
+              <option value="classic" title="Blocks with ports and names">classic</option>
+              <option value="simple" title="Label-only boxes and arrows">simple</option>
+              <option value="schematic" title="Round pins, thin lines, net names at each end">schematic</option>
+              <option value="rtl" title="Module frame, clock marks, bit widths on vector wires">rtl</option>
             </select>
           </label>
           <button id="btn-auto-layout" title="Remove every position => (x, y) and let the layout engine place all blocks">Auto layout</button>

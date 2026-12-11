@@ -172,7 +172,7 @@ function ensureLayout() {
   let text = src.value;
   let s = sections(text);
   if (s.layout >= 0 && s.endLayout >= 0) return s;
-  const block = `\nlayout is\n    profile : system;      -- system | circuit | fpga\n    style   : classic;     -- classic | simple\nend layout;\n`;
+  const block = `\nlayout is\n    style : classic;     -- classic | simple | schematic | rtl\nend layout;\n`;
   const end = s.endDiag >= 0 ? lineEndAt(text, s.endDiag + 1) : text.length;
   insertAt(end, (text[end - 1] === "\n" || end === text.length ? "" : "") + "\n" + block.trimEnd() + "\n");
   text = src.value;
@@ -256,8 +256,7 @@ const TYPES = [
   ["bus", "bus", "interface / data flow"],
 ];
 const LAYOUT_SETTINGS = {
-  profile: ["system", "circuit", "fpga"],
-  style: ["classic", "simple"],
+  style: ["classic", "simple", "schematic", "rtl"],
   mode: ["auto", "hybrid", "manual"],
   direction: ["left-to-right", "right-to-left", "top-to-bottom", "bottom-to-top"],
   routing: ["orthogonal", "straight", "polyline"],
