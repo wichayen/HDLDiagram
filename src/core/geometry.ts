@@ -73,6 +73,102 @@ const SYMBOL_SHAPES: Partial<Record<SymbolKind, { w: number; h: number; pins: Re
   antenna: { w: 44, h: 60, pins: { rf: [22, 60, "SOUTH"] } },
 };
 
+export const SIMPLE_FONT_W = 8.4; // approx. width of a 14px sans-serif character
+
+/**
+ * Port pitch in simple style. Block arrows get roughly one neighbouring block height
+ * (min box height + node spacing) so arrows between blocks can run straight; thin lines
+ * stay close together so a pair of wires reads as a group.
+ */
+function simplePitch(p: PortDecl): number {
+  return p.type.kind === "flow" || p.type.kind === "bus" ? 48 : 22;
+}
+
+/** The node at the other end of a port's wire, and its extent along this port's side. */
+export interface Neighbour {
+  id: string;
+  extent: number;
+}
+
+/** Gap ELK keeps between nodes in the same layer (must match "elk.spacing.nodeNode"). */
+export const NODE_GAP = 40;
+
+/**
+ * Label-only box with ports centred along each side (style: simple).
+ * Ports are grouped by the neighbour they connect to; each group gets at least the
+ * neighbour's extent plus the node gap, so neighbours can line up with straight arrows.
+ */
+function simpleBlock(
+  bySide: Record<Side, PortDecl[]>,
+  label: string,
+  neighbourOf?: (p: PortDecl) => Neighbour | undefined,
+  minSize?: { w: number; h: number },
+): NodeShape {
+  const textW = label.length * SIMPLE_FONT_W;
+
+  /**
+   * Group consecutive ports by neighbour and compute each group's centre along the side.
+   * Adjacent groups are spaced so their neighbours (centred on them) do not overlap;
+   * a side with a single group never grows because of its neighbour.
+   */
+  const layoutSide = (ps: PortDecl[]) => {
+    const gs: { ports: PortDecl[]; inner: number; ext: number; centre: number }[] = [];
+    let lastId: string | undefined;
+    for (const p of ps) {
+      const nb = neighbourOf?.(p);
+      const cur = gs[gs.length - 1];
+      if (cur && nb && nb.id === lastId) cur.ports.push(p);
+      else gs.push({ ports: [p], inner: 0, ext: nb?.extent ?? 0, centre: 0 });
+      lastId = nb?.id;
+    }
+    for (const g of gs) g.inner = g.ports.reduce((s, p) => s + simplePitch(p), 0);
+    gs.forEach((g, i) => {
+      if (i === 0) {
+        g.centre = g.inner / 2;
+        return;
+      }
+      const prev = gs[i - 1];
+      const byPorts = prev.inner / 2 + g.inner / 2;
+      const byNeighbours = prev.ext && g.ext ? (prev.ext + g.ext) / 2 + NODE_GAP : 0;
+      g.centre = prev.centre + Math.max(byPorts, byNeighbours);
+    });
+    const length = gs.length ? gs[gs.length - 1].centre + gs[gs.length - 1].inner / 2 : 0;
+    return { gs, length };
+  };
+  const width = Math.max(
+    96,
+    minSize?.w ?? 0,
+    textW + 48,
+    layoutSide(bySide.NORTH).length + 24,
+    layoutSide(bySide.SOUTH).length + 24,
+  );
+  const height = Math.max(
+    60,
+    minSize?.h ?? 0,
+    layoutSide(bySide.WEST).length + 24,
+    layoutSide(bySide.EAST).length + 24,
+  );
+  const ports: PlacedPort[] = [];
+  const place = (ps: PortDecl[], side: Side, length: number, at: (pos: number) => [number, number]) => {
+    const { gs, length: used } = layoutSide(ps);
+    const offset = (length - used) / 2;
+    for (const g of gs) {
+      let q = offset + g.centre - g.inner / 2;
+      for (const p of g.ports) {
+        const pitch = simplePitch(p);
+        const [x, y] = at(q + pitch / 2);
+        ports.push({ port: p, side, x, y });
+        q += pitch;
+      }
+    }
+  };
+  place(bySide.WEST, "WEST", height, (y) => [0, y]);
+  place(bySide.EAST, "EAST", height, (y) => [width, y]);
+  place(bySide.NORTH, "NORTH", width, (x) => [x, 0]);
+  place(bySide.SOUTH, "SOUTH", width, (x) => [x, height]);
+  return { symbol: "block", width, height, ports };
+}
+
 /**
  * Compute size and port positions for an instance.
  * @param sideOf chooses a side for each port (inout ports depend on the net).
@@ -84,6 +180,13 @@ export function shapeFor(
   sideOf: (p: PortDecl) => Side,
   /** Optional sort key for ports within a side (lower first); used to reduce wire crossings. */
   rank?: (p: PortDecl) => number,
+  simple?: {
+    label: string;
+    connected: (p: PortDecl) => boolean;
+    neighbour?: (p: PortDecl) => Neighbour | undefined;
+  },
+  /** Minimum block size from `layout { node X { size: ... } }`; ignored for fixed symbols. */
+  minSize?: { w: number; h: number },
 ): NodeShape {
   const symbol = comp.builtin?.symbol ?? "block";
   const fixed = SYMBOL_SHAPES[symbol];
@@ -97,7 +200,10 @@ export function shapeFor(
 
   // Rectangular block (custom components, block-style built-ins, and non-LTR fallback).
   const bySide: Record<Side, PortDecl[]> = { WEST: [], EAST: [], NORTH: [], SOUTH: [] };
-  for (const p of comp.ports) bySide[sideOf(p)].push(p);
+  for (const p of comp.ports) {
+    if (simple && !simple.connected(p)) continue; // simple style hides unused ports
+    bySide[sideOf(p)].push(p);
+  }
   if (rank) {
     // Stable sort: ports without a meaningful rank keep declaration order.
     for (const s of Object.keys(bySide) as Side[]) {
@@ -107,6 +213,8 @@ export function shapeFor(
         .map((x) => x.p);
     }
   }
+
+  if (simple) return simpleBlock(bySide, simple.label, simple.neighbour, minSize);
 
   const titleW = Math.max(textWidth(instanceName, TITLE_W), textWidth(comp.name)) + 24;
   const maxLabel = (ps: PortDecl[]) => Math.max(0, ...ps.map((p) => textWidth(p.name)));
@@ -127,6 +235,10 @@ export function shapeFor(
   // Also make room for any vertical ports on a mostly-horizontal block.
   const vCols = Math.max(bySide.NORTH.length, bySide.SOUTH.length);
   if (vCols > 0) width = Math.max(width, vCols * 64);
+  if (minSize) {
+    width = Math.max(width, minSize.w);
+    height = Math.max(height, minSize.h);
+  }
 
   const ports: PlacedPort[] = [];
   const placeV = (ps: PortDecl[], side: Side, x: number) =>

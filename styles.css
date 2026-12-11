@@ -139,6 +139,41 @@
   stroke-linejoin: miter;
 }
 
+/* Diagram Flow: hollow one-way block arrow. */
+.hdl-svg .hdl-flow-outer {
+  fill: none;
+  stroke: var(--hdl-fg);
+  stroke-width: 12;
+  stroke-linejoin: miter;
+}
+.hdl-svg .hdl-flow-inner {
+  fill: none;
+  stroke: var(--hdl-bg);
+  stroke-width: 8.6;
+  stroke-linejoin: miter;
+}
+.hdl-svg .hdl-flow-arrow {
+  fill: var(--hdl-bg);
+  stroke: var(--hdl-fg);
+  stroke-width: 1.7;
+  stroke-linejoin: miter;
+}
+.hdl-svg .hdl-wire-arrow {
+  fill: var(--hdl-fg);
+}
+
+/* Style "simple": label-only boxes like a hand-drawn system block diagram. */
+.hdl-svg .hdl-simple-block {
+  fill: var(--hdl-bg);
+  stroke: var(--hdl-fg);
+  stroke-width: 1.8;
+}
+.hdl-svg .hdl-simple-label {
+  font-family: var(--font-interface, system-ui, "Segoe UI", sans-serif);
+  font-size: 14px;
+  fill: var(--hdl-fg);
+}
+
 .hdl-svg .hdl-net-label {
   font-size: 11px;
   fill: var(--hdl-fg);

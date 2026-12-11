@@ -2,7 +2,34 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { listBuiltins, parse, renderHdlDiagram, validate } from "../src/core";
-import { findJunctions } from "../src/core/layout";
+import { findJunctions, layoutDiagram } from "../src/core/layout";
+
+/** Fan-in/fan-out diagram used by the placement tests: A, B -> C -> X, Y. */
+const placed = (layout: string) => `diagram "P" {
+  component S is port ( o : out flow ); end;
+  component M is port ( a, b : in flow; x, y : out flow ); end;
+  component D is port ( i : in flow ); end;
+  signal f1, f2, f3, f4 : flow;
+  begin
+    A : S port map ( o => f1 );
+    B : S port map ( o => f2 );
+    C : M port map ( a => f1, b => f2, x => f3, y => f4 );
+    X : D port map ( i => f3 );
+    Y : D port map ( i => f4 );
+  end;
+  layout { style: simple ${layout} }
+}`;
+
+async function positions(src: string) {
+  const p = parse(src);
+  assert.ok(p.diagram, JSON.stringify(p.diagnostics));
+  const g = await layoutDiagram(validate(p.diagram!).resolved);
+  const out = new Map<string, { x: number; y: number; w: number; h: number }>();
+  for (const n of g.nodes) {
+    if (n.kind === "instance") out.set(n.id, { x: n.x, y: n.y, w: n.shape.width, h: n.shape.height });
+  }
+  return out;
+}
 
 const FM = `
 diagram "FPGA FM Receiver" {
@@ -238,6 +265,96 @@ describe("layout and rendering", () => {
     const r = await renderHdlDiagram(`diagram "<script>" { begin end; }`);
     assert.ok(r.svg);
     assert.ok(!r.svg!.includes("<script>"));
+  });
+
+  it("draws flow as a one-way block arrow (head at the receiver only)", async () => {
+    const r = await renderHdlDiagram(
+      wrap(
+        `U1 : A port map ( o => f ); U2 : B port map ( i => f );`,
+        `component A is port ( o : out flow ); end; component B is port ( i : in flow ); end; signal f : flow;`,
+      ),
+    );
+    assert.ok(r.svg, JSON.stringify(r.diagnostics));
+    assert.equal((r.svg!.match(/hdl-flow-arrow/g) ?? []).length, 1);
+  });
+
+  it("rejects flow <-> bus connections", () => {
+    const { errors } = errorsOf(
+      wrap(`U1 : A port map ( o => b );`, `component A is port ( o : out flow ); end; signal b : bus;`),
+    );
+    assert.equal(errors.length, 1);
+  });
+
+  it("simple style renders label-only boxes with straight arrows and custom labels", async () => {
+    const src = `diagram "S" {
+      component A is port ( o : out flow ); end;
+      component B is port ( i1 : in flow; i2 : in flow ); end;
+      component C is port ( o : out flow ); end;
+      signal f1, f2 : flow;
+      begin
+        SENSOR_ONE : A port map ( o => f1 );
+        SENSOR_TWO : C port map ( o => f2 );
+        CTRL : B port map ( i1 => f1, i2 => f2 );
+      end;
+      layout { style: simple node CTRL { label: "Arduino Uno" } }
+    }`;
+    const r = await renderHdlDiagram(src);
+    assert.ok(r.svg, JSON.stringify(r.diagnostics));
+    assert.match(r.svg!, /hdl-style-simple/);
+    assert.match(r.svg!, />SENSOR ONE</);
+    assert.match(r.svg!, />Arduino Uno</);
+    assert.ok(!r.svg!.includes("hdl-port-label"), "simple style hides port names");
+    assert.ok(!r.svg!.includes("hdl-net-label"), "simple style hides wire labels");
+    // Both arrows should run straight into CTRL.
+    for (const m of r.svg!.matchAll(/<polyline class="hdl-flow-outer" points="([^"]+)"/g)) {
+      assert.equal(m[1].split(" ").length, 2, `bent arrow: ${m[1]}`);
+    }
+  });
+
+  it("parses column, row, size and region", () => {
+    const { diagram, diagnostics } = parse(
+      placed(`node C { column: 2 row: 1 size: 200, 120 } node X { region: top-right } node Y { size: large }`),
+    );
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
+    const [c, x, y] = diagram!.layout.nodes;
+    assert.deepEqual([c.column, c.row, c.size], [2, 1, { w: 200, h: 120 }]);
+    assert.deepEqual(x.region, { h: "right", v: "top" });
+    assert.deepEqual(y.size, { w: 240, h: 170 });
+  });
+
+  it("rejects invalid placement values", () => {
+    for (const bad of [`node A { region: top-bottom }`, `node A { column: 0 }`, `node A { size: huge }`]) {
+      const { diagnostics } = parse(placed(bad));
+      assert.ok(diagnostics.some((d) => d.severity === "error"), bad);
+    }
+  });
+
+  it("row and region reorder blocks within a column", async () => {
+    const auto = await positions(placed(""));
+    assert.ok(auto.get("X")!.y < auto.get("Y")!.y);
+    const rows = await positions(placed(`node Y { row: 1 }`));
+    assert.ok(rows.get("Y")!.y < rows.get("X")!.y, "row: 1 moves Y to the top");
+    const reg = await positions(placed(`node A { region: bottom }`));
+    assert.ok(reg.get("A")!.y > reg.get("B")!.y, "region: bottom moves A down");
+  });
+
+  it("column and region move blocks along the flow", async () => {
+    const col = await positions(placed(`node X { column: 1 }`));
+    assert.equal(Math.round(col.get("X")!.x + col.get("X")!.w), Math.round(col.get("A")!.x + col.get("A")!.w));
+    const right = await positions(placed(`node A { region: right }`));
+    assert.ok(right.get("A")!.x > right.get("C")!.x, "region: right moves a source after its consumer");
+  });
+
+  it("size sets a minimum block size", async () => {
+    const pos = await positions(placed(`node C { size: 220, 300 }`));
+    assert.ok(pos.get("C")!.w >= 220 && pos.get("C")!.h >= 300);
+  });
+
+  it("warns when size targets a fixed-size symbol", () => {
+    const src = `diagram "W" { signal a, b : std_logic; begin U1 : gate-not port map ( a => a, y => b ); end;
+      layout { node U1 { size: large } } }`;
+    const { diagnostics } = validate(parse(src).diagram!);
+    assert.ok(diagnostics.some((d) => d.severity === "warning" && /size/.test(d.message)));
   });
 
   it("renders every built-in library component with its symbol", async () => {

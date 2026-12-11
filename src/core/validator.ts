@@ -173,7 +173,18 @@ export function validate(d: Diagram): ValidationResult {
 
   // Layout references
   for (const n of d.layout.nodes) {
-    if (!instNames.has(n.instance)) warn(`Layout refers to unknown instance '${n.instance}'.`, n.loc);
+    if (!instNames.has(n.instance)) {
+      warn(`Layout refers to unknown instance '${n.instance}'.`, n.loc);
+      continue;
+    }
+    const ri = instances.find((r) => r.inst.name === n.instance);
+    const symbol = ri?.comp.builtin?.symbol;
+    if (n.size && symbol && symbol !== "block") {
+      warn(`'size' is ignored for '${n.instance}': built-in symbol '${ri!.comp.name}' has a fixed size.`, n.loc);
+    }
+    if (d.layout.mode !== "auto" && n.position !== "auto" && (n.column !== undefined || n.row !== undefined || n.region)) {
+      warn(`'${n.instance}' has a position; column, row and region are ignored for it.`, n.loc);
+    }
   }
 
   return { resolved: { diagram: d, instances, nets }, diagnostics: diags };

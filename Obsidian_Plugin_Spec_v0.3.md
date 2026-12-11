@@ -21,6 +21,9 @@
 | Name conflicts | Not addressed | Resolution rule for custom vs. built-in names (§5.5) |
 | Validation | Types: `std_logic`, `std_logic_vector` | Adds `bus` compatibility and direction rules (§4.8) |
 | Architecture | — | Adds `library/` module (§8.2) |
+| Flow type | — | **(Proposed)** `flow`: one-way Diagram Flow block arrow (§4.3.1) |
+| Presentation style | — | **(Proposed)** `layout { style: simple }` and per-node `label` (§6.5) |
+| Coarse placement | — | **(Proposed)** per-node `column`, `row`, `region`, `size` (§6.6) |
 
 Decisions marked **(Proposed)** were not finalized in the design discussion and should be confirmed before implementation.
 
@@ -264,6 +267,21 @@ Rules:
 - `bus` is always drawn as a **bidirectional** connection: arrowheads at both ends, regardless of the `in`, `out`, or `inout` direction of the connected ports.
 - The specification refers to it as a **Diagram Bus**, not an electrical bus, so it is not mistaken for a model of electrical behavior or bus protocol.
 - MVP scope: `bus` does not group, split, or reference other signals. Grouped buses (combining or breaking out sub-signals) may be considered later.
+
+#### 4.3.1 `flow` — Diagram Flow **(Proposed)**
+
+```text
+signal sensor_data : flow;
+```
+
+`flow` covers the one-way "fat arrow" used in textbook system block diagrams (e.g. *Sensor ⇒ MCU ⇒ Display*). `bus` cannot express this, because a Diagram Bus always has arrowheads at both ends.
+
+Rules:
+
+- `flow` is a **visual type** only. It takes no width and is tied to no protocol.
+- It is drawn as a hollow block arrow (double line) with **one arrowhead at each receiving end**. Receivers are `in` ports and `inout` ports; `out` ports get no arrowhead.
+- `flow` connects only to `flow` (like `bus`, it does not mix with other types).
+- The multiple-driver rule applies, as for `std_logic`.
 
 Choosing between types:
 
@@ -665,6 +683,59 @@ Routing modes:
 
 Diagram Bus connections must be routed with enough clearance for the double-line style and the arrowheads at both ends.
 
+### 6.5 Presentation style **(Proposed)**
+
+```text
+layout {
+    style: simple            // classic (default) | simple
+    node ARDUINO { label: "Arduino Uno" }
+}
+```
+
+| Style | Blocks | Wires |
+|---|---|---|
+| `classic` (default) | Instance name, component type, pins and port names | Signal labels; arrowheads only on `bus` and `flow` |
+| `simple` | Plain box with one centred label; unused ports hidden | No signal labels; thin lines get an arrowhead at `in` ports |
+
+Rules:
+
+- `style` affects presentation only. Parsing, validation and connectivity do not change.
+- The label is the node's `label` if given, otherwise the instance name with `_` shown as a space.
+- Built-in library symbols keep their symbol shape in `simple` style; only their pins and pin text are hidden.
+- In `simple` style, ports are grouped by neighbour block and spaced so neighbours can be connected by straight arrows where possible.
+
+### 6.6 Coarse placement and size **(Proposed)**
+
+Users say roughly where a block goes, without coordinates. Automatic layout still routes wires and sets spacing.
+
+```text
+layout {
+    node PRESSURE { row: 1 }
+    node PSU      { region: bottom-left }
+    node USB      { column: 3 }
+    node MCU      { size: 200, 260 }      // or small | medium | large
+}
+```
+
+| Setting | Values | Meaning |
+|---|---|---|
+| `column` | integer ≥ 1 | Column along the flow, counted from the automatic layout (natural longest-path layer) |
+| `row` | integer ≥ 1 | Order within its column, across the flow (1 = top in left-to-right) |
+| `region` | `left`, `center`, `right`, `top`, `middle`, `bottom`, or a pair such as `top-left` | Screen region. Along the flow it maps to the first / middle / last column; across the flow to first / middle / last in the column. Interpreted in screen terms for every direction. |
+| `size` | `W, H` or `small` / `medium` / `large` | Minimum block size. Blocks still grow to fit their ports. |
+
+Rules:
+
+- `column` and `row` override the matching part of `region`.
+- An explicit `position` (hybrid/manual mode) overrides `column`, `row` and `region` (warning).
+- `size` applies to rectangular blocks; fixed-size library symbols ignore it (warning).
+- Hints are ordering constraints, not coordinates. Blocks without hints keep their automatic column.
+
+Implementation notes (ELK 0.9):
+
+- Columns map to `elk.partitioning.partition`; `separateConnectedComponents` is off while partitioning is active, and model order follows partitions (ELK fails on partition-crossing edges otherwise).
+- In-layer order is applied by reordering the model from the previous pass and setting `crossingMinimization.forceNodeModelOrder`. `positionId` and `inLayerPredOf` have no effect in this version.
+
 ---
 
 ## 7. Engineering Visual Style
@@ -691,6 +762,9 @@ The default appearance should resemble professional engineering documentation ra
 | `std_logic` | Normal (thin) single line | Signal name | None |
 | `std_logic_vector` | Thick single line | Signal name and **width label** (e.g. `[11:0]` or `12`) | None |
 | `bus` | **Double (parallel) line** | Signal name | **Both ends, always** |
+| `flow` **(Proposed)** | **Wide hollow block arrow** | Signal name (classic style) | **Receiving end(s) only** |
+
+In `style: simple` (§6.5), `std_logic` and `std_logic_vector` lines also get a small filled arrowhead at each `in` port, and wire labels are hidden.
 
 Rules:
 

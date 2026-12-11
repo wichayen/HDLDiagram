@@ -1,7 +1,7 @@
 // SVG renderer: LayoutResult -> SVG markup string (spec §7).
 import { HEADER, Side } from "./geometry";
-import { InstanceNodeGeom, LayoutResult, NetGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
-import { Profile, TypeRef } from "./model";
+import { EndRole, InstanceNodeGeom, LayoutResult, NetGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
+import { DiagramStyle, Profile, TypeRef } from "./model";
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -14,10 +14,11 @@ export function widthLabel(t: TypeRef): string {
   return `[${t.range.left}:${t.range.right}]`;
 }
 
-export function renderSvg(title: string, profile: Profile, g: LayoutResult): string {
+export function renderSvg(title: string, profile: Profile, g: LayoutResult, style: DiagramStyle = "classic"): string {
+  const simple = style === "simple";
   const parts: string[] = [];
   parts.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" class="hdl-svg hdl-profile-${profile}" ` +
+    `<svg xmlns="http://www.w3.org/2000/svg" class="hdl-svg hdl-profile-${profile} hdl-style-${style}" ` +
       `viewBox="0 0 ${g.width} ${g.height}" width="${g.width}" height="${g.height}" ` +
       `role="img" aria-label="${esc(title)}">`,
   );
@@ -25,16 +26,22 @@ export function renderSvg(title: string, profile: Profile, g: LayoutResult): str
 
   // Wires first, nodes on top so pins sit over wire ends.
   parts.push(`<g class="hdl-nets">`);
-  for (const n of g.nets) parts.push(renderNet(n));
+  for (const n of g.nets) parts.push(renderNet(n, simple));
   parts.push(`</g>`);
 
   parts.push(`<g class="hdl-nodes">`);
-  for (const n of g.nodes) parts.push(n.kind === "instance" ? renderInstance(n) : renderTerminal(n));
+  for (const n of g.nodes) {
+    if (n.kind === "terminal") parts.push(renderTerminal(n));
+    else parts.push(simple && n.shape.symbol === "block" ? renderSimpleBlock(n) : renderInstance(n, simple));
+  }
   parts.push(`</g>`);
 
-  parts.push(`<g class="hdl-labels">`);
-  for (const n of g.nets) parts.push(renderNetLabel(n));
-  parts.push(`</g>`);
+  // Simple style mirrors hand-drawn block diagrams: no signal names on the wires.
+  if (!simple) {
+    parts.push(`<g class="hdl-labels">`);
+    for (const n of g.nets) parts.push(renderNetLabel(n));
+    parts.push(`</g>`);
+  }
 
   parts.push(`</svg>`);
   return parts.join("\n");
@@ -47,7 +54,7 @@ function polyline(ps: Point[], cls: string): string {
 }
 
 /** Arrowhead with its tip at `tip`, pointing away from `from`. */
-function arrowHead(from: Point, tip: Point, len = 11, half = 8): string {
+function arrowHead(from: Point, tip: Point, len = 11, half = 8, cls = "hdl-bus-arrow"): string {
   const dx = tip.x - from.x;
   const dy = tip.y - from.y;
   const d = Math.hypot(dx, dy) || 1;
@@ -57,11 +64,11 @@ function arrowHead(from: Point, tip: Point, len = 11, half = 8): string {
   const by = tip.y - uy * len;
   const p1 = { x: bx - uy * half, y: by + ux * half };
   const p2 = { x: bx + uy * half, y: by - ux * half };
-  return `<polygon class="hdl-bus-arrow" points="${pts([tip, p1, p2])}"/>`;
+  return `<polygon class="${cls}" points="${pts([tip, p1, p2])}"/>`;
 }
 
-/** Shorten a wire's ends so bus arrowheads do not overlap the double line. */
-function trimEnds(ps: Point[], by: number): Point[] {
+/** Shorten a wire's ends so arrowheads do not overlap the line body. */
+function trimEnds(ps: Point[], by: number, start = true, end = true): Point[] {
   if (ps.length < 2) return ps;
   const move = (a: Point, b: Point) => {
     const d = Math.hypot(b.x - a.x, b.y - a.y);
@@ -69,17 +76,29 @@ function trimEnds(ps: Point[], by: number): Point[] {
     return { x: a.x + ((b.x - a.x) / d) * by, y: a.y + ((b.y - a.y) / d) * by };
   };
   const out = ps.slice();
-  out[0] = move(ps[0], ps[1]);
-  out[out.length - 1] = move(ps[ps.length - 1], ps[ps.length - 2]);
+  if (start) out[0] = move(ps[0], ps[1]);
+  if (end) out[out.length - 1] = move(ps[ps.length - 1], ps[ps.length - 2]);
   return out;
 }
 
-function renderNet(n: NetGeom): string {
+/** True when an attachment point receives the signal (arrowheads point into receivers). */
+const receives = (r: EndRole) => r !== "source";
+
+function renderNet(n: NetGeom, simple: boolean): string {
   const kind = n.signal.type.kind === "analog" ? "std_logic" : n.signal.type.kind;
   const name = esc(n.signal.name);
   const o: string[] = [`<g class="hdl-net hdl-net-${kind}" data-signal="${name}">`];
 
-  if (kind === "bus") {
+  if (kind === "flow") {
+    // Diagram Flow: hollow block arrow, one head at each receiving end.
+    const trimmed = n.wires.map((w, i) => trimEnds(w, 15, receives(n.ends[i][0]), receives(n.ends[i][1])));
+    for (const w of trimmed) o.push(polyline(w, "hdl-flow-outer"));
+    for (const w of trimmed) o.push(polyline(w, "hdl-flow-inner"));
+    n.wires.forEach((w, i) => {
+      if (receives(n.ends[i][0])) o.push(arrowHead(w[1], w[0], 17, 14, "hdl-flow-arrow"));
+      if (receives(n.ends[i][1])) o.push(arrowHead(w[w.length - 2], w[w.length - 1], 17, 14, "hdl-flow-arrow"));
+    });
+  } else if (kind === "bus") {
     // Double line: wide stroke, then a narrower background-colored stroke on top.
     // All outer strokes first so overlapping branches merge cleanly.
     const trimmed = n.wires.map((w) => trimEnds(w, 9));
@@ -102,6 +121,13 @@ function renderNet(n: NetGeom): string {
   } else {
     const cls = kind === "std_logic_vector" ? "hdl-wire hdl-wire-vector" : "hdl-wire hdl-wire-single";
     for (const w of n.wires) o.push(polyline(w, cls));
+    if (simple) {
+      // Simple style shows signal direction with a small arrowhead at each receiver.
+      n.wires.forEach((w, i) => {
+        if (n.ends[i][1] === "sink") o.push(arrowHead(w[w.length - 2], w[w.length - 1], 9, 4.5, "hdl-wire-arrow"));
+        if (n.ends[i][0] === "sink") o.push(arrowHead(w[1], w[0], 9, 4.5, "hdl-wire-arrow"));
+      });
+    }
     for (const j of n.junctions) {
       o.push(`<circle class="hdl-junction" cx="${f(j.x)}" cy="${f(j.y)}" r="${kind === "std_logic_vector" ? 4 : 3}"/>`);
     }
@@ -186,7 +212,18 @@ function renderTerminal(t: TerminalNodeGeom): string {
 
 // ---------------- instances ----------------
 
-function renderInstance(n: InstanceNodeGeom): string {
+/** Style "simple": plain box with a centered label, no pins or port names. */
+function renderSimpleBlock(n: InstanceNodeGeom): string {
+  const { width: w, height: h } = n.shape;
+  return (
+    `<g class="hdl-node hdl-simple-node" data-instance="${esc(n.id)}" transform="translate(${f(n.x)},${f(n.y)})">` +
+    `<rect class="hdl-simple-block" x="0" y="0" width="${f(w)}" height="${f(h)}"/>` +
+    `<text class="hdl-simple-label" x="${f(w / 2)}" y="${f(h / 2 + 5)}" text-anchor="middle">${esc(n.label)}</text>` +
+    `</g>`
+  );
+}
+
+function renderInstance(n: InstanceNodeGeom, simple = false): string {
   const o: string[] = [];
   const builtin = n.ri.comp.builtin;
   const cls = ["hdl-node", builtin ? `hdl-builtin hdl-sym-${builtin.symbol}` : "hdl-custom"];
@@ -196,8 +233,8 @@ function renderInstance(n: InstanceNodeGeom): string {
   if (n.shape.symbol === "block") o.push(renderBlock(n));
   else o.push(renderSymbol(n));
 
-  // Pins
-  for (const p of n.ports) {
+  // Pins (hidden in simple style, where symbols keep only their leads)
+  for (const p of simple ? [] : n.ports) {
     const px = p.ax - n.x;
     const py = p.ay - n.y;
     o.push(
