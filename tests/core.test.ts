@@ -502,3 +502,46 @@ describe("layout and rendering", () => {
     assert.deepEqual(j, [{ x: 10, y: 0 }]);
   });
 });
+
+describe("diagram port (terminal) placement", () => {
+  const MIC =
+    `diagram "M" is\n` +
+    `component P is port ( a : in std_logic; y : out std_logic ); end component;\n` +
+    `component F is port ( x : in std_logic; y : out std_logic ); end component;\n` +
+    `signal mic, pre, filtered : std_logic;\n` +
+    `begin\nU_PRE : P port map ( a => mic, y => pre );\nU_AAF : F port map ( x => pre, y => filtered );\nend diagram;\n`;
+  const withLayout = (hints: string) => `${MIC}layout is\n${hints}\nend layout;`;
+  const terminalAt = (svg: string, name: string) => {
+    const m = new RegExp(`data-signal="${name}" data-at="([-\\d.]+),([-\\d.]+)"`).exec(svg);
+    assert.ok(m, `terminal ${name} not found`);
+    return { x: Number(m![1]), y: Number(m![2]) };
+  };
+  const offset = (svg: string) => {
+    const [x, y] = /data-offset="([-\d.]+),([-\d.]+)"/.exec(svg)!.slice(1).map(Number);
+    return { x, y };
+  };
+
+  it("places a terminal at its position hint", async () => {
+    const r = await renderHdlDiagram(withLayout(`filtered ( position => (500, 300) );`));
+    assert.equal(r.diagnostics.length, 0, JSON.stringify(r.diagnostics));
+    const at = terminalAt(r.svg!, "filtered");
+    const o = offset(r.svg!);
+    assert.deepEqual({ x: at.x - o.x, y: at.y - o.y }, { x: 500, y: 300 });
+  });
+
+  it("keeps a terminal beside its block when the block is moved", async () => {
+    const r = await renderHdlDiagram(withLayout(`U_AAF ( position => (300, 400) );`));
+    const at = terminalAt(r.svg!, "filtered");
+    const node = /data-instance="U_AAF" transform="translate\(([-\d.]+),([-\d.]+)\)"/.exec(r.svg!)!;
+    // To the right of the block, roughly level with it.
+    assert.ok(at.x > Number(node[1]), `terminal x ${at.x} not right of block x ${node[1]}`);
+    assert.ok(Math.abs(at.y - Number(node[2])) < 120, `terminal y ${at.y} far from block y ${node[2]}`);
+  });
+
+  it("warns about hints a terminal cannot use and signals that are not terminals", () => {
+    const { diagram } = parse(withLayout(`filtered ( row => 2, position => (0, 0) ); pre ( position => (0, 0) );`));
+    const msgs = validate(diagram!).diagnostics.map((d) => d.message);
+    assert.ok(msgs.some((m) => /'filtered' is a diagram port: only position applies/.test(m)), msgs.join("\n"));
+    assert.ok(msgs.some((m) => /Signal 'pre' is not drawn as a diagram port/.test(m)), msgs.join("\n"));
+  });
+});

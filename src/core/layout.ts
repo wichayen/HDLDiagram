@@ -543,10 +543,18 @@ function finish(
 
   // Hybrid / manual layout: explicit positions override the automatic result (spec §6.2).
   let overridden = false;
+  const moved = new Set<string>();
+  /** Terminal positions given in the layout block, keyed by signal name. */
+  const termPos = new Map<string, Point>();
   if (diagram.layout.mode !== "auto") {
     for (const n of diagram.layout.nodes) {
-      if (n.position !== "auto" && pos.has(n.instance)) {
+      if (n.position === "auto") continue;
+      if (pos.has(n.instance)) {
         pos.set(n.instance, { x: n.position.x, y: n.position.y });
+        moved.add(n.instance);
+        overridden = true;
+      } else if (terminals.some((t) => t.signal.name === n.instance)) {
+        termPos.set(n.instance, { x: n.position.x, y: n.position.y });
         overridden = true;
       }
     }
@@ -565,8 +573,30 @@ function finish(
     });
     nodes.push({ kind: "instance", id: ri.inst.name, x: at.x, y: at.y, shape: s, ri, ports, label: displayLabel(rd, ri) });
   }
+  // Wires of each terminal (ELK edges), to place terminals next to the block they connect to.
+  const termEdges = new Map<string, string[]>();
+  for (const e of out.edges ?? []) {
+    for (const [mine, other] of [[e.sources[0], e.targets[0]], [e.targets[0], e.sources[0]]]) {
+      if (!mine.startsWith("term::")) continue;
+      const id = mine.slice(0, -"::p".length);
+      termEdges.set(id, [...(termEdges.get(id) ?? []), other]);
+    }
+  }
+  const instanceOfPort = new Map<string, string>();
+  for (const ri of rd.instances) for (const p of ri.comp.ports) instanceOfPort.set(portId(ri.inst.name, p.name), ri.inst.name);
+  const TERM_GAP = 48;
   for (const t of terminals) {
-    const at = pos.get(t.id)!;
+    let at = pos.get(t.id)!;
+    const given = termPos.get(t.signal.name);
+    const others = termEdges.get(t.id) ?? [];
+    if (given) at = given;
+    else if (others.length === 1 && moved.has(instanceOfPort.get(others[0]) ?? "")) {
+      // Its block was moved: keep the terminal beside the port it connects to.
+      const port = portAbs.get(others[0])!;
+      const dx = port.side === "EAST" ? TERM_GAP : port.side === "WEST" ? -TERM_GAP - t.width : -t.width / 2;
+      const dy = port.side === "SOUTH" ? TERM_GAP : port.side === "NORTH" ? -TERM_GAP - t.height : -t.height / 2;
+      at = { x: port.p.x + dx, y: port.p.y + dy };
+    }
     t.x = at.x;
     t.y = at.y;
     const px = t.side === "EAST" ? t.width : t.side === "WEST" ? 0 : t.width / 2;
@@ -683,6 +713,20 @@ export function routeOrthogonal(a: Point, sa: Side, b: Point, sb: Side, lane = 0
   // Flip lane order for descending runs so parallel wires nest instead of crossing.
   const mx = (a1.x + b1.x) / 2 + (b1.y > a1.y ? -lane : lane);
   const my = (a1.y + b1.y) / 2 + (b1.x > a1.x ? -lane : lane);
+  // Target behind the source (e.g. an output port to the right of its terminal): go around
+  // through the gap between them instead of doubling back through a block.
+  const backwards = horizontal
+    ? (sa === "EAST" && b1.x < a1.x) || (sa === "WEST" && b1.x > a1.x)
+    : (sa === "SOUTH" && b1.y < a1.y) || (sa === "NORTH" && b1.y > a1.y);
+  if (backwards) {
+    const around = horizontal
+      ? Math.abs(b1.y - a1.y) > 2 * STUB ? my : Math.max(a1.y, b1.y) + 3 * STUB
+      : Math.abs(b1.x - a1.x) > 2 * STUB ? mx : Math.max(a1.x, b1.x) + 3 * STUB;
+    const mid = horizontal
+      ? [{ x: a1.x, y: around }, { x: b1.x, y: around }]
+      : [{ x: around, y: a1.y }, { x: around, y: b1.y }];
+    return [a, a1, ...mid, b1, b];
+  }
   const mid = horizontal
     ? [{ x: mx, y: a1.y }, { x: mx, y: b1.y }]
     : [{ x: a1.x, y: my }, { x: b1.x, y: my }];
