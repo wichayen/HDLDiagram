@@ -11,8 +11,7 @@ HDLDiagram ใช้ภาษาที่เขียนเหมือน **VHD
 
 ## 0. ติดตั้ง Plugin
 
-HDLDiagram ยังไม่อยู่ใน Community Plugins ของ Obsidian จึงติดตั้งจาก GitHub repository โดยตรง
-(ด้านล่างใช้ `<owner>/HDLDiagram` แทนชื่อ repository จริง)
+HDLDiagram ยังไม่อยู่ใน Community Plugins ของ Obsidian จึงติดตั้งจาก GitHub repository โดยตรง: <https://github.com/wichayen/HDLDiagram>
 
 **สิ่งที่ต้องมี:** Obsidian 1.4 ขึ้นไป (desktop) และ repository ต้องมี **GitHub Release** ที่แนบไฟล์ `main.js`, `manifest.json`, `styles.css`
 
@@ -23,7 +22,7 @@ BRAT เป็น community plugin สำหรับติดตั้ง plugi
 1. **Settings → Community plugins** → ถ้ายังเป็น Restricted mode ให้กด **Turn on community plugins**
 2. **Browse** → ค้นหา **BRAT** (Obsidian42 - BRAT) → **Install** → **Enable**
 3. `Ctrl+P` → **BRAT: Add a beta plugin for testing**
-4. ใส่ `https://github.com/<owner>/HDLDiagram` → **Add Plugin**
+4. ใส่ `https://github.com/wichayen/HDLDiagram` → **Add Plugin**
 5. กลับไปที่ **Community plugins** → เปิดสวิตช์ **HDLDiagram**
 
 อัปเดต: `Ctrl+P` → **BRAT: Check for updates to all beta plugins** (หรือเปิด auto-update ใน settings ของ BRAT)
@@ -32,7 +31,7 @@ BRAT เป็น community plugin สำหรับติดตั้ง plugi
 
 ### 0.2 ดาวน์โหลดจาก GitHub Release เอง
 
-1. เปิด `https://github.com/<owner>/HDLDiagram/releases` → เลือก release ล่าสุด
+1. เปิด `https://github.com/wichayen/HDLDiagram/releases` → เลือก release ล่าสุด
 2. ดาวน์โหลด `main.js`, `manifest.json`, `styles.css`
 3. สร้างโฟลเดอร์ `<vault>/.obsidian/plugins/hdldiagram/` แล้ววางทั้ง 3 ไฟล์ (โฟลเดอร์ `.obsidian` เป็น hidden folder)
 4. Reload Obsidian (`Ctrl+P` → "Reload app without saving") → **Settings → Community plugins** → เปิด **HDLDiagram**
@@ -44,7 +43,7 @@ BRAT เป็น community plugin สำหรับติดตั้ง plugi
 ต้องมี Node.js 18 ขึ้นไป
 
 ```powershell
-git clone https://github.com/<owner>/HDLDiagram.git
+git clone https://github.com/wichayen/HDLDiagram.git
 ```
 
 ```powershell
@@ -57,7 +56,25 @@ node scripts/install-demo.mjs "D:\path\to\MyVault"
 
 script จะคัดลอกไฟล์ไปที่ `<vault>/.obsidian/plugins/hdldiagram/` และเปิดใช้งานให้ (ไม่ใส่ path จะติดตั้งลง `demo-vault` ในโปรเจกต์)
 
-### 0.4 ทดสอบว่าใช้ได้
+### 0.4 ออก Release ใหม่ (สำหรับเจ้าของ repo)
+
+GitHub Actions (`.github/workflows/release.yml`) จะ test, build และสร้าง Release พร้อมแนบ 3 ไฟล์ให้อัตโนมัติเมื่อ push tag
+
+1. แก้ `"version"` ใน `manifest.json` และ `package.json` ให้ตรงกัน เช่น `0.1.1`
+2. commit แล้ว push
+3. สร้าง tag ชื่อเดียวกับ version (**ไม่มี** `v` นำหน้า) แล้ว push:
+
+```powershell
+git tag 0.1.1
+```
+
+```powershell
+git push origin 0.1.1
+```
+
+ถ้า tag ไม่ตรงกับ version ใน `manifest.json` workflow จะหยุดและไม่สร้าง Release ดูสถานะได้ที่แท็บ **Actions** ของ repo
+
+### 0.5 ทดสอบว่าใช้ได้
 
 สร้าง code block `hdldiagram` ในโน้ต แล้วเปิด Reading View หรือ Live Preview ถ้าเห็นไดอะแกรมแทนข้อความ แสดงว่าติดตั้งสำเร็จ
 

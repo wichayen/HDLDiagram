@@ -30,6 +30,22 @@ end layout;
 ```
 ````
 
+## Install
+
+Install from GitHub with [BRAT](https://github.com/TfTHacker/obsidian42-brat) (`wichayen/HDLDiagram`), or download `main.js`, `manifest.json` and `styles.css` from [Releases](https://github.com/wichayen/HDLDiagram/releases) into `<vault>/.obsidian/plugins/hdldiagram/`. Full steps (Thai): `demo-vault/คู่มือ Syntax HDLDiagram.md` §0.
+
+## Release
+
+Pushing a tag equal to the `manifest.json` version (no `v` prefix) runs `.github/workflows/release.yml`: test, build, and publish a GitHub Release with the three plugin files.
+
+```powershell
+git tag 0.1.0
+```
+
+```powershell
+git push origin 0.1.0
+```
+
 ## Try the demo
 
 ```powershell
