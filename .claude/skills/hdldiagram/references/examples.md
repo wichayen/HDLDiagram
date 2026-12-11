@@ -29,7 +29,7 @@ layout is
 end layout;
 ```
 
-## 2. Analog signal chain (library parts used directly, profile circuit)
+## 2. Analog signal chain (library parts used directly, style schematic)
 
 ```hdldiagram
 diagram "Signal chain" is
@@ -44,7 +44,7 @@ begin
 end diagram;
 
 layout is
-    profile : circuit;
+    style : schematic;
 end layout;
 ```
 
@@ -73,7 +73,7 @@ begin
 end diagram;
 
 layout is
-    profile : circuit;
+    style : schematic;
 end layout;
 ```
 
@@ -114,7 +114,7 @@ begin
 end diagram;
 
 layout is
-    profile : fpga;
+    style : rtl;
     U_CPU ( region => bottom-right );
     U_DDR ( size => (180, 140), label => "DDR4 Controller" );
 end layout;

@@ -43,7 +43,7 @@ const KEYWORDS = new Set([
 ]);
 const TYPES = new Set(["std_logic", "std_logic_vector", "bus", "downto", "to"]);
 const SETTINGS = new Set([
-  "profile", "style", "mode", "direction", "routing", "row", "column", "region", "size",
+  "style", "mode", "direction", "routing", "row", "column", "region", "size",
   "label", "position", "locked",
 ]);
 const TOKEN = /(--.*|\/\/.*)|("(?:[^"\\]|\\.)*"?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_][\w-]*)/g;

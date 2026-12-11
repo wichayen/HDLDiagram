@@ -711,8 +711,11 @@ export function routeOrthogonal(a: Point, sa: Side, b: Point, sb: Side, lane = 0
   const b1 = out(b, sb);
   const horizontal = sa === "EAST" || sa === "WEST";
   // Flip lane order for descending runs so parallel wires nest instead of crossing.
-  const mx = (a1.x + b1.x) / 2 + (b1.y > a1.y ? -lane : lane);
-  const my = (a1.y + b1.y) / 2 + (b1.x > a1.x ? -lane : lane);
+  // The lane offset spreads parallel runs, but never past either stub: a run outside the gap
+  // between the ports would make the wire double back on itself.
+  const within = (v: number, p: number, q: number) => Math.min(Math.max(v, Math.min(p, q)), Math.max(p, q));
+  const mx = within((a1.x + b1.x) / 2 + (b1.y > a1.y ? -lane : lane), a1.x, b1.x);
+  const my = within((a1.y + b1.y) / 2 + (b1.x > a1.x ? -lane : lane), a1.y, b1.y);
   // Target behind the source (e.g. an output port to the right of its terminal): go around
   // through the gap between them instead of doubling back through a block.
   const backwards = horizontal

@@ -1,6 +1,6 @@
 # Circuit Block Diagram — Ultrasonic Ranging Front-End
 
-An example **Circuit Block Diagram** (`profile : circuit;` in the layout block) written in HDLDiagram.
+An example **Circuit Block Diagram** (`style : schematic;` in the layout block) written in HDLDiagram.
 
 A Circuit Block Diagram shows the **functional** hardware chain: which circuit functions exist and how signals flow between them. It is not an electrical schematic, so it has no resistor values or pin numbers.
 
@@ -104,7 +104,7 @@ begin
 end diagram;
 
 layout is
-    profile : circuit;
+    style : schematic;
 end layout;
 ```
 

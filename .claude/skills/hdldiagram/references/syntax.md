@@ -1,6 +1,6 @@
 # HDLDiagram syntax reference
 
-Contents: 1 Structure · 2 General rules · 3 Component · 4 Types and arrowheads · 5 Signal · 6 Instance and port map · 7 Library use · 8 Layout · 9 Profile · 10 Errors and fixes · 11 Cheat sheet
+Contents: 1 Structure · 2 General rules · 3 Component · 4 Types and arrowheads · 5 Signal · 6 Instance and port map · 7 Library use · 8 Layout · 9 Styles · 10 Errors and fixes · 11 Cheat sheet
 
 ## 1. Structure
 
@@ -13,7 +13,7 @@ begin
 end diagram;
 
 layout is                            -- optional, at most one
-    profile : circuit;
+    style : schematic;
     U1 ( row => 1 );
 end layout;
 ```
@@ -23,7 +23,7 @@ end layout;
 | `diagram "..." is` | yes | Opens the diagram (like `architecture ... is`) |
 | declarations (before `begin`) | no | `component`, `signal` |
 | `begin ... end diagram;` | yes | Instances and port maps |
-| `layout is ... end layout;` | no | After `end diagram;` (or among the declarations). Default: profile `system`, style `classic` |
+| `layout is ... end layout;` | no | After `end diagram;` (or among the declarations). Default: style `classic` |
 
 Header form `layout of <name> is` is also accepted.
 
@@ -126,8 +126,7 @@ Two kinds of entry in one block:
 
 ```vhdl
 layout is
-    profile   : system;          -- system (default) | circuit | fpga
-    style     : classic;         -- classic (default) | simple
+    style     : classic;         -- classic (default) | simple | schematic | rtl
     mode      : hybrid;          -- auto | hybrid (default) | manual
     direction : left-to-right;   -- left-to-right | right-to-left | top-to-bottom | bottom-to-top
     routing   : orthogonal;      -- orthogonal (default) | straight | polyline
@@ -143,8 +142,7 @@ end layout;
 
 | Setting | Values | Meaning |
 |---|---|---|
-| `profile` | `system`, `circuit`, `fpga` | colour scheme |
-| `style` | `classic`, `simple` | classic = instance name, type, port names, wire labels; simple = centred label only, textbook look |
+| `style` | `classic`, `simple`, `schematic`, `rtl` | how the diagram is drawn (see §9) |
 | `mode` | `auto`, `hybrid`, `manual` | auto ignores `position`; hybrid/manual use it and auto-place the rest |
 | `direction` | 4 directions | main flow direction |
 | `routing` | `orthogonal`, `straight`, `polyline` | wire routing |
@@ -167,15 +165,16 @@ Rules: `column`/`row` override the matching part of `region`; `position` overrid
 
 Simple style: label = `label` or the instance name with `_` → space (`MOTOR_DRIVE` → "MOTOR DRIVE"); no port names or wire labels; unconnected ports hidden; arrows kept straight where possible; library icons drawn above the label.
 
-## 9. Profile
+## 9. Styles
 
-| Profile | For |
-|---|---|
-| `system` | system block diagrams (default) |
-| `circuit` | circuit / analog block diagrams |
-| `fpga` | FPGA / RTL block diagrams |
+| Style | For | Look |
+|---|---|---|
+| `classic` (default) | system block diagrams | light grey blocks, instance name and type, port names, square pins, one signal name per wire |
+| `simple` | textbook / overview diagrams | label-only boxes and arrows, no port or wire names |
+| `schematic` | circuit / analog diagrams | classic drawn as a schematic: unfilled blocks, thin lines, round pins, net name at every block connection (range at the driver end) |
+| `rtl` | FPGA / RTL diagrams | classic plus a dashed top-level module frame with the diagram title, `>` clock mark on `in` ports named `clk`/`clock`/`*_clk`/`clk_*`, bit-width slash on vector wires, light accent fill |
 
-It only changes colours and presentation, never the language rules. It is a layout setting: writing `profile` among the declarations is an error.
+Styles only change presentation, never the language rules. `profile` was removed: `profile : circuit` is now `style : schematic`, `profile : fpga` is `style : rtl`, `profile : system` is the default; writing `profile` anywhere is an error.
 
 ## 10. Errors and fixes
 
@@ -192,7 +191,7 @@ It only changes colours and presentation, never the language rules. It is a layo
 | `Input port U1.p is not connected.` (warning) | unmapped `in` | connect it or accept |
 | `Signal 'x' is declared but not connected.` (warning) | unused signal | remove or connect |
 | `'generic map' is not supported yet` | generics | remove |
-| `'profile' is a layout setting` | profile in declarations | move into `layout is ... end layout;` |
+| `'profile' was removed` | old setting | use `style : schematic` (was circuit) or `style : rtl` (was fpga); drop `profile : system` |
 | `'flow' was removed. Use bus...` | old type | use `bus` |
 | `Expected ':' or '(' after 'X'` | malformed layout line | `style : simple;` or `X ( row => 1 );` |
 | `Unknown region '...'` | misspelt or same axis twice (`top-bottom`) | combine left/center/right with top/middle/bottom |
@@ -215,8 +214,7 @@ begin
 end diagram;
 
 layout is
-    profile   : system;                   -- system | circuit | fpga
-    style     : simple;                   -- classic | simple
+    style     : simple;                   -- classic | simple | schematic | rtl
     mode      : hybrid;                   -- auto | hybrid | manual
     direction : left-to-right;
     routing   : orthogonal;               -- orthogonal | straight | polyline

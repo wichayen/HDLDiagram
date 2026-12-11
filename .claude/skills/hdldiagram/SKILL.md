@@ -1,18 +1,18 @@
 ---
 name: hdldiagram
-description: Write, fix, explain and review HDLDiagram code: the VHDL-style ```hdldiagram code blocks the HDLDiagram Obsidian plugin renders as System, Circuit and FPGA block diagrams. Use this skill whenever the user wants a block diagram drawn in Obsidian with hdldiagram, asks to turn a system description, schematic idea, image or list of parts into an hdldiagram block, pastes hdldiagram code that shows a syntax/validation error, asks what a piece of hdldiagram syntax means, or wants layout changes (rows, columns, regions, size, style simple, profile circuit/fpga). Also use it for "block diagram in my vault/note", "diagram แบบ VHDL", or editing the demo-vault notes of this repo, even if the word hdldiagram is not said.
+description: Write, fix, explain and review HDLDiagram code: the VHDL-style ```hdldiagram code blocks the HDLDiagram Obsidian plugin renders as System, Circuit and FPGA block diagrams. Use this skill whenever the user wants a block diagram drawn in Obsidian with hdldiagram, asks to turn a system description, schematic idea, image or list of parts into an hdldiagram block, pastes hdldiagram code that shows a syntax/validation error, asks what a piece of hdldiagram syntax means, or wants layout changes (rows, columns, regions, size, style simple/schematic/rtl). Also use it for "block diagram in my vault/note", "diagram แบบ VHDL", or editing the demo-vault notes of this repo, even if the word hdldiagram is not said.
 ---
 
 # HDLDiagram
 
 HDLDiagram turns a VHDL-architecture-like description into a conceptual block diagram (not a schematic) inside Obsidian. A diagram is a fenced code block with the language `hdldiagram`. The plugin parses it, validates it, lays it out with ELK and draws an SVG; errors appear under the block with line:column.
 
-The language is small and strict. Most mistakes come from writing real VHDL habits that this language does not have (`entity`, `architecture`, `generic map`, `;` between port-map pairs) or from older syntax (braces, `for ... use`, `flow` type, `profile` outside layout). Read `references/syntax.md` for the full grammar before writing anything non-trivial.
+The language is small and strict. Most mistakes come from writing real VHDL habits that this language does not have (`entity`, `architecture`, `generic map`, `;` between port-map pairs) or from older syntax (braces, `for ... use`, `flow` type, `profile`). Read `references/syntax.md` for the full grammar before writing anything non-trivial.
 
 ## Workflow
 
 1. **Understand the system.** Identify the blocks (components), the connections (signals) and what kind each connection is: one wire (`std_logic`), a multi-bit value (`std_logic_vector(n downto 0)`), or an interface / data flow (`bus`). Ask only if the system itself is unclear; pick sensible names otherwise.
-2. **Pick the look.** `profile` sets colours: `system` (default), `circuit`, `fpga`. `style : simple` gives textbook boxes with centred labels and no port names; the default `classic` shows instance names, types and port names. Textbook "A ⇒ B ⇒ C" flow diagrams are usually `style : simple` with `bus` signals from `out` to `in` ports.
+2. **Pick the look.** `style` sets the look: `classic` (default: instance names, types and port names), `simple` (textbook boxes with centred labels, no port names), `schematic` (round pins, net names at each end; for circuits), `rtl` (module frame, clock marks, bit widths on vector wires; for FPGA). There is no `profile` any more. Textbook "A ⇒ B ⇒ C" flow diagrams are usually `style : simple` with `bus` signals from `out` to `in` ports.
 3. **Write the block** following the skeleton below.
 4. **Validate it** with `scripts/check.mts` (see below) and fix every error. Treat warnings as hints: an unconnected `in` port or an unused signal is often a typo.
 5. **Return the code block**, and when editing a note, edit it in place. Briefly say what each part is if the user is learning the syntax.
@@ -43,7 +43,6 @@ begin
 end diagram;
 
 layout is                                          -- optional, after 'end diagram;'
-    profile : system;                              -- system | circuit | fpga
     style   : simple;                              -- classic | simple
     U_MCU ( label => "ESP32", row => 1 );
 end layout;
@@ -58,7 +57,7 @@ end layout;
 - Types: `std_logic`, `std_logic_vector(a downto b)` or `(a to b)`, `bus`. There is no `flow` type any more. A port and its signal must have the same type (and the same vector width).
 - Arrowheads come from port directions, for every type: a head at each `in`/`inout` end, none at `out`. So `out → in` is a one-way arrow, `inout ↔ inout` has heads at both ends. Never try to "set" an arrow some other way.
 - A signal connected to only one instance is drawn as a pentagon terminal at the diagram edge; use this for external inputs/outputs like `clk`, `reset_n`.
-- `profile`, `style`, `mode`, `direction`, `routing` live **only** in the layout block.
+- `style`, `mode`, `direction`, `routing` live **only** in the layout block.
 - Library blocks: either borrow an icon with `symbol : <name>;` inside your own component (recommended, your own port names), or instantiate the library name directly with its fixed port names (`U1 : amplifier port map ( in => a, out => b );`). System & FPGA entries (`cpu`, `fpga`, `memory`, `axi-dma`, `pll`) have no icon, so they cannot be used as `symbol`. Names and ports: `references/library.md`.
 - Not supported: `generic map`, `entity`/`architecture` keywords, braces `{}`, `for ... use` in layout.
 

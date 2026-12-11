@@ -4,6 +4,7 @@ import {
   ComponentDecl,
   Diagnostic,
   Diagram,
+  DiagramStyle,
   Instance,
   LayoutDirection,
   LayoutMode,
@@ -11,13 +12,13 @@ import {
   PortAssoc,
   PortDecl,
   PortDirection,
-  Profile,
   Region,
   RoutingMode,
   LayoutSpec,
   SIZE_PRESETS,
   SignalDecl,
   SourceLoc,
+  STYLES,
   TypeRef,
   defaultLayout,
 } from "./model";
@@ -28,7 +29,6 @@ class SyntaxError_ extends Error {
   }
 }
 
-const PROFILES: Profile[] = ["system", "circuit", "fpga"];
 const DIRECTIONS: LayoutDirection[] = ["left-to-right", "right-to-left", "top-to-bottom", "bottom-to-top"];
 const MODES: LayoutMode[] = ["auto", "hybrid", "manual"];
 const ROUTINGS: RoutingMode[] = ["orthogonal", "straight", "polyline"];
@@ -132,7 +132,6 @@ class Parser {
 
     const d: Diagram = {
       title: titleTok.value,
-      profile: "system",
       components: [],
       signals: [],
       instances: [],
@@ -163,7 +162,6 @@ class Parser {
       if (layoutSeen) throw new SyntaxError_(`Only one layout block is allowed.`, t.loc);
       layoutSeen = true;
       d.layout = l;
-      if (l.profile) d.profile = l.profile;
     };
 
     const DECL = ["component", "signal", "layout", "begin"];
@@ -171,7 +169,7 @@ class Parser {
       try {
         if (this.isKw("profile")) {
           throw new SyntaxError_(
-            `'profile' is a layout setting. Write it in the layout block: layout is profile : fpga; end layout;`,
+            `'profile' was removed. Write the look as a style in the layout block: layout is style : rtl; end layout;`,
             this.peek().loc,
           );
         } else if (this.isKw("component")) d.components.push(this.parseComponent());
@@ -353,15 +351,14 @@ class Parser {
     const v = this.expectIdent(`value for '${key.value}'`);
     const val = v.value.toLowerCase();
     if (k === "profile") {
-      if (!PROFILES.includes(val as Profile)) {
-        throw new SyntaxError_(`Unknown profile '${v.value}'. Use one of: ${PROFILES.join(", ")}.`, v.loc);
-      }
-      layout.profile = val as Profile;
+      // Removed in 0.4: the looks are styles now.
+      const to = val === "circuit" ? "style : schematic" : val === "fpga" ? "style : rtl" : "style : classic (the default)";
+      throw new SyntaxError_(`'profile' was removed. Use ${to}; styles are ${STYLES.join(", ")}.`, key.loc);
     } else if (k === "style") {
-      if (val !== "classic" && val !== "simple") {
-        throw new SyntaxError_(`Unknown style '${v.value}'. Use classic or simple.`, v.loc);
+      if (!STYLES.includes(val as DiagramStyle)) {
+        throw new SyntaxError_(`Unknown style '${v.value}'. Use one of: ${STYLES.join(", ")}.`, v.loc);
       }
-      layout.style = val;
+      layout.style = val as DiagramStyle;
     } else if (k === "mode") {
       if (!MODES.includes(val as LayoutMode)) throw new SyntaxError_(`Unknown layout mode '${v.value}'.`, v.loc);
       layout.mode = val as LayoutMode;
@@ -375,7 +372,7 @@ class Parser {
       layout.routing = val as RoutingMode;
     } else {
       throw new SyntaxError_(
-        `Unknown layout setting '${key.value}'. Settings are profile, style, mode, direction and routing; ` +
+        `Unknown layout setting '${key.value}'. Settings are style, mode, direction and routing; ` +
           `for an instance write ${key.value} ( ... );`,
         key.loc,
       );

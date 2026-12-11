@@ -112,7 +112,6 @@ export interface Instance {
   componentLoc: SourceLoc;
 }
 
-export type Profile = "system" | "circuit" | "fpga";
 export type LayoutDirection = "left-to-right" | "right-to-left" | "top-to-bottom" | "bottom-to-top";
 export type LayoutMode = "auto" | "hybrid" | "manual";
 export type RoutingMode = "orthogonal" | "straight" | "polyline";
@@ -147,12 +146,15 @@ export const SIZE_PRESETS: Record<string, { w: number; h: number }> = {
   large: { w: 240, h: 170 },
 };
 
-/** `classic`: blocks show ports and names. `simple`: label-only boxes and arrows. */
-export type DiagramStyle = "classic" | "simple";
+/**
+ * How the diagram is drawn. `classic`: blocks with ports and names. `simple`: label-only boxes and arrows.
+ * `schematic`: classic as a schematic (unfilled blocks, round pins, net names at each end).
+ * `rtl`: classic for FPGA/RTL (module frame, clock marks, bit widths on vector wires).
+ */
+export type DiagramStyle = "classic" | "simple" | "schematic" | "rtl";
+export const STYLES: DiagramStyle[] = ["classic", "simple", "schematic", "rtl"];
 
 export interface LayoutSpec {
-  /** Colour/presentation profile; copied to Diagram.profile (default system). */
-  profile?: Profile;
   style: DiagramStyle;
   mode: LayoutMode;
   direction: LayoutDirection;
@@ -162,7 +164,6 @@ export interface LayoutSpec {
 
 export interface Diagram {
   title: string;
-  profile: Profile;
   components: ComponentDecl[];
   signals: SignalDecl[];
   instances: Instance[];

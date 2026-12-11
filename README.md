@@ -24,7 +24,7 @@ begin
 end diagram;
 
 layout is                      -- optional
-    profile : fpga;            -- system (default) | circuit | fpga
+    style : rtl;
     U_FIR ( size => medium );
 end layout;
 ```
@@ -74,7 +74,7 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 | Signal styles: thin / thick + width label / hollow block arrow (`bus`); arrowheads at `in`/`inout` ports for every type | Done |
 | ELK.js layered layout, orthogonal routing, junction dots, off-diagram terminals | Done |
 | `layout is ... end layout;`: `style`, `direction`, `mode`, `routing`; per instance `X ( row => 1, column => 2, region => top-left, size => (W, H), label => "...", position => (x, y), locked => true );` | Done |
-| Profiles `system` / `circuit` / `fpga` styling, light/dark theme | Done |
+| Styles `classic` / `simple` / `schematic` / `rtl`, light/dark theme | Done |
 | `generic map`, visual editor, export | Not yet (Phase 2–3) |
 
 ### Prototype decisions (spec "Proposed" items)

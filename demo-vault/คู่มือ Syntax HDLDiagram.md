@@ -164,8 +164,7 @@ begin                                -- ส่วนสร้าง instance แ
 end diagram;
 
 layout is                            -- (ไม่บังคับ) การจัดวาง
-    profile : circuit;               -- system (ค่าเริ่มต้น) | circuit | fpga
-    style   : simple;
+    style   : simple;                -- classic (ค่าเริ่มต้น) | simple | schematic | rtl
     U1 ( row => 1 );
 end layout;
 ```
@@ -175,7 +174,7 @@ end layout;
 | `diagram "..." is` | บังคับ | เปิดไดอะแกรม (เหมือน `architecture ... is`) ชื่อเป็น string หรือ identifier ก็ได้ |
 | ส่วนประกาศ (ก่อน `begin`) | — | `component`, `signal` |
 | `begin ... end diagram;` | บังคับ | วาง instance และต่อ port เข้ากับ signal |
-| `layout is ... end layout;` | ไม่บังคับ | อยู่หลัง `end diagram;` (หรือในส่วนประกาศก็ได้) กำหนด profile ทิศทาง สไตล์ ตำแหน่ง label (ไม่ใส่ = profile `system`, style `classic`) |
+| `layout is ... end layout;` | ไม่บังคับ | อยู่หลัง `end diagram;` (หรือในส่วนประกาศก็ได้) กำหนดสไตล์ ทิศทาง ตำแหน่ง label (ไม่ใส่ = style `classic`) |
 
 ### กฎทั่วไป
 
@@ -372,7 +371,7 @@ begin
 end diagram;
 
 layout is
-    profile : circuit;
+    style : schematic;
 end layout;
 ```
 
@@ -389,8 +388,7 @@ end layout;
 
 ```vhdl
 layout is
-    profile   : system;            -- system (ค่าเริ่มต้น) | circuit | fpga
-    style     : classic;           -- classic (ค่าเริ่มต้น) | simple
+    style     : classic;           -- classic (ค่าเริ่มต้น) | simple | schematic | rtl
     mode      : hybrid;            -- auto | hybrid (ค่าเริ่มต้น) | manual
     direction : left-to-right;     -- left-to-right | right-to-left | top-to-bottom | bottom-to-top
     routing   : orthogonal;        -- orthogonal (ค่าเริ่มต้น) | straight | polyline
@@ -401,8 +399,7 @@ end layout;
 
 | Setting | ค่า | ความหมาย |
 |---|---|---|
-| `profile` | `system` (ค่าเริ่มต้น), `circuit`, `fpga` | โทนสีของไดอะแกรม (ดูหัวข้อ 9) |
-| `style` | `classic`, `simple` | `classic` = มุมมองวิศวกรรม (ชื่อ instance, ชนิด, ชื่อ port, ป้ายสาย) / `simple` = กล่องมีข้อความกลางกล่องอย่างเดียว แบบ textbook |
+| `style` | `classic` (ค่าเริ่มต้น), `simple`, `schematic`, `rtl` | หน้าตาของไดอะแกรม (ดูหัวข้อ 9) |
 | `mode` | `auto`, `hybrid`, `manual` | `auto` ไม่สนใจ `position` / `hybrid`, `manual` ใช้ `position` ที่กำหนด ส่วนที่เหลือจัดอัตโนมัติ |
 | `direction` | 4 ทิศ | ทิศการไหลหลักของไดอะแกรม |
 | `routing` | `orthogonal`, `straight`, `polyline` | วิธีเดินสาย |
@@ -453,23 +450,26 @@ end layout;
 
 ---
 
-## 9. Profile
+## 9. Style
 
-| Profile | ใช้กับ |
-|---|---|
-| `system` | System Block Diagram (ค่าเริ่มต้น) |
-| `circuit` | Circuit / Analog Block Diagram |
-| `fpga` | FPGA / RTL Block Diagram |
+| Style | ใช้กับ | หน้าตา |
+|---|---|---|
+| `classic` (ค่าเริ่มต้น) | System Block Diagram | block พื้นเทาอ่อน มีชื่อ instance ชนิด ชื่อ port, pin สี่เหลี่ยม, ชื่อสัญญาณ 1 จุดกลางสาย |
+| `simple` | ภาพรวม / แบบ textbook | กล่องมีข้อความกลางกล่องอย่างเดียว ไม่มีชื่อ port และชื่อสาย |
+| `schematic` | Circuit / Analog Block Diagram | แบบ schematic: block ไม่มีพื้น เส้นบาง, pin เป็นจุดกลม, ชื่อ net ที่ปลายสายทุกจุดที่ต่อ block (ฝั่งต้นทางมีขนาด เช่น `[11:0]`, ฝั่งปลายทางมีแค่ชื่อ) |
+| `rtl` | FPGA / RTL Block Diagram | กรอบเส้นประรอบทั้ง diagram (top-level module) พร้อมชื่อ, port clock (`clk`, `clock`, `*_clk`, `clk_*` ที่เป็น `in`) มีเครื่องหมาย `>`, สาย vector มีขีดเฉียงบอกจำนวนบิต, block พื้นฟ้าอ่อน |
 
-Profile เปลี่ยนเฉพาะโทนสีและการแสดงผล ไม่เปลี่ยนกฎของภาษา จึงเขียนไว้ใน layout:
+Style เปลี่ยนเฉพาะการแสดงผล ไม่เปลี่ยนกฎของภาษา เขียนไว้ใน layout:
 
 ```vhdl
 layout is
-    profile : fpga;
+    style : rtl;
 end layout;
 ```
 
-ถ้าไม่มี layout block หรือไม่ใส่ `profile` จะได้ `system`
+ถ้าไม่มี layout block หรือไม่ใส่ `style` จะได้ `classic`
+
+> `profile` ถูกเอาออกแล้ว: `profile : circuit` → `style : schematic`, `profile : fpga` → `style : rtl`, `profile : system` → ลบทิ้ง (เป็นค่าเริ่มต้น)
 
 ---
 
@@ -490,7 +490,7 @@ end layout;
 | `Input port U1.p is not connected.` *(warning)* | port `in` ไม่ได้ต่อ | ต่อสาย หรือปล่อยไว้ถ้าตั้งใจ |
 | `Signal 'x' is declared but not connected.` *(warning)* | ประกาศแต่ไม่ได้ใช้ | ลบหรือนำไปต่อ |
 | `'generic map' is not supported yet` | ใช้ generic | ยังไม่รองรับ (Phase 2) |
-| `'profile' is a layout setting` | เขียน `profile` ในส่วนประกาศ | ย้ายไปไว้ใน `layout is ... end layout;` |
+| `'profile' was removed` | ใช้ `profile` แบบเก่า | เปลี่ยนเป็น `style : schematic` (เดิม circuit) หรือ `style : rtl` (เดิม fpga) / `profile : system` ลบทิ้ง |
 | `Expected ':' or '(' after 'X'` | layout เขียนผิดรูปแบบ | `style : simple;` หรือ `X ( row => 1 );` |
 | `Unknown region '...'` | region สะกดผิดหรือซ้ำแกน (เช่น `top-bottom`) | ใช้ `left/center/right` คู่กับ `top/middle/bottom` |
 | `Unknown symbol 'x'` | ชื่อใน `symbol` ไม่มีใน library | ข้อความจะบอกรายชื่อ symbol ที่ใช้ได้ |
@@ -543,8 +543,7 @@ begin
 end diagram;
 
 layout is
-    profile   : system;                      -- system | circuit | fpga
-    style     : simple;                      -- classic | simple
+    style     : simple;                      -- classic | simple | schematic | rtl
     mode      : hybrid;                      -- auto | hybrid | manual
     direction : left-to-right;               -- left-to-right | right-to-left | top-to-bottom | bottom-to-top
     routing   : orthogonal;                  -- orthogonal | straight | polyline

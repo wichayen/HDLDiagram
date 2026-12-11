@@ -1,5 +1,5 @@
 // Preview interactions for the HDLDiagram editor:
-//   - Profile and Style selectors that write 'profile : x;' / 'style : x;' into the layout block
+//   - Style selector that writes 'style : x;' into the layout block
 //   - Drag a block or a diagram port (terminal) in the preview to place it: writes
 //     'NAME ( position => (x, y) );' (NAME is the signal name for a terminal)
 //   - Click a block to jump to its instance in the code; double-click to return it to automatic placement
@@ -142,17 +142,14 @@
     src.scrollTop = top;
   }
 
-  // ------------------------------------------------------------ profile / style selectors
+  // ------------------------------------------------------------ style selector
 
-  const profileSel = document.getElementById("profile");
   const styleSel = document.getElementById("style");
 
   function syncSelectors() {
-    profileSel.value = getSetting(src.value, "profile") || "system";
     styleSel.value = getSetting(src.value, "style") || "classic";
   }
 
-  profileSel.addEventListener("change", () => applyText(setSetting(src.value, "profile", profileSel.value)));
   styleSel.addEventListener("change", () => applyText(setSetting(src.value, "style", styleSel.value)));
   src.addEventListener("input", syncSelectors);
   document.getElementById("btn-auto-layout").addEventListener("click", () => applyText(clearAllPositions(src.value)));

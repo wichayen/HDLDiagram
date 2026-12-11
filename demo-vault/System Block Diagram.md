@@ -1,6 +1,6 @@
 # System Block Diagram — Smart Factory Edge Gateway
 
-An example **System Block Diagram** (`profile : system;` in the layout block) written in HDLDiagram.
+An example **System Block Diagram** (the default `classic` style) written in HDLDiagram.
 
 The gateway collects data from sensors and a motor drive, processes it on an application SoC, and sends it to the plant network over Ethernet and Wi-Fi.
 

@@ -114,7 +114,7 @@ begin
 end diagram;
 
 layout is
-    profile : fpga;
+    style : rtl;
 end layout;
 ```
 
@@ -232,7 +232,7 @@ begin
 end diagram;
 
 layout is
-    profile : fpga;
+    style : rtl;
 end layout;
 ```
 
@@ -262,7 +262,7 @@ begin
 end diagram;
 
 layout is
-    profile : circuit;
+    style : schematic;
 end layout;
 ```
 
@@ -298,7 +298,7 @@ begin
 end diagram;
 
 layout is
-    profile : circuit;
+    style : schematic;
 end layout;
 ```
 
@@ -346,7 +346,6 @@ begin
 end diagram;
 
 layout is
-    profile : system;
     direction : top-to-bottom;
 end layout;
 ```
@@ -381,7 +380,6 @@ begin
 end diagram;
 
 layout is
-    profile : system;
     mode : hybrid;
     U_CPU ( position => (40, 40), locked => true );
     U_RAM ( position => (380, 160), locked => true );
@@ -454,7 +452,7 @@ begin
 end diagram;
 
 layout is
-    profile : fpga;
+    style : rtl;
 end layout;
 ```
 
