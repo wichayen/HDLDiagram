@@ -139,6 +139,15 @@
   stroke-linejoin: miter;
 }
 
+/* Library icons inside blocks: scaled symbols keep their stroke width. */
+.hdl-svg .hdl-icon * {
+  vector-effect: non-scaling-stroke;
+}
+.hdl-svg .hdl-icon .hdl-sym,
+.hdl-svg .hdl-icon .hdl-lead {
+  stroke-width: 1.4;
+}
+
 /* Diagram Flow: hollow one-way block arrow. */
 .hdl-svg .hdl-flow-outer {
   fill: none;

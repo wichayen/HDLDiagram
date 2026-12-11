@@ -91,6 +91,7 @@ end;
 - **ทิศทาง (direction)**: `in`, `out`, `inout`
 - port สุดท้าย **ห้ามมี `;`** ก่อน `)` (เหมือน VHDL)
 - component ที่ไม่มี port ก็ได้: `component Logo is end;`
+- ใส่ `symbol: <ชื่อ library>` เพื่อแสดง icon ในกล่อง เช่น `symbol: amplifier` (ดูหัวข้อ 7)
 
 ตัวอย่าง:
 
@@ -190,13 +191,38 @@ end;
 
 ## 7. Built-in Component Library
 
-ใช้ได้ทันทีโดย **ไม่ต้องประกาศ component** ถ้าประกาศ component ชื่อซ้ำเอง ตัวที่ประกาศเองจะถูกใช้แทน (พร้อม warning)
+Library ทำหน้าที่ให้ **icon (รูปสัญลักษณ์)** เท่านั้น ทุก component จะแสดงเป็น **กล่องสี่เหลี่ยมที่มี icon อยู่ด้านใน** ใช้ได้ 2 แบบ
 
-กฎการใช้ built-in:
+### 7.1 ตั้งชื่อ port เอง + ใช้ icon จาก library (แนะนำ)
 
-- **ไม่จำเป็นต้องต่อครบทุก port** ต่อเฉพาะที่ใช้ได้เลยและไม่มี warning (เช่น `regulator` ไม่ต่อ `en`, `pgood` ก็ได้) pin ที่ไม่ได้ต่อยังแสดงบนสัญลักษณ์
-- **ชื่อ port ต้องตรงกับใน library** (ตารางด้านล่าง) ถ้าใช้ชื่ออื่นจะได้ error `Component 'x' has no port 'p'` พร้อมรายชื่อ port ที่มี
-- **เพิ่ม port หรือเปลี่ยนชื่อ port ไม่ได้** ถ้าต้องการ port ต่างจากนี้ ให้ประกาศ component เอง (ชื่อใหม่ เช่น `My_Amp`) แต่จะได้เป็นกล่องสี่เหลี่ยมแทนสัญลักษณ์
+ประกาศ component ตามปกติ แล้วเพิ่มบรรทัด `symbol:` ตั้งชื่อ จำนวน และทิศทางของ port ได้อิสระ ไม่ต้องจำ port ของ library
+
+```text
+component Pre_Amp is
+    symbol: amplifier                 -- ยืมแค่ icon
+    port (
+        mic      : in  std_logic;     -- ชื่อ/จำนวน port ตั้งเอง
+        gain     : in  std_logic;
+        line_out : out std_logic
+    );
+end;
+```
+
+- ใส่ `symbol:` ก่อนหรือหลัง `port (...)` ก็ได้
+- ใช้ชื่อ library (`amplifier`, `filter-lp`, `gate-and`) หรือชื่อสั้น (`and`, `opamp`) ได้
+- กลุ่ม System & FPGA (`cpu`, `fpga`, ...) ไม่มี icon จึงใช้กับ `symbol:` ไม่ได้
+
+### 7.2 ใช้ตรง ๆ แบบไม่ประกาศ (ทางลัด)
+
+เขียนชื่อ library ต่อจาก instance ได้เลย แต่ต้องใช้ **ชื่อ port ตามค่าเริ่มต้น** ในตารางด้านล่าง
+
+```text
+U_LNA : amplifier port map ( in => rf_in, out => rf_amp );
+```
+
+- ไม่จำเป็นต้องต่อครบทุก port (port ที่ไม่ต่อจะแสดงเป็นสีจาง)
+- ถ้าชื่อ port ผิด error จะบอกรายชื่อ port ที่มี และแนะนำให้ใช้ `symbol:` แทน
+- ถ้าประกาศ component ชื่อซ้ำกับ library ตัวที่ประกาศเองจะถูกใช้แทน (พร้อม warning)
 - ชื่อ **signal** ตั้งได้อิสระ ไม่ต้องเหมือนชื่อ port
 
 | กลุ่ม | ชื่อ | Ports |
@@ -254,7 +280,7 @@ layout {
     direction: left-to-right    // left-to-right | right-to-left | top-to-bottom | bottom-to-top
     routing: orthogonal         // orthogonal (ค่าเริ่มต้น) | straight | polyline
 
-    node U_ADC {
+    U_ADC {
         position: 100, 150      // พิกัด x, y (pixel) หรือ auto
         locked: true
         label: "ADC 12-bit"     // ข้อความที่แสดง (ใช้กับ style: simple)
@@ -271,8 +297,9 @@ layout {
 
 หมายเหตุ:
 
-- เมื่อมี node ที่กำหนด `position` สายจะถูกเดินใหม่แบบ orthogonal อย่างง่าย อาจไม่สวยเท่าแบบอัตโนมัติ
-- สัญลักษณ์ของ built-in (gate, opamp ฯลฯ) วาดเต็มรูปเฉพาะ `left-to-right` ทิศอื่นจะแสดงเป็นกล่อง
+- การตั้งค่าราย instance ให้เขียน **ชื่อ instance ตามด้วย `{ }`** ได้เลย เช่น `MCU { size: large }` (แบบเดิม `node MCU { ... }` ยังใช้ได้)
+- เมื่อมี instance ที่กำหนด `position` สายจะถูกเดินใหม่แบบ orthogonal อย่างง่าย อาจไม่สวยเท่าแบบอัตโนมัติ
+- icon ของ library แสดงได้ทุกทิศ และใน `style: simple` จะแสดง icon เหนือ label
 
 ### กำหนดตำแหน่งคร่าว ๆ และขนาด *(Proposed)*
 
@@ -280,11 +307,11 @@ layout {
 
 ```text
 layout {
-    node PRESSURE { row: 1 }                // บนสุดของคอลัมน์
-    node PSU      { region: bottom-left }   // คอลัมน์แรก ล่างสุด
-    node USB      { column: 3 }             // คอลัมน์ที่ 3
-    node MCU      { size: 200, 260 }        // กว้าง, สูง ขั้นต่ำ (pixel)
-    node LCD      { size: large }           // small | medium | large
+    PRESSURE { row: 1 }                // บนสุดของคอลัมน์
+    PSU      { region: bottom-left }   // คอลัมน์แรก ล่างสุด
+    USB      { column: 3 }             // คอลัมน์ที่ 3
+    MCU      { size: 200, 260 }        // กว้าง, สูง ขั้นต่ำ (pixel)
+    LCD      { size: large }           // small | medium | large
 }
 ```
 
@@ -299,7 +326,7 @@ layout {
 
 - `column` และ `row` มีผลเหนือส่วนที่ตรงกันของ `region`
 - ถ้ามี `position` (ในโหมด hybrid/manual) จะใช้ `position` แทน column/row/region
-- `size` ใช้กับกล่องเท่านั้น สัญลักษณ์ built-in (gate, opamp ฯลฯ) มีขนาดตายตัว (จะได้ warning)
+- `size` ใช้ได้กับทุก block รวมถึง block ที่มี icon
 - `region` คิดตามจอ เช่น `left` จะเป็นด้านซ้ายเสมอ แม้ direction เป็น `right-to-left`
 
 ดูตัวอย่างเปรียบเทียบได้ที่โน้ต **Layout Placement**
@@ -345,7 +372,7 @@ Profile เปลี่ยนเฉพาะโทนสีและการแ
 | `Signal 'x' is declared but not connected.` *(warning)* | ประกาศแต่ไม่ได้ใช้ | ลบหรือนำไปต่อ |
 | `'generic map' is not supported yet` | ใช้ generic | ยังไม่รองรับ (Phase 2) |
 | `Unknown region '...'` | region สะกดผิดหรือซ้ำแกน (เช่น `top-bottom`) | ใช้ `left/center/right` คู่กับ `top/middle/bottom` |
-| `'size' is ignored for ...` *(warning)* | ตั้ง size ให้สัญลักษณ์ built-in | ลบ size ออก |
+| `Unknown symbol 'x'` | ชื่อใน `symbol:` ไม่มีใน library | ข้อความจะบอกรายชื่อ symbol ที่ใช้ได้ |
 | `... has a position; column, row and region are ignored` *(warning)* | ใส่ทั้ง position และ column/row/region | เลือกใช้อย่างใดอย่างหนึ่ง |
 
 ---
@@ -375,8 +402,8 @@ diagram "Smart Fan" {
 
     layout {
         style: simple
-        node CTRL { label: "ESP32" }
-        node DRIVER { label: "FAN DRIVER" }
+        CTRL { label: "ESP32" }
+        DRIVER { label: "FAN DRIVER" }
     }
 }
 ```
@@ -389,6 +416,7 @@ diagram "Smart Fan" {
 diagram "T" {                                  // เปิดไดอะแกรม
   profile: system | circuit | fpga
   component C is port ( a : in T; b : out T ); end;
+  component D is symbol: amplifier; port ( x : in T; y : out T ); end;   // icon จาก library
   signal s : std_logic | std_logic_vector(7 downto 0) | bus | flow;
   begin
     U1 : C port map ( a => s1, b => s2 );      // คั่นด้วย ,
@@ -398,8 +426,8 @@ diagram "T" {                                  // เปิดไดอะแก
     mode: auto | hybrid | manual
     direction: left-to-right | right-to-left | top-to-bottom | bottom-to-top
     routing: orthogonal | straight | polyline
-    node U1 { position: 100, 50  locked: true  label: "Text" }
-    node U2 { column: 2  row: 1  region: top-left  size: 160, 120 | small | medium | large }
+    U1 { position: 100, 50  locked: true  label: "Text" }
+    U2 { column: 2  row: 1  region: top-left  size: 160, 120 | small | medium | large }
   }
 }
 ```

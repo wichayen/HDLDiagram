@@ -151,6 +151,23 @@ export function lookupBuiltin(name: string): ComponentDecl | undefined {
   return REGISTRY.get(name);
 }
 
+/** Library names that carry an icon (usable with `symbol:`). */
+export function iconNames(): string[] {
+  return ENTRIES.filter((e) => e.builtin!.symbol !== "block").map((e) => e.name);
+}
+
+/**
+ * Icon for `symbol: <name>`: a library name with an icon (e.g. `amplifier`, `gate-and`),
+ * or a bare symbol kind (e.g. `and`, `opamp`).
+ */
+export function resolveIcon(name: string): SymbolKind | undefined {
+  const n = name.toLowerCase();
+  const byName = REGISTRY.get(n)?.builtin?.symbol;
+  if (byName && byName !== "block") return byName;
+  const byKind = ENTRIES.find((e) => e.builtin!.symbol === n)?.builtin?.symbol;
+  return byKind && byKind !== "block" ? byKind : undefined;
+}
+
 export function listBuiltins(): ComponentDecl[] {
   return [...ENTRIES];
 }

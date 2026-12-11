@@ -1,5 +1,5 @@
 // Semantic validation (spec §4.8) and resolution into nets.
-import { lookupBuiltin } from "./library";
+import { iconNames, lookupBuiltin, resolveIcon } from "./library";
 import {
   ComponentDecl,
   Diagnostic,
@@ -72,6 +72,12 @@ export function validate(d: Diagram): ValidationResult {
     if (lookupBuiltin(c.name)) {
       warn(`Component '${c.name}' overrides the built-in library component with the same name.`, c.loc);
     }
+    if (c.symbolRef) {
+      c.icon = resolveIcon(c.symbolRef.name);
+      if (!c.icon) {
+        err(`Unknown symbol '${c.symbolRef.name}'. Use a library symbol: ${iconNames().join(", ")}.`, c.symbolRef.loc);
+      }
+    }
     const seen = new Set<string>();
     for (const p of c.ports) {
       if (seen.has(p.name)) err(`Port '${p.name}' is declared more than once in component '${c.name}'.`, p.loc);
@@ -117,7 +123,10 @@ export function validate(d: Diagram): ValidationResult {
       const sig = signals.get(a.signal);
       if (!port) {
         const known = comp.ports.map((p) => p.name).join(", ") || "(none)";
-        err(`Component '${comp.name}' has no port '${a.port}'. Available ports: ${known}.`, a.portLoc);
+        const hint = comp.builtin
+          ? ` To name ports freely, declare your own component with 'symbol: ${comp.name}'.`
+          : "";
+        err(`Component '${comp.name}' has no port '${a.port}'. Available ports: ${known}.${hint}`, a.portLoc);
       }
       if (!sig) err(`Signal '${a.signal}' is not declared. Add 'signal ${a.signal} : <type>;'.`, a.signalLoc);
       if (!port || !sig) continue;
@@ -176,11 +185,6 @@ export function validate(d: Diagram): ValidationResult {
     if (!instNames.has(n.instance)) {
       warn(`Layout refers to unknown instance '${n.instance}'.`, n.loc);
       continue;
-    }
-    const ri = instances.find((r) => r.inst.name === n.instance);
-    const symbol = ri?.comp.builtin?.symbol;
-    if (n.size && symbol && symbol !== "block") {
-      warn(`'size' is ignored for '${n.instance}': built-in symbol '${ri!.comp.name}' has a fixed size.`, n.loc);
     }
     if (d.layout.mode !== "auto" && n.position !== "auto" && (n.column !== undefined || n.row !== undefined || n.region)) {
       warn(`'${n.instance}' has a position; column, row and region are ignored for it.`, n.loc);

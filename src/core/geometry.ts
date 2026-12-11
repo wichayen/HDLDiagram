@@ -38,39 +38,57 @@ export interface NodeShape {
   width: number;
   height: number;
   ports: PlacedPort[];
+  /** Library icon drawn inside the block, with its size in the block. */
+  icon?: { kind: SymbolKind; w: number; h: number };
 }
 
-/** Fixed pin positions for symbols, valid for left-to-right layouts only. */
-const SYMBOL_SHAPES: Partial<Record<SymbolKind, { w: number; h: number; pins: Record<string, [number, number, Side]> }>> = {
-  and: { w: 64, h: 44, pins: { a: [0, 12, "WEST"], b: [0, 32, "WEST"], y: [64, 22, "EAST"] } },
-  or: { w: 64, h: 44, pins: { a: [0, 12, "WEST"], b: [0, 32, "WEST"], y: [64, 22, "EAST"] } },
-  nand: { w: 64, h: 44, pins: { a: [0, 12, "WEST"], b: [0, 32, "WEST"], y: [64, 22, "EAST"] } },
-  nor: { w: 64, h: 44, pins: { a: [0, 12, "WEST"], b: [0, 32, "WEST"], y: [64, 22, "EAST"] } },
-  xor: { w: 64, h: 44, pins: { a: [0, 12, "WEST"], b: [0, 32, "WEST"], y: [64, 22, "EAST"] } },
-  xnor: { w: 64, h: 44, pins: { a: [0, 12, "WEST"], b: [0, 32, "WEST"], y: [64, 22, "EAST"] } },
-  not: { w: 56, h: 32, pins: { a: [0, 16, "WEST"], y: [56, 16, "EAST"] } },
-  buf: { w: 56, h: 32, pins: { a: [0, 16, "WEST"], y: [56, 16, "EAST"] } },
-  dff: { w: 72, h: 72, pins: { d: [0, 22, "WEST"], clk: [0, 52, "WEST"], q: [72, 22, "EAST"] } },
-  mux: { w: 52, h: 84, pins: { in0: [0, 26, "WEST"], in1: [0, 58, "WEST"], sel: [26, 84, "SOUTH"], y: [52, 42, "EAST"] } },
-  opamp: { w: 76, h: 64, pins: { in_n: [0, 20, "WEST"], in_p: [0, 44, "WEST"], out: [76, 32, "EAST"] } },
-  adc: { w: 96, h: 64, pins: { ain: [0, 22, "WEST"], clk: [0, 46, "WEST"], dout: [96, 32, "EAST"] } },
-  dac: { w: 96, h: 64, pins: { din: [0, 22, "WEST"], clk: [0, 46, "WEST"], aout: [96, 32, "EAST"] } },
+const ICON_MAX_W = 56;
+const ICON_MAX_H = 40;
+
+/** Icon kind for a component: its `symbol:` or its library symbol (none for plain blocks). */
+export function iconOf(comp: ComponentDecl): SymbolKind | undefined {
+  const k = comp.icon ?? comp.builtin?.symbol;
+  return k && k !== "block" && SYMBOL_SIZE[k] ? k : undefined;
+}
+
+/** Icon size after scaling the native symbol to fit the icon box (never enlarged). */
+export function iconBox(kind: SymbolKind): { kind: SymbolKind; w: number; h: number } {
+  const s = SYMBOL_SIZE[kind]!;
+  const k = Math.min(1, ICON_MAX_W / s.w, ICON_MAX_H / s.h);
+  return { kind, w: s.w * k, h: s.h * k };
+}
+
+/** Native drawing size of each library symbol (the renderer scales it into an icon). */
+export const SYMBOL_SIZE: Partial<Record<SymbolKind, { w: number; h: number }>> = {
+  and: { w: 64, h: 44 },
+  or: { w: 64, h: 44 },
+  nand: { w: 64, h: 44 },
+  nor: { w: 64, h: 44 },
+  xor: { w: 64, h: 44 },
+  xnor: { w: 64, h: 44 },
+  not: { w: 56, h: 32 },
+  buf: { w: 56, h: 32 },
+  dff: { w: 72, h: 72 },
+  mux: { w: 52, h: 84 },
+  opamp: { w: 76, h: 64 },
+  adc: { w: 96, h: 64 },
+  dac: { w: 96, h: 64 },
 
   // ---- Circuit & Electronic library ----
-  amplifier: { w: 64, h: 48, pins: { in: [0, 24, "WEST"], out: [64, 24, "EAST"] } },
-  comparator: { w: 76, h: 64, pins: { in_n: [0, 20, "WEST"], in_p: [0, 44, "WEST"], out: [76, 32, "EAST"] } },
-  "filter-lp": { w: 68, h: 52, pins: { in: [0, 26, "WEST"], out: [68, 26, "EAST"] } },
-  "filter-hp": { w: 68, h: 52, pins: { in: [0, 26, "WEST"], out: [68, 26, "EAST"] } },
-  "filter-bp": { w: 68, h: 52, pins: { in: [0, 26, "WEST"], out: [68, 26, "EAST"] } },
-  mixer: { w: 56, h: 56, pins: { rf: [0, 28, "WEST"], lo: [28, 56, "SOUTH"], if: [56, 28, "EAST"] } },
-  summer: { w: 56, h: 56, pins: { a: [0, 28, "WEST"], b: [28, 56, "SOUTH"], y: [56, 28, "EAST"] } },
-  oscillator: { w: 56, h: 56, pins: { out: [56, 28, "EAST"] } },
-  switch: { w: 68, h: 48, pins: { in: [0, 22, "WEST"], ctrl: [34, 48, "SOUTH"], out: [68, 22, "EAST"] } },
-  regulator: { w: 96, h: 64, pins: { vin: [0, 22, "WEST"], en: [0, 46, "WEST"], vout: [96, 22, "EAST"], pgood: [96, 46, "EAST"] } },
-  dcdc: { w: 96, h: 64, pins: { vin: [0, 22, "WEST"], en: [0, 46, "WEST"], vout: [96, 32, "EAST"] } },
-  battery: { w: 48, h: 56, pins: { vout: [48, 28, "EAST"] } },
-  sensor: { w: 72, h: 48, pins: { out: [72, 24, "EAST"] } },
-  antenna: { w: 44, h: 60, pins: { rf: [22, 60, "SOUTH"] } },
+  amplifier: { w: 64, h: 48 },
+  comparator: { w: 76, h: 64 },
+  "filter-lp": { w: 68, h: 52 },
+  "filter-hp": { w: 68, h: 52 },
+  "filter-bp": { w: 68, h: 52 },
+  mixer: { w: 56, h: 56 },
+  summer: { w: 56, h: 56 },
+  oscillator: { w: 56, h: 56 },
+  switch: { w: 68, h: 48 },
+  regulator: { w: 96, h: 64 },
+  dcdc: { w: 96, h: 64 },
+  battery: { w: 48, h: 56 },
+  sensor: { w: 72, h: 48 },
+  antenna: { w: 44, h: 60 },
 };
 
 export const SIMPLE_FONT_W = 8.4; // approx. width of a 14px sans-serif character
@@ -103,8 +121,9 @@ function simpleBlock(
   label: string,
   neighbourOf?: (p: PortDecl) => Neighbour | undefined,
   minSize?: { w: number; h: number },
+  icon?: { w: number; h: number },
 ): NodeShape {
-  const textW = label.length * SIMPLE_FONT_W;
+  const textW = Math.max(label.length * SIMPLE_FONT_W, icon?.w ?? 0);
 
   /**
    * Group consecutive ports by neighbour and compute each group's centre along the side.
@@ -144,6 +163,7 @@ function simpleBlock(
   );
   const height = Math.max(
     60,
+    icon ? icon.h + 44 : 0, // icon above the label
     minSize?.h ?? 0,
     layoutSide(bySide.WEST).length + 24,
     layoutSide(bySide.EAST).length + 24,
@@ -185,20 +205,12 @@ export function shapeFor(
     connected: (p: PortDecl) => boolean;
     neighbour?: (p: PortDecl) => Neighbour | undefined;
   },
-  /** Minimum block size from `layout { node X { size: ... } }`; ignored for fixed symbols. */
+  /** Minimum block size from `layout { X { size: ... } }`. */
   minSize?: { w: number; h: number },
 ): NodeShape {
-  const symbol = comp.builtin?.symbol ?? "block";
-  const fixed = SYMBOL_SHAPES[symbol];
-  if (fixed && dir === "left-to-right") {
-    const ports = comp.ports.map((p) => {
-      const [x, y, side] = fixed.pins[p.name];
-      return { port: p, side, x, y };
-    });
-    return { symbol, width: fixed.w, height: fixed.h, ports };
-  }
-
-  // Rectangular block (custom components, block-style built-ins, and non-LTR fallback).
+  // Every component is a rectangular block; library symbols appear as an icon inside it.
+  const kind = iconOf(comp);
+  const icon = kind ? iconBox(kind) : undefined;
   const bySide: Record<Side, PortDecl[]> = { WEST: [], EAST: [], NORTH: [], SOUTH: [] };
   for (const p of comp.ports) {
     if (simple && !simple.connected(p)) continue; // simple style hides unused ports
@@ -214,7 +226,7 @@ export function shapeFor(
     }
   }
 
-  if (simple) return simpleBlock(bySide, simple.label, simple.neighbour, minSize);
+  if (simple) return { ...simpleBlock(bySide, simple.label, simple.neighbour, minSize, icon), icon };
 
   const titleW = Math.max(textWidth(instanceName, TITLE_W), textWidth(comp.name)) + 24;
   const maxLabel = (ps: PortDecl[]) => Math.max(0, ...ps.map((p) => textWidth(p.name)));
@@ -223,14 +235,17 @@ export function shapeFor(
   let width: number;
   let height: number;
   if (horizontal || bySide.NORTH.length + bySide.SOUTH.length === 0) {
-    width = Math.max(120, titleW, maxLabel(bySide.WEST) + maxLabel(bySide.EAST) + 40);
+    // The icon sits between the west and east port labels, below the header.
+    const iconW = icon ? icon.w + 20 : 0;
+    width = Math.max(120, titleW, maxLabel(bySide.WEST) + maxLabel(bySide.EAST) + 40 + iconW);
     const rows = Math.max(bySide.WEST.length, bySide.EAST.length, 1);
-    height = HEADER + rows * ROW + 8;
+    height = Math.max(HEADER + rows * ROW + 8, icon ? HEADER + icon.h + 14 : 0);
   } else {
     const cols = Math.max(bySide.NORTH.length, bySide.SOUTH.length, 1);
     const colW = Math.max(56, maxLabel([...bySide.NORTH, ...bySide.SOUTH]) + 16);
-    width = Math.max(120, titleW, cols * colW);
-    height = HEADER + 2 * 28;
+    width = Math.max(120, titleW, cols * colW, icon ? icon.w + 24 : 0);
+    // Title and icon are stacked in the middle, between the north and south port labels.
+    height = HEADER + 2 * 28 + (icon ? icon.h + 8 : 0);
   }
   // Also make room for any vertical ports on a mostly-horizontal block.
   const vCols = Math.max(bySide.NORTH.length, bySide.SOUTH.length);
@@ -258,5 +273,5 @@ export function shapeFor(
     placeH(bySide.NORTH, "NORTH", 0);
     placeH(bySide.SOUTH, "SOUTH", height);
   }
-  return { symbol: "block", width, height, ports };
+  return { symbol: "block", width, height, ports, icon };
 }

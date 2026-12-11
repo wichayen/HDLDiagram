@@ -322,6 +322,18 @@ describe("layout and rendering", () => {
     assert.deepEqual(y.size, { w: 240, h: 170 });
   });
 
+  it("accepts bare instance names in layout (and the older node form)", () => {
+    const { diagram, diagnostics } = parse(placed(`C { row: 1 } node X { column: 2 } style { label: "S" }`));
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
+    assert.deepEqual(
+      diagram!.layout.nodes.map((n) => n.instance),
+      ["C", "X", "style"], // an instance may even be named like a setting
+    );
+    assert.equal(diagram!.layout.style, "simple");
+    const bad = parse(placed(`C row: 1`));
+    assert.ok(bad.diagnostics.some((d) => /For an instance, write C \{ \.\.\. \}/.test(d.message)));
+  });
+
   it("rejects invalid placement values", () => {
     for (const bad of [`node A { region: top-bottom }`, `node A { column: 0 }`, `node A { size: huge }`]) {
       const { diagnostics } = parse(placed(bad));
@@ -350,14 +362,39 @@ describe("layout and rendering", () => {
     assert.ok(pos.get("C")!.w >= 220 && pos.get("C")!.h >= 300);
   });
 
-  it("warns when size targets a fixed-size symbol", () => {
-    const src = `diagram "W" { signal a, b : std_logic; begin U1 : gate-not port map ( a => a, y => b ); end;
-      layout { node U1 { size: large } } }`;
-    const { diagnostics } = validate(parse(src).diagram!);
-    assert.ok(diagnostics.some((d) => d.severity === "warning" && /size/.test(d.message)));
+  it("symbol: borrows a library icon while ports stay user-defined", async () => {
+    const src = `diagram "Sym" {
+      component Pre_Amp is
+        symbol: amplifier
+        port ( mic : in std_logic; gain : in std_logic; line_out : out std_logic );
+      end;
+      signal a, g, b : std_logic;
+      begin U1 : Pre_Amp port map ( mic => a, gain => g, line_out => b ); end;
+    }`;
+    const r = await renderHdlDiagram(src);
+    assert.ok(r.svg, JSON.stringify(r.diagnostics));
+    assert.equal(r.diagnostics.filter((d) => d.severity === "error").length, 0);
+    assert.match(r.svg!, /hdl-icon-amplifier/);
+    for (const p of ["mic", "gain", "line_out"]) assert.match(r.svg!, new RegExp(`>${p}<`));
   });
 
-  it("renders every built-in library component with its symbol", async () => {
+  it("rejects an unknown symbol and hints symbol: for wrong library port names", () => {
+    const bad = errorsOf(`diagram "S" { component X is symbol: flux; port ( a : in std_logic ); end; }`);
+    assert.ok(bad.errors.some((e) => /Unknown symbol 'flux'/.test(e.message)));
+    const wrongPort = errorsOf(
+      wrap(`U1 : amplifier port map ( vin => s );`, `signal s : std_logic;`),
+    );
+    assert.ok(wrongPort.errors.some((e) => /symbol: amplifier/.test(e.message)));
+  });
+
+  it("size applies to library blocks too", async () => {
+    const src = `diagram "W" { signal a, b : std_logic; begin U1 : gate-not port map ( a => a, y => b ); end;
+      layout { node U1 { size: 240, 170 } } }`;
+    const r = await renderHdlDiagram(src);
+    assert.match(r.svg!, /class="hdl-block" x="0" y="0" width="240" height="170"/);
+  });
+
+  it("renders every built-in library component as a block (with its icon when it has one)", async () => {
     for (const c of listBuiltins()) {
       const sigs = c.ports
         .map((p) => {
@@ -369,7 +406,8 @@ describe("layout and rendering", () => {
       const map = c.ports.map((p) => `${p.name} => s_${p.name}`).join(", ");
       const r = await renderHdlDiagram(wrap(`U1 : ${c.name} port map ( ${map} );`, sigs));
       assert.ok(r.svg, `${c.name}: ${JSON.stringify(r.diagnostics)}`);
-      assert.match(r.svg!, new RegExp(`hdl-sym-${c.builtin!.symbol}\\b`), c.name);
+      assert.match(r.svg!, /class="hdl-block"/, c.name);
+      if (c.builtin!.symbol !== "block") assert.match(r.svg!, new RegExp(`hdl-icon-${c.builtin!.symbol}\\b`), c.name);
     }
   });
 

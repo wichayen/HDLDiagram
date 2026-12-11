@@ -395,12 +395,12 @@ diagram "CPU and Memory (manual placement)" {
     layout {
         mode: hybrid
 
-        node U_CPU {
+        U_CPU {
             position: 40, 40
             locked: true
         }
 
-        node U_RAM {
+        U_RAM {
             position: 380, 160
             locked: true
         }
