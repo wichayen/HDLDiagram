@@ -2,6 +2,7 @@
   "showRibbon": true,
   "baseFontSizeAction": true,
   "enabledCssSnippets": [
-    "wide-editor"
+    "wide-editor",
+    "hdldiagram"
   ]
 }

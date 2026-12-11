@@ -119,23 +119,29 @@
 .hdl-svg .hdl-junction {
   fill: var(--hdl-fg);
 }
-/* Diagram Bus: double line made of a wide stroke with a background-colored core. */
+/* Diagram Bus: hollow block arrow, a wide stroke with a background-colored core.
+   Arrowheads sit at receiving ports (in / inout). */
 .hdl-svg .hdl-bus-outer {
   fill: none;
   stroke: var(--hdl-fg);
-  stroke-width: 8;
+  stroke-width: 12;
   stroke-linejoin: miter;
 }
 .hdl-svg .hdl-bus-inner {
   fill: none;
   stroke: var(--hdl-bg);
-  stroke-width: 4.4;
+  stroke-width: 8.6;
   stroke-linejoin: miter;
 }
-.hdl-svg .hdl-bus-arrow {
+/* Head outline is open at the back; its width matches the shaft edge ((12 - 8.6) / 2). */
+.hdl-svg .hdl-bus-head-fill {
   fill: var(--hdl-bg);
+  stroke: none;
+}
+.hdl-svg .hdl-bus-arrow {
+  fill: none;
   stroke: var(--hdl-fg);
-  stroke-width: 1.6;
+  stroke-width: 1.7;
   stroke-linejoin: miter;
 }
 
@@ -148,25 +154,6 @@
   stroke-width: 1.4;
 }
 
-/* Diagram Flow: hollow one-way block arrow. */
-.hdl-svg .hdl-flow-outer {
-  fill: none;
-  stroke: var(--hdl-fg);
-  stroke-width: 12;
-  stroke-linejoin: miter;
-}
-.hdl-svg .hdl-flow-inner {
-  fill: none;
-  stroke: var(--hdl-bg);
-  stroke-width: 8.6;
-  stroke-linejoin: miter;
-}
-.hdl-svg .hdl-flow-arrow {
-  fill: var(--hdl-bg);
-  stroke: var(--hdl-fg);
-  stroke-width: 1.7;
-  stroke-linejoin: miter;
-}
 .hdl-svg .hdl-wire-arrow {
   fill: var(--hdl-fg);
 }

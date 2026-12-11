@@ -13,7 +13,25 @@ const md = readFileSync(input, "utf8");
 const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-const blocks = [...md.matchAll(/```hdldiagram\r?\n([\s\S]*?)```/g)].map((m) => m[1]);
+/** Top-level ```hdldiagram fences only: a fence inside a longer one (e.g. ````text) is literal text, as in Obsidian. */
+function hdlBlocks(text: string): string[] {
+  const out: string[] = [];
+  let open: { ticks: number; lang: string; body: string[] } | undefined;
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^(`{3,})(.*)$/.exec(line);
+    if (!open) {
+      if (m) open = { ticks: m[1].length, lang: m[2].trim(), body: [] };
+    } else if (m && m[1].length >= open.ticks && m[2].trim() === "") {
+      if (open.lang === "hdldiagram") out.push(open.body.join("\n") + "\n");
+      open = undefined;
+    } else {
+      open.body.push(line);
+    }
+  }
+  return out;
+}
+
+const blocks = hdlBlocks(md);
 
 const sections: string[] = [];
 let errorCount = 0;

@@ -242,7 +242,7 @@ HDLDiagram supports three types for ports and signals:
 |---|---|---|---|
 | `std_logic` | Single-bit digital signal | 1 | Normal line |
 | `std_logic_vector(range)` | Multi-bit digital signal | From range | Thick line with width label |
-| `bus` | **Diagram Bus** — a visual connection representing a group of signals | Not specified | Double (parallel) line with arrowheads at **both** ends |
+| `bus` | **Diagram Bus** — a visual connection representing a group of signals | Not specified | Hollow block arrow |
 
 #### `std_logic_vector`
 
@@ -711,8 +711,8 @@ end layout;
 
 | Style | Blocks | Wires |
 |---|---|---|
-| `classic` (default) | Instance name, component type, pins and port names | Signal labels; arrowheads only on `bus` |
-| `simple` | Plain box with one centred label; unused ports hidden | No signal labels; thin lines get an arrowhead at `in` ports |
+| `classic` (default) | Instance name, component type, pins and port names | Signal labels; arrowheads at `in`/`inout` ports |
+| `simple` | Plain box with one centred label; unused ports hidden | No signal labels; arrowheads at `in`/`inout` ports |
 
 Rules:
 
@@ -774,19 +774,19 @@ The default appearance should resemble professional engineering documentation ra
 
 ### 7.2 Signal type rendering
 
-| Type | Line style | Annotation | Arrowheads |
-|---|---|---|---|
-| `std_logic` | Normal (thin) single line | Signal name | None |
-| `std_logic_vector` | Thick single line | Signal name and **width label** (e.g. `[11:0]` or `12`) | None |
-| `bus` | **Hollow block arrow** (wide double line) | Signal name | **Each receiving port** (`in`, `inout`); none at `out` |
+| Type | Line style | Annotation |
+|---|---|---|
+| `std_logic` | Normal (thin) single line | Signal name |
+| `std_logic_vector` | Thick single line | Signal name and **width label** (e.g. `[11:0]` or `12`) |
+| `bus` | **Hollow block arrow** (wide double line) | Signal name |
 
-In `style : simple` (§6.5), `std_logic` and `std_logic_vector` lines also get a small filled arrowhead at each `in` port, and wire labels are hidden.
+**(Proposed)** Arrowheads follow port direction for **every** type, in every style: one arrowhead at each receiving port (`in` or `inout`), none at an `out` port. `out` → `in` is one-way; `inout` ↔ `inout` has arrowheads at both ends. `std_logic` and `std_logic_vector` use a small filled arrowhead; `bus` uses the hollow block-arrow head. In `style : simple` (§6.5), wire labels are hidden.
 
 Rules:
 
 - The three styles must be distinguishable without color (line weight and line count, not color alone).
-- Diagram Bus arrowheads follow port direction: `in` and `inout` ports receive an arrowhead, `out` ports do not.
-- When a `bus` signal connects more than two instances, each endpoint at a port gets an arrowhead. Junction style follows the general branching decision in §13.
+- Arrowheads follow port direction for all types: `in` and `inout` ports receive an arrowhead, `out` ports do not.
+- When a signal connects more than two instances, each receiving endpoint gets an arrowhead. Junction style follows the general branching decision in §13.
 - The width-label format for `std_logic_vector` is finalized in the renderer and applied consistently.
 
 ### 7.3 Component symbols

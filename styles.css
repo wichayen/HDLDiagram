@@ -133,8 +133,13 @@
   stroke-width: 8.6;
   stroke-linejoin: miter;
 }
-.hdl-svg .hdl-bus-arrow {
+/* Head outline is open at the back; its width matches the shaft edge ((12 - 8.6) / 2). */
+.hdl-svg .hdl-bus-head-fill {
   fill: var(--hdl-bg);
+  stroke: none;
+}
+.hdl-svg .hdl-bus-arrow {
+  fill: none;
   stroke: var(--hdl-fg);
   stroke-width: 1.7;
   stroke-linejoin: miter;
