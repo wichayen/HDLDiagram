@@ -42,13 +42,16 @@ Open a file straight away (relative paths are from the folder you are in):
 uv run editor.py "..\demo-vault\Simple System Block Diagram.md"
 ```
 
-Options: `--port 9000` (or `--port 0` for any free port), `--no-browser`.
+Options: `--port 9000` (or `--port 0` for any free port), `--no-browser`. If the port is already in use (for example, a second editor), the editor picks a free port and prints the address.
 
 ## Features
 
 | Area | What it does |
 |---|---|
 | Code | Syntax highlighting, line numbers, `Tab`/`Shift+Tab` indent, auto-indent on Enter, `Ctrl+/` toggles `--` comments |
+| Insert menu | Adds code in the right place: a component (plain or with a library icon and its ports) before the signals, a signal before `begin`, an instance of any component or library part with its full port map before `end diagram;` (ports are matched to signals of the same name), the layout block, and a layout hint for an instance |
+| Autocomplete | Pops up while typing, or with `Ctrl+Space`: component names after `U1 :`, unmapped ports inside `port map (` (with direction and type), signals after `=>`, `in`/`out`/`inout` and types in port declarations, library icons after `symbol :`, layout settings and their values. `↑`/`↓` to choose, `Enter`/`Tab` to accept, `Esc` to close |
+| Format | **Compact**: one line per port map, instances aligned in columns. **Expanded**: one association (and one port) per line. Keeps comments and single blank lines, writes keywords in lowercase; `Shift+Alt+F` repeats the last style, `Ctrl+Z` undoes it. Code with syntax errors is not formatted |
 | Preview | Re-renders 0.25 s after you stop typing; while the code has errors the last good picture stays, dimmed |
 | Problems | Errors and warnings with line:column; click one to jump there; red/yellow dots in the gutter |
 | Zoom | `−` / `%` / `+` / Fit (fit shrinks wide diagrams, never enlarges past 100%); `Ctrl` + mouse wheel |

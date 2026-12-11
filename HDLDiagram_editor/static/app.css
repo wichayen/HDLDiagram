@@ -198,3 +198,47 @@ button.active { background: var(--accent); color: #fff; border-color: var(--acce
 .problems li.error::before { content: "✖"; color: var(--error); }
 .problems li.warning::before { content: "▲"; color: var(--warning); }
 .problems .loc { color: var(--muted); margin-right: 8px; }
+
+/* ---- autocomplete ---- */
+.complete {
+  position: absolute;
+  z-index: 10;
+  min-width: 220px;
+  max-width: 460px;
+  max-height: 260px;
+  overflow: auto;
+  margin: 0;
+  padding: 3px 0;
+  list-style: none;
+  font: 13px/20px var(--mono);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+}
+.complete li {
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  padding: 0 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.complete li em {
+  color: var(--muted);
+  font-style: normal;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.complete li.active {
+  background: var(--accent);
+  color: #fff;
+}
+.complete li.active em { color: #e8ecff; }
+
+/* Menus show long option text in the dropdown, not in the toolbar */
+#insert, #format, #templates { max-width: 150px; }
+.toolbar button { white-space: nowrap; }
+.toolbar { flex-wrap: wrap; row-gap: 6px; }
+body { overflow: hidden; }

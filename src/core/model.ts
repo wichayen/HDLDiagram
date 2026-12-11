@@ -24,7 +24,7 @@ export type TypeRef =
       range?: { left: number; right: number; dir: "downto" | "to" };
     }
   | { kind: "bus" }
-  /** Diagram Flow: one-way block arrow from driver (out) to consumers (in). Visual only. */
+  /** Analog pin of a library part; connects to std_logic signals. */
   | { kind: "analog" };
 
 export type PortDirection = "in" | "out" | "inout";
