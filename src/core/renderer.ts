@@ -76,8 +76,12 @@ function busHead(from: Point, tip: Point, len: number, half: number, shaftHalf: 
   // so the edge and the outline join as one stroke (no step, no gap).
   const e = shaftHalf - BUS_EDGE / 2;
   const outline = [at(len + 3, e), at(len, e), at(len, half), tip, at(len, -half), at(len, -e), at(len + 3, -e)];
+  // Background fill reaches 3 units back into the shaft core, so the shaft end and the head
+  // base do not share an edge (two anti-aliased edges there leave a faint seam line).
+  const c = shaftHalf - BUS_EDGE;
+  const fill = [at(len + 3, c), at(len, c), at(len, half), tip, at(len, -half), at(len, -c), at(len + 3, -c)];
   return (
-    `<polygon class="hdl-bus-head-fill" points="${pts([at(len, half), tip, at(len, -half)])}"/>` +
+    `<polygon class="hdl-bus-head-fill" points="${pts(fill)}"/>` +
     polyline(outline, "hdl-bus-arrow")
   );
 }
