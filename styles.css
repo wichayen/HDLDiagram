@@ -1,0 +1,183 @@
+/* HDLDiagram — engineering visual style (spec §7). Uses Obsidian theme variables with fallbacks. */
+
+.hdldiagram {
+  --hdl-fg: var(--text-normal, #1f2328);
+  --hdl-muted: var(--text-muted, #6a737d);
+  --hdl-bg: var(--background-primary, #ffffff);
+  --hdl-block-fill: var(--background-secondary, #f6f8fa);
+  --hdl-accent: var(--interactive-accent, #3b6fd8);
+  --hdl-font: var(--font-monospace, "JetBrains Mono", Consolas, "Courier New", monospace);
+  margin: 0.5em 0 1em;
+}
+
+.hdldiagram-canvas {
+  overflow-x: auto;
+  padding: 4px 0;
+}
+
+.hdldiagram-canvas svg.hdl-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  font-family: var(--hdl-font);
+}
+
+/* ---- blocks ---- */
+.hdl-svg .hdl-block {
+  fill: var(--hdl-block-fill);
+  stroke: var(--hdl-fg);
+  stroke-width: 1.4;
+}
+.hdl-svg .hdl-block-sep {
+  stroke: var(--hdl-fg);
+  stroke-width: 0.8;
+  opacity: 0.5;
+}
+.hdl-svg .hdl-lib-tag {
+  fill: var(--hdl-fg);
+}
+.hdl-svg .hdl-fpga-inner {
+  fill: none;
+  stroke: var(--hdl-fg);
+  stroke-width: 0.8;
+  stroke-dasharray: 3 2;
+}
+.hdl-svg .hdl-inst-name {
+  font-size: 13px;
+  font-weight: 700;
+  fill: var(--hdl-fg);
+}
+.hdl-svg .hdl-comp-name {
+  font-size: 11px;
+  font-style: italic;
+  fill: var(--hdl-muted);
+}
+.hdl-svg .hdl-port-label,
+.hdl-svg .hdl-pin-text {
+  font-size: 11px;
+  fill: var(--hdl-fg);
+}
+.hdl-svg .hdl-port-unused {
+  fill: var(--hdl-muted);
+  opacity: 0.6;
+}
+.hdl-svg .hdl-pin {
+  fill: var(--hdl-fg);
+}
+.hdl-svg .hdl-pin-unused {
+  fill: var(--hdl-bg);
+  stroke: var(--hdl-muted);
+  stroke-width: 1;
+}
+
+/* ---- symbols ---- */
+.hdl-svg .hdl-sym {
+  fill: var(--hdl-block-fill);
+  stroke: var(--hdl-fg);
+  stroke-width: 1.5;
+}
+.hdl-svg .hdl-sym-open,
+.hdl-svg .hdl-lead {
+  fill: none;
+  stroke: var(--hdl-fg);
+  stroke-width: 1.5;
+}
+.hdl-svg .hdl-conv-letter {
+  font-size: 15px;
+  font-weight: 700;
+  fill: var(--hdl-fg);
+}
+
+/* ---- wires (spec §7.2) ---- */
+.hdl-svg .hdl-wire {
+  fill: none;
+  stroke: var(--hdl-fg);
+  stroke-linejoin: round;
+}
+.hdl-svg .hdl-wire-single {
+  stroke-width: 1.4;
+}
+.hdl-svg .hdl-wire-vector {
+  stroke-width: 3.4;
+}
+.hdl-svg .hdl-junction {
+  fill: var(--hdl-fg);
+}
+/* Diagram Bus: double line made of a wide stroke with a background-colored core. */
+.hdl-svg .hdl-bus-outer {
+  fill: none;
+  stroke: var(--hdl-fg);
+  stroke-width: 8;
+  stroke-linejoin: miter;
+}
+.hdl-svg .hdl-bus-inner {
+  fill: none;
+  stroke: var(--hdl-bg);
+  stroke-width: 4.4;
+  stroke-linejoin: miter;
+}
+.hdl-svg .hdl-bus-arrow {
+  fill: var(--hdl-bg);
+  stroke: var(--hdl-fg);
+  stroke-width: 1.6;
+  stroke-linejoin: miter;
+}
+
+.hdl-svg .hdl-net-label {
+  font-size: 11px;
+  fill: var(--hdl-fg);
+  paint-order: stroke;
+  stroke: var(--hdl-bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+/* ---- terminals ---- */
+.hdl-svg .hdl-terminal-shape {
+  fill: var(--hdl-bg);
+  stroke: var(--hdl-fg);
+  stroke-width: 1.2;
+}
+.hdl-svg .hdl-terminal-label {
+  font-size: 11px;
+  fill: var(--hdl-fg);
+}
+
+/* ---- profiles: subtle, never the only carrier of meaning ---- */
+.hdl-profile-fpga .hdl-custom .hdl-block,
+.hdl-profile-fpga .hdl-builtin .hdl-block {
+  fill: color-mix(in srgb, var(--hdl-accent) 8%, var(--hdl-bg));
+}
+.hdl-profile-circuit .hdl-block,
+.hdl-profile-circuit .hdl-sym {
+  fill: var(--hdl-bg);
+}
+
+/* ---- diagnostics ---- */
+.hdldiagram-errors {
+  border: 1px solid var(--text-error, #d73a49);
+  border-left-width: 4px;
+  border-radius: 4px;
+  padding: 8px 12px;
+  font-family: var(--hdl-font);
+  font-size: 0.85em;
+}
+.hdldiagram-errors strong {
+  color: var(--text-error, #d73a49);
+}
+.hdldiagram-errors ul,
+.hdldiagram-warnings ul {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
+.hdldiagram-warnings {
+  font-family: var(--hdl-font);
+  font-size: 0.8em;
+  color: var(--text-muted, #6a737d);
+}
+.hdldiagram-loc {
+  opacity: 0.75;
+}
+.hdldiagram-warning {
+  color: var(--text-warning, #b08800);
+}
