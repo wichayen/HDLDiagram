@@ -81,28 +81,40 @@ workflow จะ commit ไฟล์ชุดเดียวกันลง `.obs
 สร้าง code block `hdldiagram` ในโน้ต แล้วเปิด Reading View หรือ Live Preview ถ้าเห็นไดอะแกรมแทนข้อความ แสดงว่าติดตั้งสำเร็จ
 
 
-### 0.6 แสดงไดอะแกรมเต็มความกว้าง (CSS snippet)
+### 0.6 ขนาดการแสดงผล (zoom)
 
-ปกติไดอะแกรมแสดงขนาดจริง (1:1) ถ้ากว้างกว่าหน้าโน้ตจะมีแถบเลื่อนแนวนอน ถ้าอยากให้ย่อ/ขยายพอดีความกว้างโน้ต 100% ให้ใช้ CSS snippet `hdldiagram.css` (มีใน `demo-vault/.obsidian/snippets/` และเปิดไว้แล้วใน demo vault)
+**ระหว่างดู:** เอาเมาส์ไปวางบนไดอะแกรม จะมีแถบเครื่องมือที่มุมซ้ายล่าง
 
-ติดตั้งใน vault อื่น:
+| ปุ่ม | ทำอะไร |
+|---|---|
+| `−` / `+` | ย่อ / ขยายทีละขั้น (25% … 400%) |
+| `100%` (ตัวเลข) | แสดงขนาดปัจจุบัน กดเพื่อกลับเป็นขนาดจริง 100% |
+| ปุ่ม fit (`|↔|`) | ย่อ/ขยายให้พอดีความกว้างโน้ต และปรับตามเมื่อหน้าต่างเปลี่ยนขนาด |
 
-1. คัดลอก `hdldiagram.css` ไปไว้ที่ `<vault>/.obsidian/snippets/`
-2. **Settings → Appearance → CSS snippets** → กดปุ่ม reload แล้วเปิดสวิตช์ **hdldiagram**
+ค่าที่กดไม่ถูกบันทึก เปิดโน้ตใหม่จะกลับเป็นค่าเริ่มต้น
+
+**ค่าเริ่มต้น:** ถ้าไม่ตั้งอะไรเลยจะเป็น 100% (ขนาดจริง ถ้ากว้างกว่าโน้ตจะเลื่อนแนวนอนได้) ตั้งค่าเริ่มต้นได้ด้วย CSS snippet `hdldiagram.css` (มีใน `.obsidian/snippets/` ของทั้ง demo vault และ vault ที่ root ของ repo และเปิดไว้แล้ว):
 
 ```css
-.block-language-hdldiagram .hdldiagram-canvas {
-    overflow-x: hidden !important;
+body {
+    --hdl-zoom: fit;      /* fit หรือเปอร์เซ็นต์ เช่น 100, 75, 50 */
 }
-.block-language-hdldiagram svg.hdl-svg {
-    display: block !important;
-    width: 100% !important;      /* หรือ auto: ย่อเฉพาะรูปที่กว้างเกิน รูปเล็กคงขนาดจริง */
-    height: auto !important;
-    max-width: 100% !important;
-}
+
+/* รายโน้ต: ใส่ cssclasses: hdl-50 ใน frontmatter ของโน้ต */
+.hdl-50  { --hdl-zoom: 50; }
+.hdl-75  { --hdl-zoom: 75; }
+.hdl-100 { --hdl-zoom: 100; }
 ```
 
-หมายเหตุ: ไดอะแกรมที่กว้างมากจะถูกย่อจนตัวอักษรเล็ก ถ้าอ่านยากให้ปิด snippet หรือเปลี่ยน `width` เป็น `auto`
+ตั้งรายโน้ต:
+
+```yaml
+---
+cssclasses: hdl-50
+---
+```
+
+ติดตั้ง snippet ใน vault อื่น: คัดลอก `hdldiagram.css` ไปที่ `<vault>/.obsidian/snippets/` แล้ว **Settings → Appearance → CSS snippets** → กด reload → เปิดสวิตช์ **hdldiagram**
 
 ---
 
@@ -324,7 +336,7 @@ end component;
 
 ### 7.2 ใช้ตรง ๆ แบบไม่ประกาศ (ทางลัด)
 
-เขียนชื่อ library ต่อจาก instance ได้เลย แต่ต้องใช้ **ชื่อ port ตามค่าเริ่มต้น** ในตารางด้านล่าง
+เขียนชื่อ library ต่อจาก instance ได้เลย แต่ต้องใช้ **ชื่อ port ตามค่าเริ่มต้น** ของ library ดูชื่อ port ได้จากโน้ต **Component Library** (ทุกตัววาดพร้อมชื่อ port) หรือจากข้อความ error เมื่อใส่ชื่อผิด
 
 ```vhdl
 U_LNA : amplifier port map ( in => rf_in, out => rf_amp );
@@ -335,30 +347,15 @@ U_LNA : amplifier port map ( in => rf_in, out => rf_amp );
 - ถ้าประกาศ component ชื่อซ้ำกับ library ตัวที่ประกาศเองจะถูกใช้แทน (พร้อม warning)
 - ชื่อ **signal** ตั้งได้อิสระ ไม่ต้องเหมือนชื่อ port
 
-| กลุ่ม | ชื่อ | Ports |
-|---|---|---|
-| Logic gates | `gate-and`, `gate-or`, `gate-nand`, `gate-nor`, `gate-xor`, `gate-xnor` | `a`, `b` → `y` |
-| | `gate-not`, `gate-buf` | `a` → `y` |
-| Sequential / Digital | `dff` | `d`, `clk` → `q` |
-| | `mux` | `in0`, `in1`, `sel` → `y` |
-| Analog | `opamp`, `comparator` | `in_p`, `in_n` → `out` |
-| | `amplifier`, `filter-lp`, `filter-hp`, `filter-bp` | `in` → `out` |
-| | `summer` | `a`, `b` → `y` |
-| | `switch` | `in`, `ctrl` → `out` |
-| Data conversion | `adc` | `ain`, `clk` → `dout` (vector) |
-| | `dac` | `din` (vector), `clk` → `aout` |
-| RF & timing | `mixer` | `rf`, `lo` → `if` |
-| | `oscillator` | → `out` |
-| | `antenna` | `rf` (inout) |
-| Sensors / Power | `sensor` | → `out` |
-| | `battery` | → `vout` |
-| | `regulator` | `vin`, `en` → `vout`, `pgood` |
-| | `dcdc` | `vin`, `en` → `vout` |
-| System & FPGA | `cpu` | `clk`, `reset_n`, `irq`, `data` (bus), `addr` (bus) |
-| | `fpga` | `clk`, `reset_n`, `adc_in`, `gpio`/`mem`/`host` (bus) |
-| | `memory` | `clk`, `addr` (bus), `data` (bus) |
-| | `axi-dma` | `clk`, `reset_n`, `s_axis`, `s_axi_lite`, `m_axi`, `irq` |
-| | `pll` | `clk_in`, `reset` → `clk_out0`, `clk_out1`, `locked` |
+| กลุ่ม | ชื่อ |
+|---|---|
+| Logic gates | `gate-and`, `gate-or`, `gate-nand`, `gate-nor`, `gate-xor`, `gate-xnor`, `gate-not`, `gate-buf` |
+| Sequential / Digital | `dff`, `mux` |
+| Analog | `opamp`, `comparator`, `amplifier`, `filter-lp`, `filter-hp`, `filter-bp`, `summer`, `switch` |
+| Data conversion | `adc`, `dac` |
+| RF & timing | `mixer`, `oscillator`, `antenna` |
+| Sensors / Power | `sensor`, `battery`, `regulator`, `dcdc` |
+| System & FPGA | `cpu`, `fpga`, `memory`, `axi-dma`, `pll` (ไม่มี icon) |
 
 ตัวอย่าง (Circuit):
 

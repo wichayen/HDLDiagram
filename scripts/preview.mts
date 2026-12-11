@@ -1,7 +1,15 @@
 // Renders every ```hdldiagram block of a Markdown file into one standalone HTML page,
 // using the same core as the plugin. Usage: tsx scripts/preview.ts <input.md> <output.html>
 import { readFileSync, writeFileSync } from "node:fs";
+import { transformSync } from "esbuild";
 import { renderHdlDiagram } from "../src/core";
+
+// Same zoom toolbar as the plugin (src/zoom.ts), inlined as a script.
+const zoomJs = transformSync(readFileSync(new URL("../src/zoom.ts", import.meta.url), "utf8"), {
+  loader: "ts",
+  format: "iife",
+  globalName: "HDLZoom",
+}).code;
 
 const [input, output] = process.argv.slice(2);
 if (!input || !output) {
@@ -58,6 +66,8 @@ body.dark{background:#1e1e1e;color:#ddd}
 body.dark .hdldiagram{--text-normal:#dcddde;--text-muted:#999;--background-primary:#1e1e1e;--background-secondary:#2a2a2a}
 ${css}</style></head>
 <body><button onclick="document.body.classList.toggle('dark')">Toggle dark</button>
-${sections.join("\n")}</body></html>`,
+${sections.join("\n")}
+<script>${zoomJs}
+for (const c of document.querySelectorAll(".hdldiagram-canvas")) HDLZoom.attachZoom(c);</script></body></html>`,
 );
 console.log(`Rendered ${blocks.length} block(s) to ${output}; ${errorCount} with errors.`);
