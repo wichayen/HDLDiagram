@@ -161,6 +161,8 @@ Per-instance keys:
 | `position` | `(x, y)` or `auto` | absolute position (hybrid/manual) |
 | `locked` | `true`/`false` | keep the position |
 
+Diagram ports (the named terminals drawn for signals with one connection, or with consumers only) take a `position` by signal name: `filtered ( position => (500, 120) );`. No other key applies to them. Without one, a terminal follows its block when that block has a `position`.
+
 Rules: `column`/`row` override the matching part of `region`; `position` overrides column/row/region (warning); `region` is screen-based (left stays left even for right-to-left); pairs like `(W, H)` need parentheses.
 
 Simple style: label = `label` or the instance name with `_` → space (`MOTOR_DRIVE` → "MOTOR DRIVE"); no port names or wire labels; unconnected ports hidden; arrows kept straight where possible; library icons drawn above the label.

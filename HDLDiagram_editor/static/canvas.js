@@ -1,6 +1,7 @@
 // Preview interactions for the HDLDiagram editor:
 //   - Profile and Style selectors that write 'profile : x;' / 'style : x;' into the layout block
-//   - Drag a block in the preview to place it: writes 'NAME ( position => (x, y) );'
+//   - Drag a block or a diagram port (terminal) in the preview to place it: writes
+//     'NAME ( position => (x, y) );' (NAME is the signal name for a terminal)
 //   - Click a block to jump to its instance in the code; double-click to return it to automatic placement
 //   - "Auto layout" removes every position
 // Uses src, state, canvas, replaceSelection, goTo and currentPct from app.js.
@@ -167,18 +168,22 @@
 
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
-    const node = e.target.closest("g.hdl-node[data-instance]");
+    const node = e.target.closest("g.hdl-node[data-instance], g.hdl-terminal[data-signal]");
     const svg = canvas.querySelector("svg");
     if (!node || !svg || document.getElementById("preview").classList.contains("stale")) return;
     e.preventDefault();
     node.setPointerCapture(e.pointerId);
     const [ox, oy] = (svg.getAttribute("data-offset") || "0,0").split(",").map(Number);
+    // Terminals are drawn in absolute coordinates: data-at is their top-left; move them by a translate.
+    const terminal = node.matches(".hdl-terminal");
+    const [tx, ty] = (node.getAttribute("data-at") || "0,0").split(",").map(Number);
     drag = {
       node,
       svg,
-      inst: node.getAttribute("data-instance"),
+      terminal,
+      inst: node.getAttribute(terminal ? "data-signal" : "data-instance"),
       start: { x: e.clientX, y: e.clientY },
-      at: translateOf(node),
+      at: terminal ? { x: tx, y: ty } : translateOf(node),
       offset: { x: ox, y: oy },
       scale: svg.getBoundingClientRect().width / parseFloat(svg.getAttribute("width")),
       moved: false,
@@ -200,7 +205,9 @@
     const lx = Math.round((drag.at.x + dx - drag.offset.x) / GRID) * GRID;
     const ly = Math.round((drag.at.y + dy - drag.offset.y) / GRID) * GRID;
     drag.pos = { x: lx, y: ly };
-    drag.node.setAttribute("transform", `translate(${lx + drag.offset.x},${ly + drag.offset.y})`);
+    const dxs = lx + drag.offset.x;
+    const dys = ly + drag.offset.y;
+    drag.node.setAttribute("transform", drag.terminal ? `translate(${dxs - drag.at.x},${dys - drag.at.y})` : `translate(${dxs},${dys})`);
     document.getElementById("render-status").textContent = `${drag.inst} → position (${lx}, ${ly})`;
   });
 
@@ -211,8 +218,11 @@
     d.svg.classList.remove("hdl-dragging");
     d.node.classList.remove("hdl-drag-node");
     if (!d.moved) {
-      // A click: show the instance in the code.
-      const m = new RegExp(`^[ \\t]*${d.inst.replace(/-/g, "\\-")}\\s*:`, "m").exec(src.value);
+      // A click: show the instance (or the signal declaration) in the code.
+      const name = d.inst.replace(/-/g, "\\-");
+      const m = d.terminal
+        ? new RegExp(`^[ \\t]*signal\\b[^;]*?\\b${name}\\b`, "im").exec(src.value)
+        : new RegExp(`^[ \\t]*${name}\\s*:`, "m").exec(src.value);
       if (m) {
         const line = src.value.slice(0, m.index).split("\n").length;
         goTo(line, m[0].length - m[0].trimStart().length + 1);
@@ -220,6 +230,7 @@
       return;
     }
     if (commit && d.pos) applyText(setPosition(src.value, d.inst, d.pos.x, d.pos.y));
+    else if (d.terminal) d.node.removeAttribute("transform");
     else d.node.setAttribute("transform", `translate(${d.at.x},${d.at.y})`);
   }
 
@@ -230,8 +241,8 @@
   });
 
   canvas.addEventListener("dblclick", (e) => {
-    const node = e.target.closest("g.hdl-node[data-instance]");
-    if (node) applyText(clearPosition(src.value, node.getAttribute("data-instance")));
+    const node = e.target.closest("g.hdl-node[data-instance], g.hdl-terminal[data-signal]");
+    if (node) applyText(clearPosition(src.value, node.getAttribute("data-instance") || node.getAttribute("data-signal")));
   });
 
   // Selectors follow the code when a file or template is loaded.

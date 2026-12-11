@@ -200,9 +200,24 @@ export function validate(d: Diagram): ValidationResult {
   }
 
   // Layout references
+  // Signals drawn as diagram ports (terminals): one endpoint, or consumers only.
+  const terminalSignals = new Set(
+    nets.filter((n) => n.endpoints.length === 1 || (n.endpoints.length > 1 && !n.endpoints.some((e) => e.port.dir !== "in"))).map((n) => n.signal.name),
+  );
   for (const n of d.layout.nodes) {
     if (!instNames.has(n.instance)) {
-      warn(`Layout refers to unknown instance '${n.instance}'.`, n.loc);
+      if (terminalSignals.has(n.instance)) {
+        if (n.column !== undefined || n.row !== undefined || n.region || n.size || n.label !== undefined) {
+          warn(`'${n.instance}' is a diagram port: only position applies to it.`, n.loc);
+        }
+        continue;
+      }
+      warn(
+        signals.has(n.instance)
+          ? `Signal '${n.instance}' is not drawn as a diagram port, so it cannot be placed.`
+          : `Layout refers to unknown instance '${n.instance}'.`,
+        n.loc,
+      );
       continue;
     }
     if (d.layout.mode !== "auto" && n.position !== "auto" && (n.column !== undefined || n.row !== undefined || n.region)) {

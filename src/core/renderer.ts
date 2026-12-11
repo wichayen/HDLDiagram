@@ -225,7 +225,7 @@ function renderTerminal(t: TerminalNodeGeom): string {
   }
   const cx = horizontal ? x + w / 2 + (pointRight ? -tip / 2 : tip / 2) : x + w / 2;
   return (
-    `<g class="hdl-terminal hdl-terminal-${t.flow}" data-signal="${esc(t.signal.name)}">` +
+    `<g class="hdl-terminal hdl-terminal-${t.flow}" data-signal="${esc(t.signal.name)}" data-at="${f(x)},${f(y)}">` +
     `<polygon class="hdl-terminal-shape" points="${pts(poly)}"/>` +
     `<text class="hdl-terminal-label" x="${f(cx)}" y="${f(y + h / 2 + 4)}" text-anchor="middle">${esc(terminalText(t.signal))}</text>` +
     `</g>`
