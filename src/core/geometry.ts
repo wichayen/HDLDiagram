@@ -99,7 +99,7 @@ export const SIMPLE_FONT_W = 8.4; // approx. width of a 14px sans-serif characte
  * stay close together so a pair of wires reads as a group.
  */
 function simplePitch(p: PortDecl): number {
-  return p.type.kind === "flow" || p.type.kind === "bus" ? 48 : 22;
+  return p.type.kind === "bus" ? 48 : 22;
 }
 
 /** The node at the other end of a port's wire, and its extent along this port's side. */

@@ -7,38 +7,38 @@ It uses two features:
 | Feature | Syntax | Effect |
 |---|---|---|
 | Simple style | `layout is style : simple; end layout;` | Boxes show only a centered label (the instance name, `_` shown as a space). No pins or port names. Thin lines get an arrowhead at the receiving end. |
-| Diagram Flow | `signal x : flow;` | Hollow block arrow with **one** arrowhead, from the `out` port to the `in` port |
+| Block arrow | `bus` ports (`p : out bus;` → `q : in bus;`) and an untyped `signal x;` | Hollow block arrow; arrowheads follow port direction, so `out` → `in` has **one** arrowhead |
 
-Use `flow` for one-way functional flow. `bus` stays a two-way Diagram Bus with arrowheads at both ends.
+Arrows come from the ports: `out` → `in` gives a one-way arrow, `inout` ↔ `inout` gives arrowheads at both ends. The signal is declared without a type (`signal x;`) and takes it from the ports.
 
 ## Solar tracker
 
 ```hdldiagram
 diagram "Solar Tracker" is
     component Light_Sensor is
-        port ( level : out flow );
+        port ( level : out bus );
     end component;
 
     component Voltage_Sensor is
-        port ( level : out flow );
+        port ( level : out bus );
     end component;
 
     component Microcontroller is
         port (
-            light   : in  flow;
-            voltage : in  flow;
-            display : out flow;
-            drive   : out flow
+            light   : in  bus;
+            voltage : in  bus;
+            display : out bus;
+            drive   : out bus
         );
     end component;
 
     component Display is
-        port ( data : in flow );
+        port ( data : in bus );
     end component;
 
     component Motor_Driver is
         port (
-            cmd  : in  flow;
+            cmd  : in  bus;
             m1_a : out std_logic;
             m1_b : out std_logic;
             m2_a : out std_logic;
@@ -50,8 +50,8 @@ diagram "Solar Tracker" is
         port ( a, b : in std_logic );
     end component;
 
-    signal ldr_level, batt_level : flow;
-    signal lcd_data, motor_cmd   : flow;
+    signal ldr_level, batt_level;
+    signal lcd_data, motor_cmd;
     signal m1_a, m1_b, m2_a, m2_b : std_logic;
 begin
     LDR            : Light_Sensor    port map ( level => ldr_level );
@@ -85,18 +85,18 @@ Remove the layout block (or write `style : classic;`) to get the engineering vie
 
 ```hdldiagram
 diagram "Solar Tracker (classic)" is
-    component Light_Sensor is port ( level : out flow ); end component;
-    component Voltage_Sensor is port ( level : out flow ); end component;
+    component Light_Sensor is port ( level : out bus ); end component;
+    component Voltage_Sensor is port ( level : out bus ); end component;
     component Microcontroller is
-        port ( light : in flow; voltage : in flow; display : out flow; drive : out flow );
+        port ( light : in bus; voltage : in bus; display : out bus; drive : out bus );
     end component;
-    component Display is port ( data : in flow ); end component;
+    component Display is port ( data : in bus ); end component;
     component Motor_Driver is
-        port ( cmd : in flow; m1_a, m1_b, m2_a, m2_b : out std_logic );
+        port ( cmd : in bus; m1_a, m1_b, m2_a, m2_b : out std_logic );
     end component;
     component DC_Motor is port ( a, b : in std_logic ); end component;
 
-    signal ldr_level, batt_level, lcd_data, motor_cmd : flow;
+    signal ldr_level, batt_level, lcd_data, motor_cmd;
     signal m1_a, m1_b, m2_a, m2_b : std_logic;
 begin
     LDR            : Light_Sensor    port map ( level => ldr_level );

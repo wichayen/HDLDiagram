@@ -15,10 +15,10 @@ Settings go in the layout block as `INSTANCE ( setting => value, ... );`. `colum
 
 ```hdldiagram
 diagram "Weather Station (auto)" is
-    component Sensor is port ( o : out flow ); end component;
-    component MCU is port ( t, h, p : in flow; disp, radio, log : out flow ); end component;
-    component Sink is port ( i : in flow ); end component;
-    signal s_t, s_h, s_p, s_disp, s_radio, s_log : flow;
+    component Sensor is port ( o : out bus ); end component;
+    component MCU is port ( t, h, p : in bus; disp, radio, log : out bus ); end component;
+    component Sink is port ( i : in bus ); end component;
+    signal s_t, s_h, s_p, s_disp, s_radio, s_log;
 begin
     TEMP     : Sensor port map ( o => s_t );
     HUMIDITY : Sensor port map ( o => s_h );
@@ -42,10 +42,10 @@ end layout;
 
 ```hdldiagram
 diagram "Weather Station (hints)" is
-    component Sensor is port ( o : out flow ); end component;
-    component MCU is port ( t, h, p : in flow; disp, radio, log : out flow ); end component;
-    component Sink is port ( i : in flow ); end component;
-    signal s_t, s_h, s_p, s_disp, s_radio, s_log : flow;
+    component Sensor is port ( o : out bus ); end component;
+    component MCU is port ( t, h, p : in bus; disp, radio, log : out bus ); end component;
+    component Sink is port ( i : in bus ); end component;
+    signal s_t, s_h, s_p, s_disp, s_radio, s_log;
 begin
     TEMP     : Sensor port map ( o => s_t );
     HUMIDITY : Sensor port map ( o => s_h );
@@ -72,13 +72,13 @@ end layout;
 
 ```hdldiagram
 diagram "Columns and regions" is
-    component Supply is port ( v : out flow ); end component;
-    component Sensor is port ( o : out flow ); end component;
-    component MCU is port ( pwr, s : in flow; a, b : out flow ); end component;
-    component Sink is port ( i : in flow ); end component;
+    component Supply is port ( v : out bus ); end component;
+    component Sensor is port ( o : out bus ); end component;
+    component MCU is port ( pwr, s : in bus; a, b : out bus ); end component;
+    component Sink is port ( i : in bus ); end component;
     component Debug is port ( d : inout bus ); end component;
     component Bridge is port ( d : inout bus ); end component;
-    signal s_v, s_s, s_a, s_b : flow;
+    signal s_v, s_s, s_a, s_b;
     signal dbg : bus;
 begin
     PSU    : Supply port map ( v => s_v );

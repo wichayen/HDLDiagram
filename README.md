@@ -67,11 +67,11 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 | `hdldiagram` code block in Reading View / Live Preview | Done |
 | VHDL architecture-style structure: `diagram ... is` / `begin` / `end diagram;`, `component ... end component;`, `signal`, `port map` | Done |
 | `symbol : <library name>;` in a component: library icon, own ports | Done |
-| Types `std_logic`, `std_logic_vector(a downto/to b)`, `bus`, `flow` | Done |
+| Types `std_logic`, `std_logic_vector(a downto/to b)`, `bus`; untyped `signal x;` takes its type from the ports | Done |
 | Validation: unknown component/port/signal, duplicates, type and width mismatch, multiple drivers (bus exempt), unconnected inputs | Done |
 | Diagnostics with line:column, syntax vs. semantic | Done |
 | Standard Component Library: digital (`gate-*`, `dff`, `mux`), circuit (`amplifier`, `opamp`, `comparator`, `filter-lp/hp/bp`, `summer`, `switch`, `mixer`, `oscillator`, `antenna`, `sensor`, `adc`, `dac`, `battery`, `dcdc`, `regulator`), system/FPGA (`cpu`, `fpga`, `memory`, `axi-dma`, `pll`). See `demo-vault/Component Library.md` | Done |
-| Signal styles: thin / thick + width label / double line with arrowheads at both ends | Done |
+| Signal styles: thin / thick + width label / hollow block arrow (`bus`) with arrowheads at `in`/`inout` ports | Done |
 | ELK.js layered layout, orthogonal routing, junction dots, off-diagram terminals | Done |
 | `layout is ... end layout;`: `style`, `direction`, `mode`, `routing`; per instance `X ( row => 1, column => 2, region => top-left, size => (W, H), label => "...", position => (x, y), locked => true );` | Done |
 | Profiles `system` / `circuit` / `fpga` styling, light/dark theme | Done |

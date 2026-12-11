@@ -25,7 +25,6 @@ export type TypeRef =
     }
   | { kind: "bus" }
   /** Diagram Flow: one-way block arrow from driver (out) to consumers (in). Visual only. */
-  | { kind: "flow" }
   | { kind: "analog" };
 
 export type PortDirection = "in" | "out" | "inout";
@@ -86,8 +85,16 @@ export interface ComponentDecl {
 
 export interface SignalDecl {
   name: string;
-  type: TypeRef;
+  /** Declared type; omitted (`signal x;`) when it is taken from the connected ports. */
+  type?: TypeRef;
   loc: SourceLoc;
+}
+
+/** A signal after validation: its type is declared or inferred. */
+export interface TypedSignal extends SignalDecl {
+  type: TypeRef;
+  /** True when the type came from the ports rather than the declaration. */
+  inferred?: boolean;
 }
 
 export interface PortAssoc {

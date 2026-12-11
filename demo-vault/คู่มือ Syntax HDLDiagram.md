@@ -193,26 +193,34 @@ end component;
 |---|---|---|---|
 | `std_logic` | สัญญาณเส้นเดียว | เส้นบาง | ไม่มี (ยกเว้น style simple) |
 | `std_logic_vector(a downto b)` | สัญญาณหลายบิต | เส้นหนา + ป้าย `[a:b]` | ไม่มี |
-| `bus` | กลุ่มสัญญาณ / interface (AXI, SPI, ...) | เส้นคู่ | **ทั้งสองปลายเสมอ** |
-| `flow` *(Proposed)* | การไหลของข้อมูล/หน้าที่แบบทางเดียว | ลูกศรกลวงขนาดใหญ่ | **เฉพาะปลายที่รับ** |
+| `bus` | กลุ่มสัญญาณ / interface / การไหลของข้อมูล | ลูกศรกลวงขนาดใหญ่ | **ตาม port**: มีหัวที่ port `in` / `inout`, ไม่มีที่ `out` |
 
 ```vhdl
 signal clk        : std_logic;
 signal adc_data   : std_logic_vector(11 downto 0);   -- หรือ (0 to 11)
 signal axi_ctrl   : bus;
-signal sensor_out : flow;
+signal sensor_out;                                  -- ไม่ใส่ชนิด: ใช้ชนิดจาก port
 ```
+
+**หัวลูกศรของ `bus` มาจาก port** ไม่ต้องกำหนดเพิ่ม:
+
+| port ต้นทาง → ปลายทาง | ผลลัพธ์ |
+|---|---|
+| `out` → `in` | ลูกศรทางเดียว ⇒ (แบบ textbook: Sensor ⇒ MCU) |
+| `inout` ↔ `inout` | หัวลูกศรทั้งสองปลาย ⇔ (เช่น AXI, Memory bus) |
+| `out` → หลาย `in` | แตกสาย มีหัวลูกศรที่ทุกปลายที่รับ |
 
 ### เลือกใช้ชนิดไหนดี
 
 - สายสัญญาณจริงเส้นเดียว (clock, reset, enable) → `std_logic`
 - data หลายบิตที่อยากให้เห็นความกว้าง → `std_logic_vector`
-- interface ที่คุยกันสองทาง ไม่สนทิศ (AXI, PCIe, Memory bus) → `bus`
-- ลูกศรแสดงทิศการไหลแบบ textbook (Sensor ⇒ MCU ⇒ Display) → `flow`
+- interface ที่คุยกันสองทาง (AXI, PCIe, Memory bus) → `bus` กับ port `inout`
+- ลูกศรแสดงทิศการไหลแบบ textbook (Sensor ⇒ MCU ⇒ Display) → `bus` กับ port `out` → `in`
 
 ### กฎการต่อชนิด (Type compatibility)
 
-- port กับ signal ต้องเป็น **ชนิดเดียวกัน** (`bus` ต่อกับ `bus` เท่านั้น, `flow` ต่อกับ `flow` เท่านั้น)
+- port กับ signal ต้องเป็น **ชนิดเดียวกัน** (`bus` ต่อกับ `bus` เท่านั้น)
+- signal ที่ไม่ใส่ชนิดจะใช้ชนิดของ **port แรก** ที่ต่อ ถ้า port อื่นชนิดไม่ตรงจะได้ error
 - `std_logic_vector` ต้องมีความกว้างเท่ากัน
 - pin อนาล็อกของ library (เช่น `opamp.in_p`) รับ signal ชนิด `std_logic`
 - pin vector ของ library ที่ไม่ระบุความกว้าง (เช่น `adc.dout`) รับได้ทุกความกว้าง
@@ -224,8 +232,10 @@ signal sensor_out : flow;
 ```vhdl
 signal ชื่อ : ชนิด;
 signal ชื่อ1, ชื่อ2, ชื่อ3 : ชนิด;
+signal ชื่อ;                     -- ไม่ใส่ชนิด: ใช้ชนิดจาก port ที่ต่อ
 ```
 
+- ไม่ใส่ชนิดได้เสมอ ชนิดจะมาจาก port (ถ้าไม่ได้ต่อกับ port ใดเลยจะเป็น `std_logic`)
 - ประกาศในส่วนประกาศ (ก่อน `begin`) แล้วนำไปใช้ใน `port map`
 - signal ที่ต่ออยู่กับ **instance เดียว** จะถูกวาดเป็น **terminal (ป้ายรูปห้าเหลี่ยม)** ที่ขอบไดอะแกรม เหมาะกับสัญญาณที่มาจาก/ไปภายนอก เช่น `clk`, `reset_n`
 
@@ -450,7 +460,7 @@ end layout;
 |---|---|---|
 | `Expected 'is' after the diagram name` | เขียน `diagram "T" {` แบบเก่า | ใช้ `diagram "T" is ... begin ... end diagram;` |
 | `Remove the ';' after the last port declaration.` | มี `;` หลัง port ตัวสุดท้าย | ลบ `;` ก่อน `)` |
-| `Signal 'x' is not declared.` | ใช้ signal ที่ไม่ได้ประกาศ | เพิ่ม `signal x : <type>;` |
+| `Signal 'x' is not declared.` | ใช้ signal ที่ไม่ได้ประกาศ | เพิ่ม `signal x;` |
 | `Unknown component 'X'.` | ไม่มี component นี้ทั้งที่ประกาศเองและใน library | ประกาศ component หรือตรวจชื่อ |
 | `Component 'X' has no port 'p'.` | ชื่อ port ผิด | ข้อความจะบอกรายชื่อ port ที่มี |
 | `Type mismatch on U1.p ...` | ชนิด/ความกว้างไม่ตรงกัน | แก้ชนิดของ signal หรือ port |
@@ -471,13 +481,13 @@ end layout;
 
 ```hdldiagram
 diagram "Smart Fan" is
-    component Temp_Sensor is port ( t : out flow ); end component;
-    component MCU is port ( temp : in flow; ui : out flow; pwm : out flow ); end component;
-    component OLED is port ( d : in flow ); end component;
-    component Fan_Driver is port ( cmd : in flow; m_p, m_n : out std_logic ); end component;
+    component Temp_Sensor is port ( t : out bus ); end component;
+    component MCU is port ( temp : in bus; ui : out bus; pwm : out bus ); end component;
+    component OLED is port ( d : in bus ); end component;
+    component Fan_Driver is port ( cmd : in bus; m_p, m_n : out std_logic ); end component;
     component Fan is port ( p, n : in std_logic ); end component;
 
-    signal s_temp, s_ui, s_pwm : flow;
+    signal s_temp, s_ui, s_pwm;
     signal fan_p, fan_n : std_logic;
 begin
     TEMP_SENSOR : Temp_Sensor port map ( t => s_temp );
@@ -505,7 +515,8 @@ diagram "T" is
         symbol : amplifier;                  -- icon จาก library
         port ( x : in T; y : out T );
     end component;
-    signal s : std_logic;                    -- std_logic | std_logic_vector(7 downto 0) | bus | flow
+    signal s : std_logic;                    -- std_logic | std_logic_vector(7 downto 0) | bus
+    signal f;                                -- ไม่ใส่ชนิด: ใช้ชนิดจาก port
 begin
     U1 : C port map ( a => s1, b => s2 );    -- คั่นด้วย ,
 end diagram;

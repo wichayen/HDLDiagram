@@ -268,9 +268,15 @@ class Parser {
     const t = this.expectIdent("type");
     const v = t.value.toLowerCase();
     if (v === "std_logic") return { kind: "std_logic" };
-    if (v === "bus" || v === "flow") {
-      if (this.isPunct("(")) throw new SyntaxError_(`Type '${v}' takes no width or range.`, this.peek().loc);
-      return { kind: v };
+    if (v === "flow") {
+      throw new SyntaxError_(
+        `'flow' was removed. Use bus: its arrowheads follow the port directions (out -> in is a one-way arrow).`,
+        t.loc,
+      );
+    }
+    if (v === "bus") {
+      if (this.isPunct("(")) throw new SyntaxError_(`Type 'bus' takes no width or range.`, this.peek().loc);
+      return { kind: "bus" };
     }
     if (v === "std_logic_vector") {
       this.expectPunct("(", "std_logic_vector needs a range, e.g. std_logic_vector(7 downto 0).");
@@ -284,7 +290,7 @@ class Parser {
       this.expectPunct(")");
       return { kind: "std_logic_vector", range: { left, right, dir } };
     }
-    throw new SyntaxError_(`Unknown type '${t.value}'. Use std_logic, std_logic_vector(...), bus or flow.`, t.loc);
+    throw new SyntaxError_(`Unknown type '${t.value}'. Use std_logic, std_logic_vector(...) or bus.`, t.loc);
   }
 
   private parseSignal(): SignalDecl[] {
@@ -294,8 +300,12 @@ class Parser {
       this.next();
       names.push(this.expectIdent("signal name"));
     }
-    this.expectPunct(":");
-    const type = this.parseType();
+    // `signal x;` leaves the type to the connected ports.
+    let type: TypeRef | undefined;
+    if (!this.isPunct(";")) {
+      this.expectPunct(":", "Write signal x : <type>; or signal x; to take the type from the ports.");
+      type = this.parseType();
+    }
     this.expectPunct(";");
     return names.map((n) => ({ name: n.value, type, loc: n.loc }));
   }
