@@ -59,6 +59,22 @@
       <div class="preview-bar">
         <span id="diagram-title" class="diagram-title"></span>
         <span id="render-status" class="render-status"></span>
+        <div class="look">
+          <label>Profile
+            <select id="profile" title="profile : … in the layout block">
+              <option value="system">system</option>
+              <option value="circuit">circuit</option>
+              <option value="fpga">fpga</option>
+            </select>
+          </label>
+          <label>Style
+            <select id="style" title="style : … in the layout block">
+              <option value="classic">classic</option>
+              <option value="simple">simple</option>
+            </select>
+          </label>
+          <button id="btn-auto-layout" title="Remove every position => (x, y) and let the layout engine place all blocks">Auto layout</button>
+        </div>
         <div class="zoom">
           <button id="zoom-out" title="Zoom out">−</button>
           <button id="zoom-pct" title="Reset to 100%">100%</button>
@@ -80,5 +96,6 @@
   <script src="/static/app.js"></script>
   <script src="/static/format.js"></script>
   <script src="/static/assist.js"></script>
+  <script src="/static/canvas.js"></script>
 </body>
 </html>

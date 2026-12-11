@@ -62,6 +62,8 @@ export interface NetGeom {
 export interface LayoutResult {
   width: number;
   height: number;
+  /** Shift added to every coordinate so the drawing starts at (0,0): drawing = layout position + offset. */
+  offset: Point;
   nodes: NodeGeom[];
   nets: NetGeom[];
 }
@@ -634,9 +636,12 @@ function finish(
   for (const n of nets) for (const w of n.wires) for (const p of w) grow(p.x, p.y);
 
   // Shift everything so the top-left is at (0,0).
+  const offset = { x: 0, y: 0 };
   if (minX < 0 || minY < 0) {
     const dx = -minX;
     const dy = -minY;
+    offset.x = dx;
+    offset.y = dy;
     for (const n of nodes) {
       n.x += dx;
       n.y += dy;
@@ -650,7 +655,7 @@ function finish(
     maxY += dy;
   }
 
-  return { width: Math.ceil(maxX), height: Math.ceil(maxY), nodes, nets };
+  return { width: Math.ceil(maxX), height: Math.ceil(maxY), offset, nodes, nets };
 }
 
 /** Label from `layout { X { label: "..." } }`, else the instance name with `_` shown as spaces. */
