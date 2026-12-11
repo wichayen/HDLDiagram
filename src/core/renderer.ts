@@ -20,7 +20,8 @@ export function renderSvg(title: string, profile: Profile, g: LayoutResult, styl
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" class="hdl-svg hdl-profile-${profile} hdl-style-${style}" ` +
       `viewBox="0 0 ${g.width} ${g.height}" width="${g.width}" height="${g.height}" ` +
-      `role="img" aria-label="${esc(title)}">`,
+      // data-offset lets editors turn drawing coordinates back into layout `position` values.
+      `data-offset="${f(g.offset.x)},${f(g.offset.y)}" role="img" aria-label="${esc(title)}">`,
   );
   parts.push(`<title>${esc(title)}</title>`);
 

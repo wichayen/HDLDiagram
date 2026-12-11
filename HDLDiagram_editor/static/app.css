@@ -242,3 +242,12 @@ button.active { background: var(--accent); color: #fff; border-color: var(--acce
 .toolbar button { white-space: nowrap; }
 .toolbar { flex-wrap: wrap; row-gap: 6px; }
 body { overflow: hidden; }
+
+/* ---- profile / style selectors and dragging blocks ---- */
+.look { display: flex; align-items: center; gap: 8px; }
+.look label { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.preview .hdl-node[data-instance] { cursor: grab; }
+.preview svg.hdl-dragging { cursor: grabbing; }
+.preview svg.hdl-dragging .hdl-nets { opacity: 0.25; }
+.preview .hdl-drag-node { opacity: 0.85; filter: drop-shadow(0 3px 6px rgb(0 0 0 / 30%)); }
+.preview-bar { flex-wrap: wrap; row-gap: 4px; }
