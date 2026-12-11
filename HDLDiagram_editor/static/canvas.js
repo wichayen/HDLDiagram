@@ -152,6 +152,7 @@
 
   styleSel.addEventListener("change", () => applyText(setSetting(src.value, "style", styleSel.value)));
   src.addEventListener("input", syncSelectors);
+  src.addEventListener("hdl-loaded", syncSelectors);
   document.getElementById("btn-auto-layout").addEventListener("click", () => applyText(clearAllPositions(src.value)));
 
   // ------------------------------------------------------------ dragging blocks
