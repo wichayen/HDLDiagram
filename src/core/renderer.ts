@@ -53,6 +53,28 @@ function polyline(ps: Point[], cls: string): string {
   return `<polyline class="${cls}" points="${pts(ps)}"/>`;
 }
 
+/**
+ * Bus arrowhead: open at the back, so the shaft edges run straight into the head outline
+ * and no line crosses the shaft. A background fill hides the shaft end under the head.
+ */
+/** Half the bus outer stroke width (styles.css .hdl-bus-outer: 12). */
+const BUS_HALF = 6;
+
+function busHead(from: Point, tip: Point, len: number, half: number, shaftHalf: number): string {
+  const d = Math.hypot(tip.x - from.x, tip.y - from.y) || 1;
+  const ux = (tip.x - from.x) / d;
+  const uy = (tip.y - from.y) / d;
+  const at = (back: number, side: number): Point => ({
+    x: tip.x - ux * back - uy * side,
+    y: tip.y - uy * back + ux * side,
+  });
+  const outline = [at(len, shaftHalf), at(len, half), tip, at(len, -half), at(len, -shaftHalf)];
+  return (
+    `<polygon class="hdl-bus-head-fill" points="${pts([at(len, half), tip, at(len, -half)])}"/>` +
+    polyline(outline, "hdl-bus-arrow")
+  );
+}
+
 /** Arrowhead with its tip at `tip`, pointing away from `from`. */
 function arrowHead(from: Point, tip: Point, len = 11, half = 8, cls = "hdl-bus-arrow"): string {
   const dx = tip.x - from.x;
@@ -101,7 +123,7 @@ function renderNet(n: NetGeom, simple: boolean): string {
       const k = `${Math.round(tip.x)},${Math.round(tip.y)}`;
       if (tips.has(k)) return;
       tips.add(k);
-      o.push(arrowHead(from, tip, 17, 14, "hdl-bus-arrow"));
+      o.push(busHead(from, tip, 17, 14, BUS_HALF));
     };
     n.wires.forEach((w, i) => {
       if (receives(n.ends[i][0])) head(w[1], w[0]);
@@ -110,13 +132,12 @@ function renderNet(n: NetGeom, simple: boolean): string {
   } else {
     const cls = kind === "std_logic_vector" ? "hdl-wire hdl-wire-vector" : "hdl-wire hdl-wire-single";
     for (const w of n.wires) o.push(polyline(w, cls));
-    if (simple) {
-      // Simple style shows signal direction with a small arrowhead at each receiver.
-      n.wires.forEach((w, i) => {
-        if (n.ends[i][1] === "sink") o.push(arrowHead(w[w.length - 2], w[w.length - 1], 9, 4.5, "hdl-wire-arrow"));
-        if (n.ends[i][0] === "sink") o.push(arrowHead(w[1], w[0], 9, 4.5, "hdl-wire-arrow"));
-      });
-    }
+    // Arrowheads follow port direction, as for bus: one at each receiving port (in / inout).
+    const [len, half] = kind === "std_logic_vector" ? [11, 5.5] : [9, 4.5];
+    n.wires.forEach((w, i) => {
+      if (receives(n.ends[i][1])) o.push(arrowHead(w[w.length - 2], w[w.length - 1], len, half, "hdl-wire-arrow"));
+      if (receives(n.ends[i][0])) o.push(arrowHead(w[1], w[0], len, half, "hdl-wire-arrow"));
+    });
     for (const j of n.junctions) {
       o.push(`<circle class="hdl-junction" cx="${f(j.x)}" cy="${f(j.y)}" r="${kind === "std_logic_vector" ? 4 : 3}"/>`);
     }

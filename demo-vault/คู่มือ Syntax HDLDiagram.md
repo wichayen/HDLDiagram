@@ -80,6 +80,30 @@ workflow จะ commit ไฟล์ชุดเดียวกันลง `.obs
 
 สร้าง code block `hdldiagram` ในโน้ต แล้วเปิด Reading View หรือ Live Preview ถ้าเห็นไดอะแกรมแทนข้อความ แสดงว่าติดตั้งสำเร็จ
 
+
+### 0.6 แสดงไดอะแกรมเต็มความกว้าง (CSS snippet)
+
+ปกติไดอะแกรมแสดงขนาดจริง (1:1) ถ้ากว้างกว่าหน้าโน้ตจะมีแถบเลื่อนแนวนอน ถ้าอยากให้ย่อ/ขยายพอดีความกว้างโน้ต 100% ให้ใช้ CSS snippet `hdldiagram.css` (มีใน `demo-vault/.obsidian/snippets/` และเปิดไว้แล้วใน demo vault)
+
+ติดตั้งใน vault อื่น:
+
+1. คัดลอก `hdldiagram.css` ไปไว้ที่ `<vault>/.obsidian/snippets/`
+2. **Settings → Appearance → CSS snippets** → กดปุ่ม reload แล้วเปิดสวิตช์ **hdldiagram**
+
+```css
+.block-language-hdldiagram .hdldiagram-canvas {
+    overflow-x: hidden !important;
+}
+.block-language-hdldiagram svg.hdl-svg {
+    display: block !important;
+    width: 100% !important;      /* หรือ auto: ย่อเฉพาะรูปที่กว้างเกิน รูปเล็กคงขนาดจริง */
+    height: auto !important;
+    max-width: 100% !important;
+}
+```
+
+หมายเหตุ: ไดอะแกรมที่กว้างมากจะถูกย่อจนตัวอักษรเล็ก ถ้าอ่านยากให้ปิด snippet หรือเปลี่ยน `width` เป็น `auto`
+
 ---
 
 ## 1. เริ่มต้นใช้งาน
@@ -189,11 +213,11 @@ end component;
 
 ## 4. ชนิดของสัญญาณ (Types)
 
-| ชนิด | ความหมาย | การแสดงผล | หัวลูกศร |
-|---|---|---|---|
-| `std_logic` | สัญญาณเส้นเดียว | เส้นบาง | ไม่มี (ยกเว้น style simple) |
-| `std_logic_vector(a downto b)` | สัญญาณหลายบิต | เส้นหนา + ป้าย `[a:b]` | ไม่มี |
-| `bus` | กลุ่มสัญญาณ / interface / การไหลของข้อมูล | ลูกศรกลวงขนาดใหญ่ | **ตาม port**: มีหัวที่ port `in` / `inout`, ไม่มีที่ `out` |
+| ชนิด | ความหมาย | การแสดงผล |
+|---|---|---|
+| `std_logic` | สัญญาณเส้นเดียว | เส้นบาง |
+| `std_logic_vector(a downto b)` | สัญญาณหลายบิต | เส้นหนา + ป้าย `[a:b]` |
+| `bus` | กลุ่มสัญญาณ / interface / การไหลของข้อมูล | ลูกศรกลวงขนาดใหญ่ |
 
 ```vhdl
 signal clk        : std_logic;
@@ -202,12 +226,12 @@ signal axi_ctrl   : bus;
 signal sensor_out;                                  -- ไม่ใส่ชนิด: ใช้ชนิดจาก port
 ```
 
-**หัวลูกศรของ `bus` มาจาก port** ไม่ต้องกำหนดเพิ่ม:
+**หัวลูกศรมาจาก port** ใช้กฎเดียวกันทุกชนิด (`std_logic`, `std_logic_vector`, `bus`) ไม่ต้องกำหนดเพิ่ม: มีหัวลูกศรที่ port `in` / `inout` ไม่มีที่ `out`
 
 | port ต้นทาง → ปลายทาง | ผลลัพธ์ |
 |---|---|
 | `out` → `in` | ลูกศรทางเดียว ⇒ (แบบ textbook: Sensor ⇒ MCU) |
-| `inout` ↔ `inout` | หัวลูกศรทั้งสองปลาย ⇔ (เช่น AXI, Memory bus) |
+| `inout` ↔ `inout` | หัวลูกศรทั้งสองปลาย ⇔ (เช่น AXI, Memory bus, I2C) |
 | `out` → หลาย `in` | แตกสาย มีหัวลูกศรที่ทุกปลายที่รับ |
 
 ### เลือกใช้ชนิดไหนดี
@@ -425,7 +449,6 @@ end layout;
 
 - กล่องแสดงเพียง label กลางกล่อง: ใช้ `label` ถ้ากำหนด ไม่งั้นใช้ชื่อ instance โดยแปลง `_` เป็นช่องว่าง (`MOTOR_DRIVE` → "MOTOR DRIVE")
 - ไม่แสดงชื่อ port และป้ายชื่อสาย, port ที่ไม่ได้ต่อจะถูกซ่อน
-- เส้น `std_logic` จะมีหัวลูกศรเล็กที่ปลาย `in`
 - ปลั๊กอินพยายามจัดให้ลูกศรระหว่างกล่องเป็นเส้นตรง
 
 ดูตัวอย่างเต็มได้ที่โน้ต **Simple System Block Diagram**

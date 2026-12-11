@@ -13,7 +13,9 @@ HDLDiagram has three connection types (spec §4.3, §7.2):
 |---|---|
 | `std_logic` | Thin single line |
 | `std_logic_vector(...)` | Thick line + width label |
-| `bus` | Double line with arrowheads at **both** ends (Diagram Bus) |
+| `bus` | Hollow block arrow (Diagram Bus) |
+
+For every type, arrowheads follow the port directions: one at each `in`/`inout` port, none at `out`.
 
 ```hdldiagram
 diagram "Signal Types" is
@@ -390,9 +392,13 @@ end layout;
 
 ## 9. Error reporting
 
-Invalid diagrams never break the note. This block has a deliberate type mismatch, an unknown port and an undeclared signal:
+Invalid diagrams never break the note: the plugin shows the messages below the block, with line and column.
 
-```hdldiagram
+### Semantic errors
+
+This code has a wrong vector width, an unknown port and an undeclared signal:
+
+```vhdl
 diagram "Broken Example" is
     component FIR_Filter is
         port (
@@ -411,19 +417,61 @@ begin
             data_out => fir_data
         );
 end diagram;
+```
+
+The plugin reports:
+
+```text
+line 15:25 error: Type mismatch on U_FIR.data_in: port is std_logic_vector(11 downto 0)
+               but signal 'adc_data' is std_logic_vector(15 downto 0) (vector widths differ (12 vs 16 bits)).
+               Or leave the type out (signal adc_data;) to take it from the ports.
+line 16:13 error: Component 'FIR_Filter' has no port 'data_out'. Available ports: clk, data_in.
+line 16:25 error: Signal 'fir_data' is not declared. Add 'signal fir_data;'.
+```
+
+Fixed: matching width, the missing port declared, and the signal declared without a type (it takes the type from the port):
+
+```hdldiagram
+diagram "Fixed Example" is
+    component FIR_Filter is
+        port (
+            clk      : in  std_logic;
+            data_in  : in  std_logic_vector(11 downto 0);
+            data_out : out std_logic_vector(15 downto 0)
+        );
+    end component;
+
+    signal clk      : std_logic;
+    signal adc_data : std_logic_vector(11 downto 0);
+    signal fir_data;
+begin
+    U_FIR : FIR_Filter
+        port map (
+            clk      => clk,
+            data_in  => adc_data,
+            data_out => fir_data
+        );
+end diagram;
 
 layout is
     profile : fpga;
 end layout;
 ```
 
-And a syntax error (a `;` after the last port, which VHDL does not allow either):
+### Syntax errors
 
-```hdldiagram
-diagram "Syntax Error" is
-    component Foo is
-        port ( a : in std_logic; );
-    end component;
-begin
-end diagram;
+A `;` after the last port, which VHDL does not allow either:
+
+```vhdl
+component Foo is
+    port ( a : in std_logic; );
+end component;
+```
+
+The plugin reports `Remove the ';' after the last port declaration.` Fixed:
+
+```vhdl
+component Foo is
+    port ( a : in std_logic );
+end component;
 ```

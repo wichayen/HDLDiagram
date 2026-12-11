@@ -311,6 +311,17 @@ describe("layout and rendering", () => {
     assert.ok(!r.svg!.includes("<script>"));
   });
 
+  it("gives std_logic and vector wires arrowheads by port direction in classic style", async () => {
+    const decls = `
+      component A is port ( o : out std_logic; v : out std_logic_vector(3 downto 0); t : inout std_logic ); end component;
+      component B is port ( i : in std_logic; v : in std_logic_vector(3 downto 0); t : inout std_logic ); end component;
+      signal s, d, x;`;
+    const r = await renderHdlDiagram(wrap(`U1 : A port map ( o => s, v => d, t => x ); U2 : B port map ( i => s, v => d, t => x );`, decls));
+    assert.ok(r.svg, JSON.stringify(r.diagnostics));
+    // s: 1 (out -> in), d: 1 (out -> in), x: 2 (inout <-> inout)
+    assert.equal((r.svg!.match(/hdl-wire-arrow/g) ?? []).length, 4);
+  });
+
   it("draws an out -> in bus as a one-way arrow (head at the receiver only)", async () => {
     const r = await renderHdlDiagram(
       wrap(

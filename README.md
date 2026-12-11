@@ -71,7 +71,7 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 | Validation: unknown component/port/signal, duplicates, type and width mismatch, multiple drivers (bus exempt), unconnected inputs | Done |
 | Diagnostics with line:column, syntax vs. semantic | Done |
 | Standard Component Library: digital (`gate-*`, `dff`, `mux`), circuit (`amplifier`, `opamp`, `comparator`, `filter-lp/hp/bp`, `summer`, `switch`, `mixer`, `oscillator`, `antenna`, `sensor`, `adc`, `dac`, `battery`, `dcdc`, `regulator`), system/FPGA (`cpu`, `fpga`, `memory`, `axi-dma`, `pll`). See `demo-vault/Component Library.md` | Done |
-| Signal styles: thin / thick + width label / hollow block arrow (`bus`) with arrowheads at `in`/`inout` ports | Done |
+| Signal styles: thin / thick + width label / hollow block arrow (`bus`); arrowheads at `in`/`inout` ports for every type | Done |
 | ELK.js layered layout, orthogonal routing, junction dots, off-diagram terminals | Done |
 | `layout is ... end layout;`: `style`, `direction`, `mode`, `routing`; per instance `X ( row => 1, column => 2, region => top-left, size => (W, H), label => "...", position => (x, y), locked => true );` | Done |
 | Profiles `system` / `circuit` / `fpga` styling, light/dark theme | Done |
