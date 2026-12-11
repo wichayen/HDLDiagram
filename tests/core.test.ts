@@ -1,7 +1,7 @@
 // Core tests: parser, validator, library resolution, layout/render. Run with `npm test`.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parse, renderHdlDiagram, validate } from "../src/core";
+import { listBuiltins, parse, renderHdlDiagram, validate } from "../src/core";
 import { findJunctions } from "../src/core/layout";
 
 const FM = `
@@ -238,6 +238,22 @@ describe("layout and rendering", () => {
     const r = await renderHdlDiagram(`diagram "<script>" { begin end; }`);
     assert.ok(r.svg);
     assert.ok(!r.svg!.includes("<script>"));
+  });
+
+  it("renders every built-in library component with its symbol", async () => {
+    for (const c of listBuiltins()) {
+      const sigs = c.ports
+        .map((p) => {
+          const t =
+            p.type.kind === "bus" ? "bus" : p.type.kind === "std_logic_vector" ? "std_logic_vector(7 downto 0)" : "std_logic";
+          return `signal s_${p.name} : ${t};`;
+        })
+        .join("\n");
+      const map = c.ports.map((p) => `${p.name} => s_${p.name}`).join(", ");
+      const r = await renderHdlDiagram(wrap(`U1 : ${c.name} port map ( ${map} );`, sigs));
+      assert.ok(r.svg, `${c.name}: ${JSON.stringify(r.diagnostics)}`);
+      assert.match(r.svg!, new RegExp(`hdl-sym-${c.builtin!.symbol}\\b`), c.name);
+    }
   });
 
   it("finds the branch point of a fan-out net", () => {

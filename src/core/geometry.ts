@@ -55,6 +55,22 @@ const SYMBOL_SHAPES: Partial<Record<SymbolKind, { w: number; h: number; pins: Re
   opamp: { w: 76, h: 64, pins: { in_n: [0, 20, "WEST"], in_p: [0, 44, "WEST"], out: [76, 32, "EAST"] } },
   adc: { w: 96, h: 64, pins: { ain: [0, 22, "WEST"], clk: [0, 46, "WEST"], dout: [96, 32, "EAST"] } },
   dac: { w: 96, h: 64, pins: { din: [0, 22, "WEST"], clk: [0, 46, "WEST"], aout: [96, 32, "EAST"] } },
+
+  // ---- Circuit & Electronic library ----
+  amplifier: { w: 64, h: 48, pins: { in: [0, 24, "WEST"], out: [64, 24, "EAST"] } },
+  comparator: { w: 76, h: 64, pins: { in_n: [0, 20, "WEST"], in_p: [0, 44, "WEST"], out: [76, 32, "EAST"] } },
+  "filter-lp": { w: 68, h: 52, pins: { in: [0, 26, "WEST"], out: [68, 26, "EAST"] } },
+  "filter-hp": { w: 68, h: 52, pins: { in: [0, 26, "WEST"], out: [68, 26, "EAST"] } },
+  "filter-bp": { w: 68, h: 52, pins: { in: [0, 26, "WEST"], out: [68, 26, "EAST"] } },
+  mixer: { w: 56, h: 56, pins: { rf: [0, 28, "WEST"], lo: [28, 56, "SOUTH"], if: [56, 28, "EAST"] } },
+  summer: { w: 56, h: 56, pins: { a: [0, 28, "WEST"], b: [28, 56, "SOUTH"], y: [56, 28, "EAST"] } },
+  oscillator: { w: 56, h: 56, pins: { out: [56, 28, "EAST"] } },
+  switch: { w: 68, h: 48, pins: { in: [0, 22, "WEST"], ctrl: [34, 48, "SOUTH"], out: [68, 22, "EAST"] } },
+  regulator: { w: 96, h: 64, pins: { vin: [0, 22, "WEST"], en: [0, 46, "WEST"], vout: [96, 22, "EAST"], pgood: [96, 46, "EAST"] } },
+  dcdc: { w: 96, h: 64, pins: { vin: [0, 22, "WEST"], en: [0, 46, "WEST"], vout: [96, 32, "EAST"] } },
+  battery: { w: 48, h: 56, pins: { vout: [48, 28, "EAST"] } },
+  sensor: { w: 72, h: 48, pins: { out: [72, 24, "EAST"] } },
+  antenna: { w: 44, h: 60, pins: { rf: [22, 60, "SOUTH"] } },
 };
 
 /**
@@ -66,6 +82,8 @@ export function shapeFor(
   instanceName: string,
   dir: LayoutDirection,
   sideOf: (p: PortDecl) => Side,
+  /** Optional sort key for ports within a side (lower first); used to reduce wire crossings. */
+  rank?: (p: PortDecl) => number,
 ): NodeShape {
   const symbol = comp.builtin?.symbol ?? "block";
   const fixed = SYMBOL_SHAPES[symbol];
@@ -80,6 +98,15 @@ export function shapeFor(
   // Rectangular block (custom components, block-style built-ins, and non-LTR fallback).
   const bySide: Record<Side, PortDecl[]> = { WEST: [], EAST: [], NORTH: [], SOUTH: [] };
   for (const p of comp.ports) bySide[sideOf(p)].push(p);
+  if (rank) {
+    // Stable sort: ports without a meaningful rank keep declaration order.
+    for (const s of Object.keys(bySide) as Side[]) {
+      bySide[s] = bySide[s]
+        .map((p, i) => ({ p, i, r: rank(p) }))
+        .sort((a, b) => a.r - b.r || a.i - b.i)
+        .map((x) => x.p);
+    }
+  }
 
   const titleW = Math.max(textWidth(instanceName, TITLE_W), textWidth(comp.name)) + 24;
   const maxLabel = (ps: PortDecl[]) => Math.max(0, ...ps.map((p) => textWidth(p.name)));

@@ -63,6 +63,50 @@ const ENTRIES: ComponentDecl[] = [
     p("clk", "in", SL),
     p("aout", "out", ANA),
   ]),
+  entry("amplifier", CE, "Analog functions", "amplifier", "Amplifier / gain stage (LNA, PGA, buffer amp)", [
+    p("in", "in", ANA),
+    p("out", "out", ANA),
+  ]),
+  entry("comparator", CE, "Analog functions", "comparator", "Comparator with digital output", [
+    p("in_p", "in", ANA),
+    p("in_n", "in", ANA),
+    p("out", "out", SL),
+  ]),
+  entry("filter-lp", CE, "Analog functions", "filter-lp", "Low-pass filter", [p("in", "in", ANA), p("out", "out", ANA)]),
+  entry("filter-hp", CE, "Analog functions", "filter-hp", "High-pass filter", [p("in", "in", ANA), p("out", "out", ANA)]),
+  entry("filter-bp", CE, "Analog functions", "filter-bp", "Band-pass filter", [p("in", "in", ANA), p("out", "out", ANA)]),
+  entry("summer", CE, "Analog functions", "summer", "Summing junction", [
+    p("a", "in", ANA),
+    p("b", "in", ANA),
+    p("y", "out", ANA),
+  ]),
+  entry("switch", CE, "Analog functions", "switch", "Analog switch with digital control", [
+    p("in", "in", ANA),
+    p("ctrl", "in", SL),
+    p("out", "out", ANA),
+  ]),
+  entry("mixer", CE, "RF & timing", "mixer", "Frequency mixer", [
+    p("rf", "in", ANA),
+    p("lo", "in", ANA),
+    p("if", "out", ANA),
+  ]),
+  entry("oscillator", CE, "RF & timing", "oscillator", "Oscillator / clock source", [p("out", "out", ANA)]),
+  entry("antenna", CE, "RF & timing", "antenna", "Antenna", [p("rf", "inout", ANA)]),
+  entry("sensor", CE, "Sensors", "sensor", "Sensor / transducer (physical quantity in, signal out)", [
+    p("out", "out", ANA),
+  ]),
+  entry("battery", CE, "Power", "battery", "Battery / power source", [p("vout", "out", ANA)]),
+  entry("regulator", CE, "Power", "regulator", "Linear regulator (LDO)", [
+    p("vin", "in", ANA),
+    p("en", "in", SL),
+    p("vout", "out", ANA),
+    p("pgood", "out", SL),
+  ]),
+  entry("dcdc", CE, "Power", "dcdc", "DC/DC switching converter", [
+    p("vin", "in", ANA),
+    p("en", "in", SL),
+    p("vout", "out", ANA),
+  ]),
 
   entry("cpu", SF, "Processing", "block", "Processor", [
     p("clk", "in", SL),

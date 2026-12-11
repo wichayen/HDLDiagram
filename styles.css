@@ -15,9 +15,10 @@
   padding: 4px 0;
 }
 
+/* Engineering diagrams stay at 1:1 so labels remain legible; wide diagrams scroll horizontally. */
 .hdldiagram-canvas svg.hdl-svg {
   display: block;
-  max-width: 100%;
+  max-width: none;
   height: auto;
   font-family: var(--hdl-font);
 }
@@ -81,6 +82,21 @@
   fill: none;
   stroke: var(--hdl-fg);
   stroke-width: 1.5;
+}
+.hdl-svg .hdl-sym-thin {
+  fill: none;
+  stroke: var(--hdl-fg);
+  stroke-width: 1.1;
+}
+.hdl-svg .hdl-sym-dashed {
+  fill: none;
+  stroke: var(--hdl-fg);
+  stroke-width: 1.1;
+  stroke-dasharray: 3 2;
+}
+.hdl-svg .hdl-plate {
+  stroke: var(--hdl-fg);
+  stroke-width: 4;
 }
 .hdl-svg .hdl-conv-letter {
   font-size: 15px;

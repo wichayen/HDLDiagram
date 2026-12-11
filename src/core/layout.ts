@@ -2,7 +2,7 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import { NodeShape, PlacedPort, Side, shapeFor, sidesFor, textWidth } from "./geometry";
-import { PortDecl, SignalDecl } from "./model";
+import { LayoutDirection, PortDecl, RoutingMode, SignalDecl } from "./model";
 import { Net, ResolvedDiagram, ResolvedInstance } from "./validator";
 
 export interface Point {
@@ -96,14 +96,69 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
     return me === first ? sides.output : sides.input;
   };
 
-  const shapes = new Map<string, NodeShape>();
-  for (const ri of rd.instances) shapes.set(ri.inst.name, shapeFor(ri.comp, ri.inst.name, dir, sideOf(ri)));
+  // Two passes: the first layout tells us where each port's neighbours are; the second
+  // reorders ports on each side to follow them, which removes most wire crossings.
+  let rankOf: Map<string, number> | undefined;
+  let pass!: Awaited<ReturnType<typeof runPass>>;
+  for (let i = 0; i < 2; i++) {
+    const ranks = rankOf;
+    const shapes = new Map<string, NodeShape>();
+    for (const ri of rd.instances) {
+      const rank = ranks ? (p: PortDecl) => ranks.get(portId(ri.inst.name, p.name)) ?? Infinity : undefined;
+      shapes.set(ri.inst.name, shapeFor(ri.comp, ri.inst.name, dir, sideOf(ri), rank));
+    }
+    pass = await runPass(rd, shapes, sides, dir);
+    rankOf = neighbourRanks(pass.out, shapes);
+  }
+  const { out, shapes, terminals, edgeNet } = pass;
+  const routing = diagram.layout.routing;
 
+  // ---- collect node positions ----
+  const pos = new Map<string, Point>();
+  for (const c of out.children ?? []) pos.set(c.id, { x: c.x ?? 0, y: c.y ?? 0 });
+  return finish(rd, out, shapes, terminals, edgeNet, pos, routing);
+}
+
+/** Mean neighbour coordinate for every instance port, along the axis its side runs on. */
+function neighbourRanks(out: ElkNode, shapes: Map<string, NodeShape>): Map<string, number> {
+  const abs = new Map<string, Point>();
+  for (const c of out.children ?? []) {
+    for (const p of c.ports ?? []) abs.set(p.id, { x: (c.x ?? 0) + (p.x ?? 0), y: (c.y ?? 0) + (p.y ?? 0) });
+  }
+  const sideById = new Map<string, Side>();
+  for (const [inst, s] of shapes) for (const pp of s.ports) sideById.set(portId(inst, pp.port.name), pp.side);
+
+  const acc = new Map<string, { sum: number; n: number }>();
+  const add = (pid: string, other: string) => {
+    const side = sideById.get(pid);
+    const q = abs.get(other);
+    if (!side || !q) return;
+    const v = side === "WEST" || side === "EAST" ? q.y : q.x;
+    const a = acc.get(pid) ?? { sum: 0, n: 0 };
+    a.sum += v;
+    a.n++;
+    acc.set(pid, a);
+  };
+  for (const e of out.edges ?? []) {
+    add(e.sources[0], e.targets[0]);
+    add(e.targets[0], e.sources[0]);
+  }
+  return new Map([...acc].map(([k, a]) => [k, a.sum / a.n]));
+}
+
+async function runPass(
+  rd: ResolvedDiagram,
+  shapes: Map<string, NodeShape>,
+  sides: { input: Side; output: Side },
+  dir: LayoutDirection,
+) {
+  const { diagram } = rd;
   const sideOfEndpoint = (inst: string, port: string): Side =>
     shapes.get(inst)!.ports.find((pp) => pp.port.name === port)!.side;
 
   // ---- build ELK graph ----
   const children: ElkNode[] = [];
+  const inTerms: ElkNode[] = [];
   const edges: ElkExtendedEdge[] = [];
   const terminals: TerminalNodeGeom[] = [];
   const edgeNet = new Map<string, string>();
@@ -140,7 +195,8 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
     terminals.push({ kind: "terminal", id, x: 0, y: 0, width, height: TERM_H, signal: net.signal, side, flow });
     const px = side === "EAST" ? width : side === "WEST" ? 0 : width / 2;
     const py = side === "SOUTH" ? TERM_H : side === "NORTH" ? 0 : TERM_H / 2;
-    children.push({
+    // Model order matters (cycle breaking): inbound connectors first, outbound connectors last.
+    (flow === "in" ? inTerms : children).push({
       id,
       width,
       height: TERM_H,
@@ -189,7 +245,7 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
       "elk.edgeRouting": routing === "polyline" ? "POLYLINE" : "ORTHOGONAL",
       "elk.padding": `[top=${PAD},left=${PAD},bottom=${PAD},right=${PAD}]`,
       "elk.spacing.nodeNode": "40",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "90",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "70",
       "elk.spacing.edgeNode": "24",
       "elk.spacing.edgeEdge": "20",
       "elk.layered.spacing.edgeEdgeBetweenLayers": "20",
@@ -197,16 +253,28 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
       "elk.layered.mergeEdges": "true",
       "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
       "elk.layered.crossingMinimization.semiInteractive": "true",
+      // Respect declaration order: earlier instances go upstream when breaking feedback loops.
+      "elk.layered.cycleBreaking.strategy": "MODEL_ORDER",
+      "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
     },
-    children,
+    children: [...inTerms, ...children],
     edges,
   };
 
   const out = await elk.layout(graph);
+  return { out, shapes, terminals, edgeNet };
+}
 
-  // ---- collect node positions ----
-  const pos = new Map<string, Point>();
-  for (const c of out.children ?? []) pos.set(c.id, { x: c.x ?? 0, y: c.y ?? 0 });
+function finish(
+  rd: ResolvedDiagram,
+  out: ElkNode,
+  shapes: Map<string, NodeShape>,
+  terminals: TerminalNodeGeom[],
+  edgeNet: Map<string, string>,
+  pos: Map<string, Point>,
+  routing: RoutingMode,
+): LayoutResult {
+  const { diagram } = rd;
 
   // Hybrid / manual layout: explicit positions override the automatic result (spec §6.2).
   let overridden = false;
