@@ -12,7 +12,9 @@ import {
   PortDecl,
   PortDirection,
   Profile,
+  Region,
   RoutingMode,
+  SIZE_PRESETS,
   SignalDecl,
   SourceLoc,
   TypeRef,
@@ -243,9 +245,9 @@ class Parser {
     const t = this.expectIdent("type");
     const v = t.value.toLowerCase();
     if (v === "std_logic") return { kind: "std_logic" };
-    if (v === "bus") {
-      if (this.isPunct("(")) throw new SyntaxError_("Type 'bus' takes no width or range.", this.peek().loc);
-      return { kind: "bus" };
+    if (v === "bus" || v === "flow") {
+      if (this.isPunct("(")) throw new SyntaxError_(`Type '${v}' takes no width or range.`, this.peek().loc);
+      return { kind: v };
     }
     if (v === "std_logic_vector") {
       this.expectPunct("(", "std_logic_vector needs a range, e.g. std_logic_vector(7 downto 0).");
@@ -259,7 +261,7 @@ class Parser {
       this.expectPunct(")");
       return { kind: "std_logic_vector", range: { left, right, dir } };
     }
-    throw new SyntaxError_(`Unknown type '${t.value}'. Use std_logic, std_logic_vector(...) or bus.`, t.loc);
+    throw new SyntaxError_(`Unknown type '${t.value}'. Use std_logic, std_logic_vector(...), bus or flow.`, t.loc);
   }
 
   private parseSignal(): SignalDecl[] {
@@ -340,7 +342,12 @@ class Parser {
       this.expectPunct(":");
       const v = this.expectIdent(`value for '${key.value}'`);
       const val = v.value.toLowerCase();
-      if (k === "mode") {
+      if (k === "style") {
+        if (val !== "classic" && val !== "simple") {
+          throw new SyntaxError_(`Unknown style '${v.value}'. Use classic or simple.`, v.loc);
+        }
+        layout.style = val;
+      } else if (k === "mode") {
         if (!MODES.includes(val as LayoutMode)) throw new SyntaxError_(`Unknown layout mode '${v.value}'.`, v.loc);
         layout.mode = val as LayoutMode;
       } else if (k === "direction") {
@@ -358,6 +365,35 @@ class Parser {
     }
     this.expectPunct("}");
     return layout;
+  }
+
+  /** `left`, `top`, `center`, `top-left`, `bottom-right`, `middle-left`, ... */
+  private parseRegion(): Region {
+    const t = this.expectIdent("region (e.g. left, top-right, center)");
+    const parts = t.value.toLowerCase().split("-");
+    const r: Region = {};
+    const bad = () =>
+      new SyntaxError_(
+        `Unknown region '${t.value}'. Use left, center, right, top, middle, bottom or a pair such as top-left.`,
+        t.loc,
+      );
+    if (parts.length > 2) throw bad();
+    for (const p of parts) {
+      if (p === "left" || p === "right") {
+        if (r.h) throw bad();
+        r.h = p;
+      } else if (p === "top" || p === "bottom" || p === "middle") {
+        if (r.v) throw bad();
+        r.v = p;
+      } else if (p === "center") {
+        // "center" alone means the middle of the diagram; in a pair it fills the free axis.
+        if (parts.length === 1) return { h: "center", v: "middle" };
+        if (!r.h) r.h = "center";
+        else if (!r.v) r.v = "middle";
+        else throw bad();
+      } else throw bad();
+    }
+    return r;
   }
 
   private parseLayoutNode(loc: SourceLoc): LayoutNodeSpec {
@@ -378,6 +414,30 @@ class Parser {
           const y = this.expectNumber("y coordinate");
           node.position = { x, y };
         }
+      } else if (k === "label") {
+        const s = this.peek();
+        if (s.kind !== "string") throw new SyntaxError_(`Expected a quoted label, e.g. label: "Motor Drive".`, s.loc);
+        this.next();
+        node.label = s.value;
+      } else if (k === "column" || k === "row") {
+        const t = this.peek();
+        const n = this.expectNumber(`${k} number`);
+        if (n < 1) throw new SyntaxError_(`'${k}' starts at 1.`, t.loc);
+        node[k] = n;
+      } else if (k === "size") {
+        if (this.peek().kind === "ident") {
+          const v = this.next();
+          const preset = SIZE_PRESETS[v.value.toLowerCase()];
+          if (!preset) throw new SyntaxError_(`Unknown size '${v.value}'. Use small, medium, large or W, H.`, v.loc);
+          node.size = { ...preset };
+        } else {
+          const w = this.expectNumber("width");
+          this.expectPunct(",", "Write size as width, height (e.g. size: 160, 120).");
+          const h = this.expectNumber("height");
+          node.size = { w, h };
+        }
+      } else if (k === "region") {
+        node.region = this.parseRegion();
       } else if (k === "locked") {
         const v = this.expectIdent("true or false");
         const b = v.value.toLowerCase();

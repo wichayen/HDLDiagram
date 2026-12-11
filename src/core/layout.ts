@@ -1,8 +1,8 @@
 // Layout engine: ELK.js layered layout with orthogonal routing + hybrid explicit positions.
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
-import { NodeShape, PlacedPort, Side, shapeFor, sidesFor, textWidth } from "./geometry";
-import { LayoutDirection, PortDecl, RoutingMode, SignalDecl } from "./model";
+import { NODE_GAP, Neighbour, NodeShape, PlacedPort, Side, shapeFor, sidesFor, textWidth } from "./geometry";
+import { LayoutDirection, LayoutNodeSpec, PortDecl, RoutingMode, SignalDecl } from "./model";
 import { Net, ResolvedDiagram, ResolvedInstance } from "./validator";
 
 export interface Point {
@@ -24,7 +24,12 @@ export interface InstanceNodeGeom {
   shape: NodeShape;
   ri: ResolvedInstance;
   ports: AbsPort[];
+  /** Display label (style: simple); instance name with underscores as spaces unless overridden. */
+  label: string;
 }
+
+/** What an attachment point does on its net: drives it, consumes it, or both (inout). */
+export type EndRole = "source" | "sink" | "both";
 
 export interface TerminalNodeGeom {
   kind: "terminal";
@@ -46,6 +51,8 @@ export interface NetGeom {
   signal: SignalDecl;
   /** Each wire is a polyline from one attachment point to another. */
   wires: Point[][];
+  /** Role of the first and last point of each wire (parallel to `wires`). */
+  ends: [EndRole, EndRole][];
   /** Branch points where wire paths split. */
   junctions: Point[];
   /** True when the net is named by an off-diagram terminal (no separate wire label needed). */
@@ -71,6 +78,166 @@ const ELK_DIR: Record<string, string> = {
 };
 
 const portId = (inst: string, port: string) => `${inst}::${port}`;
+
+/** Wanted position across the flow: a row number (1 = first) or a region part. */
+type OrderHint = number | "first" | "mid" | "last";
+
+/** ELK ordering constraints derived from `column`, `row` and `region` (spec §6.6). */
+interface Placement {
+  /** ELK partition per instance (lower = earlier along the flow); undefined when unused. */
+  partition?: Map<string, number>;
+  /** Wanted order within a layer, for constrained instances only. */
+  order: Map<string, OrderHint>;
+}
+
+/**
+ * Turn coarse placement hints into ELK constraints.
+ *
+ * Along the flow, every instance gets an ELK partition: its natural layer (longest path from
+ * the sources), unless `column` or a region overrides it. Values are doubled (room for future in-between bands); regions map to
+ * the first (`left`), middle (`center`) and last (`right`) column.
+ * Across the flow, ELK 0.9 ignores position ids, so the wanted order is applied by reordering
+ * the model and forcing model order (see `orderChildren`).
+ */
+function placementFor(rd: ResolvedDiagram): Placement {
+  const { layout } = rd.diagram;
+  const dir = layout.direction;
+  const vertical = dir === "top-to-bottom" || dir === "bottom-to-top";
+  const reversed = dir === "right-to-left" || dir === "bottom-to-top";
+  const specs = new Map(layout.nodes.map((n) => [n.instance, n]));
+  const names = rd.instances.map((ri) => ri.inst.name);
+
+  const flowPart = (n: LayoutNodeSpec): "start" | "mid" | "end" | undefined => {
+    const v = vertical ? n.region?.v : n.region?.h;
+    if (!v) return undefined;
+    if (v === "center" || v === "middle") return "mid";
+    const atScreenStart = v === "left" || v === "top";
+    return atScreenStart !== reversed ? "start" : "end";
+  };
+  const crossPart = (n: LayoutNodeSpec): "first" | "mid" | "last" | undefined => {
+    const v = vertical ? n.region?.h : n.region?.v;
+    if (!v) return undefined;
+    if (v === "center" || v === "middle") return "mid";
+    return v === "left" || v === "top" ? "first" : "last";
+  };
+
+  // ---- across the flow ----
+  const order = new Map<string, OrderHint>();
+  for (const name of names) {
+    const n = specs.get(name);
+    const hint = n ? n.row ?? crossPart(n) : undefined;
+    if (hint !== undefined) order.set(name, hint);
+  }
+
+  // ---- along the flow ----
+  const anyFlowHint = names.some((name) => {
+    const n = specs.get(name);
+    return n && (n.column !== undefined || flowPart(n) !== undefined);
+  });
+  if (!anyFlowHint) return { order };
+
+  const layer = naturalLayers(rd);
+  const maxCol = Math.max(1, ...layer.values(), ...layout.nodes.map((n) => n.column ?? 0));
+  const partition = new Map<string, number>();
+  for (const name of names) {
+    const n = specs.get(name);
+    const f = n ? flowPart(n) : undefined;
+    // Regions join the first / middle / last column rather than adding a new one.
+    let v = 2 * layer.get(name)!;
+    if (n?.column !== undefined) v = 2 * n.column;
+    else if (f === "start") v = 2;
+    else if (f === "end") v = 2 * maxCol;
+    else if (f === "mid") v = 2 * Math.ceil((1 + maxCol) / 2);
+    partition.set(name, v);
+  }
+  return { partition, order };
+}
+
+/** Longest-path layer (1 = sources) per instance; feedback edges found by DFS in model order are ignored. */
+function naturalLayers(rd: ResolvedDiagram): Map<string, number> {
+  const names = rd.instances.map((ri) => ri.inst.name);
+  const succs = new Map<string, Set<string>>(names.map((n) => [n, new Set<string>()]));
+  for (const net of rd.nets) {
+    let drivers = net.endpoints.filter((e) => e.port.dir === "out");
+    if (drivers.length === 0) drivers = net.endpoints.filter((e) => e.port.dir === "inout").slice(0, 1);
+    for (const d of drivers) {
+      for (const e of net.endpoints) {
+        if (e.instance !== d.instance && !drivers.includes(e)) succs.get(d.instance)!.add(e.instance);
+      }
+    }
+  }
+  // Drop back edges so the graph is acyclic.
+  const state = new Map<string, 1 | 2>(); // 1 = on stack, 2 = done
+  const dag = new Map<string, string[]>(names.map((n) => [n, []]));
+  const visit = (n: string) => {
+    state.set(n, 1);
+    for (const s of succs.get(n)!) {
+      if (state.get(s) === 1) continue; // back edge
+      dag.get(n)!.push(s);
+      if (!state.has(s)) visit(s);
+    }
+    state.set(n, 2);
+  };
+  for (const n of names) if (!state.has(n)) visit(n);
+
+  const layer = new Map<string, number>(names.map((n) => [n, 1]));
+  // Relax in topological order (reverse DFS finish order of the DAG).
+  const topo: string[] = [];
+  const seen = new Set<string>();
+  const fin = (n: string) => {
+    seen.add(n);
+    for (const s of dag.get(n)!) if (!seen.has(s)) fin(s);
+    topo.push(n);
+  };
+  for (const n of names) if (!seen.has(n)) fin(n);
+  for (const n of topo.reverse()) {
+    for (const s of dag.get(n)!) layer.set(s, Math.max(layer.get(s)!, layer.get(n)! + 1));
+  }
+  return layer;
+}
+
+/**
+ * Model order for the next ELK pass when rows/regions constrain the order within layers.
+ * Layers are read from the previous pass (nodes overlapping along the flow axis share a layer);
+ * constrained nodes move to their wanted slot, the rest keep ELK's crossing-minimised order.
+ */
+function orderChildren(prev: ElkNode, order: Map<string, OrderHint>, dir: LayoutDirection): string[] {
+  const vertical = dir === "top-to-bottom" || dir === "bottom-to-top";
+  const flipFlow = dir === "right-to-left" || dir === "bottom-to-top";
+  const nodes = (prev.children ?? []).map((c) => {
+    const x = c.x ?? 0;
+    const y = c.y ?? 0;
+    const w = c.width ?? 0;
+    const h = c.height ?? 0;
+    let [f0, f1] = vertical ? [y, y + h] : [x, x + w];
+    if (flipFlow) [f0, f1] = [-f1, -f0];
+    return { id: c.id, f0, f1, cross: vertical ? x : y };
+  });
+  nodes.sort((a, b) => a.f0 - b.f0);
+  const layers: (typeof nodes)[] = [];
+  let end = -Infinity;
+  for (const n of nodes) {
+    if (n.f0 >= end) layers.push([]);
+    layers[layers.length - 1].push(n);
+    end = Math.max(end, n.f1);
+  }
+  const out: string[] = [];
+  for (const l of layers) {
+    l.sort((a, b) => a.cross - b.cross);
+    const keyed = l.map((n, i) => {
+      const h = order.get(n.id);
+      let key = i;
+      if (typeof h === "number") key = h - 1.5; // before whatever currently sits in that slot
+      else if (h === "first") key = -1;
+      else if (h === "last") key = l.length;
+      else if (h === "mid") key = (l.length - 1) / 2 - 0.25;
+      return { id: n.id, key, i };
+    });
+    keyed.sort((a, b) => a.key - b.key || a.i - b.i);
+    out.push(...keyed.map((k) => k.id));
+  }
+  return out;
+}
 
 export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> {
   const { diagram } = rd;
@@ -98,17 +265,32 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
 
   // Two passes: the first layout tells us where each port's neighbours are; the second
   // reorders ports on each side to follow them, which removes most wire crossings.
+  // Simple style takes a third pass: block heights depend on neighbour sizes, which settle after pass 2.
+  const isSimple = diagram.layout.style === "simple";
+  const placement = placementFor(rd);
+  const sizeOf = new Map(diagram.layout.nodes.filter((n) => n.size).map((n) => [n.instance, n.size!]));
   let rankOf: Map<string, number> | undefined;
+  let nbOf: Map<string, Neighbour> | undefined;
   let pass!: Awaited<ReturnType<typeof runPass>>;
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < (isSimple ? 3 : 2); i++) {
     const ranks = rankOf;
+    const nbs = nbOf;
     const shapes = new Map<string, NodeShape>();
     for (const ri of rd.instances) {
       const rank = ranks ? (p: PortDecl) => ranks.get(portId(ri.inst.name, p.name)) ?? Infinity : undefined;
-      shapes.set(ri.inst.name, shapeFor(ri.comp, ri.inst.name, dir, sideOf(ri), rank));
+      const simple = isSimple
+        ? {
+            label: displayLabel(rd, ri),
+            connected: (p: PortDecl) => ri.connections.has(p.name),
+            neighbour: nbs ? (p: PortDecl) => nbs.get(portId(ri.inst.name, p.name)) : undefined,
+          }
+        : undefined;
+      const size = sizeOf.get(ri.inst.name);
+      shapes.set(ri.inst.name, shapeFor(ri.comp, ri.inst.name, dir, sideOf(ri), rank, simple, size));
     }
-    pass = await runPass(rd, shapes, sides, dir);
+    pass = await runPass(rd, shapes, sides, dir, placement, pass?.out);
     rankOf = neighbourRanks(pass.out, shapes);
+    if (isSimple) nbOf = neighbourNodes(pass.out, shapes);
   }
   const { out, shapes, terminals, edgeNet } = pass;
   const routing = diagram.layout.routing;
@@ -117,6 +299,40 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
   const pos = new Map<string, Point>();
   for (const c of out.children ?? []) pos.set(c.id, { x: c.x ?? 0, y: c.y ?? 0 });
   return finish(rd, out, shapes, terminals, edgeNet, pos, routing);
+}
+
+/**
+ * For each instance port, the node at the other end of its (first) wire and that node's
+ * extent along the port's side. Only used when the port's net reaches a single other node.
+ */
+function neighbourNodes(out: ElkNode, shapes: Map<string, NodeShape>): Map<string, Neighbour> {
+  const nodeOfPort = new Map<string, ElkNode>();
+  for (const c of out.children ?? []) for (const p of c.ports ?? []) nodeOfPort.set(p.id, c);
+  const sideById = new Map<string, Side>();
+  for (const [inst, s] of shapes) for (const pp of s.ports) sideById.set(portId(inst, pp.port.name), pp.side);
+
+  const others = new Map<string, Set<string>>();
+  const link = (a: string, b: string) => {
+    const nb = nodeOfPort.get(b);
+    if (!nb) return;
+    const set = others.get(a) ?? new Set<string>();
+    set.add(nb.id);
+    others.set(a, set);
+  };
+  for (const e of out.edges ?? []) {
+    link(e.sources[0], e.targets[0]);
+    link(e.targets[0], e.sources[0]);
+  }
+  const res = new Map<string, Neighbour>();
+  for (const [pid, set] of others) {
+    const side = sideById.get(pid);
+    if (!side || set.size !== 1) continue; // fan-out: no single neighbour to align with
+    const id = [...set][0];
+    const node = (out.children ?? []).find((c) => c.id === id)!;
+    const extent = side === "WEST" || side === "EAST" ? node.height ?? 0 : node.width ?? 0;
+    res.set(pid, { id, extent });
+  }
+  return res;
 }
 
 /** Mean neighbour coordinate for every instance port, along the axis its side runs on. */
@@ -151,8 +367,13 @@ async function runPass(
   shapes: Map<string, NodeShape>,
   sides: { input: Side; output: Side },
   dir: LayoutDirection,
+  placement: Placement,
+  /** Previous pass result; needed to apply in-layer order hints. */
+  prev?: ElkNode,
 ) {
   const { diagram } = rd;
+  const { partition, order } = placement;
+  const PART = "elk.partitioning.partition";
   const sideOfEndpoint = (inst: string, port: string): Side =>
     shapes.get(inst)!.ports.find((pp) => pp.port.name === port)!.side;
 
@@ -165,11 +386,14 @@ async function runPass(
 
   for (const ri of rd.instances) {
     const s = shapes.get(ri.inst.name)!;
+    const opts: Record<string, string> = { "elk.portConstraints": "FIXED_POS" };
+    const part = partition?.get(ri.inst.name);
+    if (part !== undefined) opts[PART] = String(part);
     children.push({
       id: ri.inst.name,
       width: s.width,
       height: s.height,
-      layoutOptions: { "elk.portConstraints": "FIXED_POS" },
+      layoutOptions: opts,
       ports: s.ports.map((pp) => ({
         id: portId(ri.inst.name, pp.port.name),
         x: pp.x,
@@ -236,6 +460,22 @@ async function runPass(
     });
   }
 
+  // Partitioning needs every node in a partition: terminals join the band of the instance they touch.
+  if (partition) {
+    const instOfPort = (pid: string) => pid.split("::")[0];
+    for (const t of [...inTerms, ...children]) {
+      if (!t.id.startsWith("term::")) continue;
+      const pid = `${t.id}::p`;
+      const parts = edges
+        .filter((e) => e.sources[0] === pid || e.targets[0] === pid)
+        .map((e) => partition.get(instOfPort(e.sources[0] === pid ? e.targets[0] : e.sources[0])))
+        .filter((v): v is number => v !== undefined);
+      const inbound = inTerms.includes(t);
+      const v = parts.length ? (inbound ? Math.min(...parts) : Math.max(...parts)) : 0;
+      t.layoutOptions = { ...t.layoutOptions, [PART]: String(v) };
+    }
+  }
+
   const routing = diagram.layout.routing;
   const graph: ElkNode = {
     id: "root",
@@ -244,7 +484,7 @@ async function runPass(
       "elk.direction": ELK_DIR[dir],
       "elk.edgeRouting": routing === "polyline" ? "POLYLINE" : "ORTHOGONAL",
       "elk.padding": `[top=${PAD},left=${PAD},bottom=${PAD},right=${PAD}]`,
-      "elk.spacing.nodeNode": "40",
+      "elk.spacing.nodeNode": String(NODE_GAP),
       "elk.layered.spacing.nodeNodeBetweenLayers": "70",
       "elk.spacing.edgeNode": "24",
       "elk.spacing.edgeEdge": "20",
@@ -256,10 +496,33 @@ async function runPass(
       // Respect declaration order: earlier instances go upstream when breaking feedback loops.
       "elk.layered.cycleBreaking.strategy": "MODEL_ORDER",
       "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
+      // Partitions only order nodes within one connected component; lay out all as one.
+      ...(partition ? { "elk.partitioning.activate": "true", "elk.separateConnectedComponents": "false" } : {}),
     },
     children: [...inTerms, ...children],
     edges,
   };
+
+  // Model order drives in-layer order (forced when rows/regions ask for it) and, with partitioning,
+  // must follow the partitions or ELK 0.9 fails on edges that run against them.
+  let kids = graph.children!;
+  const forceOrder = order.size > 0 && prev !== undefined;
+  if (forceOrder) {
+    const rankById = new Map(orderChildren(prev!, order, dir).map((id, i) => [id, i]));
+    kids = kids
+      .map((k, i) => ({ k, i, r: rankById.get(k.id) ?? Infinity }))
+      .sort((a, b) => a.r - b.r || a.i - b.i)
+      .map((x) => x.k);
+    graph.layoutOptions!["elk.layered.crossingMinimization.forceNodeModelOrder"] = "true";
+  }
+  if (partition) {
+    const partOf = (k: ElkNode) => Number(k.layoutOptions?.[PART] ?? 0);
+    kids = kids
+      .map((k, i) => ({ k, i }))
+      .sort((a, b) => partOf(a.k) - partOf(b.k) || a.i - b.i)
+      .map((x) => x.k);
+  }
+  graph.children = kids;
 
   const out = await elk.layout(graph);
   return { out, shapes, terminals, edgeNet };
@@ -298,7 +561,7 @@ function finish(
       portAbs.set(portId(ri.inst.name, pp.port.name), { p: abs, side: pp.side });
       return { ...pp, ax: abs.x, ay: abs.y, connected: ri.connections.has(pp.port.name) };
     });
-    nodes.push({ kind: "instance", id: ri.inst.name, x: at.x, y: at.y, shape: s, ri, ports });
+    nodes.push({ kind: "instance", id: ri.inst.name, x: at.x, y: at.y, shape: s, ri, ports, label: displayLabel(rd, ri) });
   }
   for (const t of terminals) {
     const at = pos.get(t.id)!;
@@ -312,6 +575,11 @@ function finish(
 
   // ---- wires ----
   const wiresByNet = new Map<string, Point[][]>();
+  const endsByNet = new Map<string, [EndRole, EndRole][]>();
+  const roleOf = new Map<string, EndRole>();
+  const toRole = (d: PortDecl["dir"]): EndRole => (d === "out" ? "source" : d === "in" ? "sink" : "both");
+  for (const ri of rd.instances) for (const p of ri.comp.ports) roleOf.set(portId(ri.inst.name, p.name), toRole(p.dir));
+  for (const t of terminals) roleOf.set(`${t.id}::p`, t.flow === "in" ? "source" : "sink");
   let lanes = 0;
   for (const e of out.edges ?? []) {
     const net = edgeNet.get(e.id)!;
@@ -332,6 +600,9 @@ function finish(
     const list = wiresByNet.get(net) ?? [];
     list.push(pts.map((p) => ({ x: p.x, y: p.y })));
     wiresByNet.set(net, list);
+    const ends = endsByNet.get(net) ?? [];
+    ends.push([roleOf.get(e.sources[0]) ?? "both", roleOf.get(e.targets[0]) ?? "both"]);
+    endsByNet.set(net, ends);
   }
 
   const nets: NetGeom[] = rd.nets
@@ -339,7 +610,8 @@ function finish(
     .map((n) => {
       const wires = wiresByNet.get(n.signal.name)!;
       const hasTerminal = terminals.some((t) => t.signal.name === n.signal.name);
-      return { signal: n.signal, wires, junctions: findJunctions(wires), hasTerminal };
+      const ends = endsByNet.get(n.signal.name)!;
+      return { signal: n.signal, wires, ends, junctions: findJunctions(wires), hasTerminal };
     });
 
   // ---- bounds (explicit positions may move nodes anywhere) ----
@@ -379,6 +651,12 @@ function finish(
   }
 
   return { width: Math.ceil(maxX), height: Math.ceil(maxY), nodes, nets };
+}
+
+/** Label from `layout { node X { label: "..." } }`, else the instance name with `_` shown as spaces. */
+export function displayLabel(rd: ResolvedDiagram, ri: ResolvedInstance): string {
+  const spec = rd.diagram.layout.nodes.find((n) => n.instance === ri.inst.name);
+  return spec?.label ?? ri.inst.name.replace(/_/g, " ");
 }
 
 /** Text shown inside a terminal: signal name, plus width for vectors. */

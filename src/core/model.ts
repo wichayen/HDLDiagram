@@ -24,6 +24,8 @@ export type TypeRef =
       range?: { left: number; right: number; dir: "downto" | "to" };
     }
   | { kind: "bus" }
+  /** Diagram Flow: one-way block arrow from driver (out) to consumers (in). Visual only. */
+  | { kind: "flow" }
   | { kind: "analog" };
 
 export type PortDirection = "in" | "out" | "inout";
@@ -108,10 +110,37 @@ export interface LayoutNodeSpec {
   instance: string;
   position: "auto" | { x: number; y: number };
   locked: boolean;
+  /** Display text overriding the instance name (presentation only). */
+  label?: string;
+  /** Coarse placement along the flow direction (1 = first). Orders nodes; gaps are ignored. */
+  column?: number;
+  /** Order within a column, across the flow (1 = first, i.e. top in left-to-right). */
+  row?: number;
+  /** Named screen region; resolved to column/row ordering by the layout engine. */
+  region?: Region;
+  /** Minimum width and height of a block (built-in symbols keep their fixed size). */
+  size?: { w: number; h: number };
   loc: SourceLoc;
 }
 
+/** Screen region: horizontal and/or vertical part (`top-left`, `right`, `center`, ...). */
+export interface Region {
+  h?: "left" | "center" | "right";
+  v?: "top" | "middle" | "bottom";
+}
+
+/** Presets for `size: small | medium | large` (minimum width, height). */
+export const SIZE_PRESETS: Record<string, { w: number; h: number }> = {
+  small: { w: 110, h: 64 },
+  medium: { w: 170, h: 110 },
+  large: { w: 240, h: 170 },
+};
+
+/** `classic`: blocks show ports and names. `simple`: label-only boxes and arrows. */
+export type DiagramStyle = "classic" | "simple";
+
 export interface LayoutSpec {
+  style: DiagramStyle;
   mode: LayoutMode;
   direction: LayoutDirection;
   routing: RoutingMode;
@@ -129,7 +158,7 @@ export interface Diagram {
 }
 
 export function defaultLayout(): LayoutSpec {
-  return { mode: "hybrid", direction: "left-to-right", routing: "orthogonal", nodes: [] };
+  return { style: "classic", mode: "hybrid", direction: "left-to-right", routing: "orthogonal", nodes: [] };
 }
 
 /** Human-readable type text, e.g. `std_logic_vector(11 downto 0)`. */
