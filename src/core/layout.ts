@@ -613,6 +613,12 @@ function finish(
   for (const ri of rd.instances) for (const p of ri.comp.ports) roleOf.set(portId(ri.inst.name, p.name), toRole(p.dir));
   for (const t of terminals) roleOf.set(`${t.id}::p`, t.flow === "in" ? "source" : "sink");
   let lanes = 0;
+  // Blocks and terminals the override router must keep wires out of.
+  const obstacles: Box[] = nodes.map((n) =>
+    n.kind === "instance"
+      ? { x: n.x, y: n.y, w: n.shape.width, h: n.shape.height }
+      : { x: n.x, y: n.y, w: n.width, h: n.height },
+  );
   for (const e of out.edges ?? []) {
     const net = edgeNet.get(e.id)!;
     let pts: Point[];
@@ -624,7 +630,7 @@ function finish(
       // Spread the vertical runs into lanes so parallel wires do not overlap.
       const total = out.edges?.length ?? 1;
       const lane = (lanes++ - (total - 1) / 2) * 18;
-      pts = routeOrthogonal(a.p, a.side, b.p, b.side, lane);
+      pts = routeOrthogonal(a.p, a.side, b.p, b.side, lane, obstacles);
     } else {
       const sec = e.sections?.[0];
       pts = sec ? [sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint] : [a.p, b.p];
@@ -700,9 +706,25 @@ export function terminalText(s: TypedSignal): string {
   return t.kind === "std_logic_vector" && t.range ? `${s.name} [${t.range.left}:${t.range.right}]` : s.name;
 }
 
-/** Simple orthogonal route used when explicit positions override ELK's result. */
-export function routeOrthogonal(a: Point, sa: Side, b: Point, sb: Side, lane = 0): Point[] {
+/** Axis-aligned box a wire should not pass through. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Orthogonal route used when explicit positions override ELK's result.
+ *
+ * Tries a small set of shapes and keeps the cheapest: a run across the gap between the ports
+ * (at the preferred lane, at either stub, or beside any block), or a detour along a channel above,
+ * below or beside the blocks. A route through a block (`obstacles`) or one that doubles back on
+ * itself costs far more than any detour, so it is only used when nothing else exists.
+ */
+export function routeOrthogonal(a: Point, sa: Side, b: Point, sb: Side, lane = 0, obstacles: Box[] = []): Point[] {
   const STUB = 16;
+  const GAP = 14; // distance kept from a block edge by detours
   const out = (p: Point, s: Side): Point => ({
     x: p.x + (s === "EAST" ? STUB : s === "WEST" ? -STUB : 0),
     y: p.y + (s === "SOUTH" ? STUB : s === "NORTH" ? -STUB : 0),
@@ -716,24 +738,77 @@ export function routeOrthogonal(a: Point, sa: Side, b: Point, sb: Side, lane = 0
   const within = (v: number, p: number, q: number) => Math.min(Math.max(v, Math.min(p, q)), Math.max(p, q));
   const mx = within((a1.x + b1.x) / 2 + (b1.y > a1.y ? -lane : lane), a1.x, b1.x);
   const my = within((a1.y + b1.y) / 2 + (b1.x > a1.x ? -lane : lane), a1.y, b1.y);
-  // Target behind the source (e.g. an output port to the right of its terminal): go around
-  // through the gap between them instead of doubling back through a block.
-  const backwards = horizontal
-    ? (sa === "EAST" && b1.x < a1.x) || (sa === "WEST" && b1.x > a1.x)
-    : (sa === "SOUTH" && b1.y < a1.y) || (sa === "NORTH" && b1.y > a1.y);
-  if (backwards) {
-    const around = horizontal
-      ? Math.abs(b1.y - a1.y) > 2 * STUB ? my : Math.max(a1.y, b1.y) + 3 * STUB
-      : Math.abs(b1.x - a1.x) > 2 * STUB ? mx : Math.max(a1.x, b1.x) + 3 * STUB;
-    const mid = horizontal
-      ? [{ x: a1.x, y: around }, { x: b1.x, y: around }]
-      : [{ x: around, y: a1.y }, { x: around, y: b1.y }];
-    return [a, a1, ...mid, b1, b];
+
+  // Channel positions: the preferred lane, the stubs, and both sides of every block.
+  const xs = new Set([mx, a1.x, b1.x, (a1.x + b1.x) / 2]);
+  const ys = new Set([my, a1.y, b1.y, (a1.y + b1.y) / 2, Math.max(a1.y, b1.y) + 3 * STUB, Math.min(a1.y, b1.y) - 3 * STUB]);
+  for (const o of obstacles) {
+    xs.add(o.x - GAP).add(o.x + o.w + GAP);
+    ys.add(o.y - GAP).add(o.y + o.h + GAP);
   }
-  const mid = horizontal
-    ? [{ x: mx, y: a1.y }, { x: mx, y: b1.y }]
-    : [{ x: a1.x, y: my }, { x: b1.x, y: my }];
-  return [a, a1, ...mid, b1, b];
+  const candidates: { pts: Point[]; pref: number }[] = [];
+  if (horizontal) {
+    for (const x of xs) candidates.push({ pts: [a, a1, { x, y: a1.y }, { x, y: b1.y }, b1, b], pref: Math.abs(x - mx) });
+    for (const y of ys) candidates.push({ pts: [a, a1, { x: a1.x, y }, { x: b1.x, y }, b1, b], pref: Math.abs(y - my) });
+  } else {
+    for (const y of ys) candidates.push({ pts: [a, a1, { x: a1.x, y }, { x: b1.x, y }, b1, b], pref: Math.abs(y - my) });
+    for (const x of xs) candidates.push({ pts: [a, a1, { x, y: a1.y }, { x, y: b1.y }, b1, b], pref: Math.abs(x - mx) });
+  }
+  // Detours with one more turn: out to a channel, along it, across, and in (only if needed).
+  const simpleOk = candidates.some((c) => routeCost(c.pts, obstacles) < 100000);
+  if (!simpleOk) {
+    for (const x of xs) {
+      for (const y of ys) {
+        const pts = horizontal
+          ? [a, a1, { x: a1.x, y }, { x, y }, { x, y: b1.y }, b1, b]
+          : [a, a1, { x, y: a1.y }, { x, y }, { x: b1.x, y }, b1, b];
+        candidates.push({ pts, pref: Math.abs(x - mx) + Math.abs(y - my) });
+      }
+    }
+  }
+
+  let best: Point[] = candidates[0].pts;
+  let bestCost = Infinity;
+  for (const c of candidates) {
+    const cost = routeCost(c.pts, obstacles) + c.pref * 0.2;
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = c.pts;
+    }
+  }
+  return best;
+}
+
+/** Length, plus penalties: per bend, per reversal (doubling back), per block crossed. */
+function routeCost(pts: Point[], obstacles: Box[]): number {
+  let cost = 0;
+  let prev: { x: number; y: number } | null = null;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p = pts[i];
+    const q = pts[i + 1];
+    const len = Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
+    if (len < 0.5) continue;
+    cost += len;
+    const dir = { x: Math.sign(q.x - p.x), y: Math.sign(q.y - p.y) };
+    if (prev) {
+      if (prev.x === -dir.x && prev.y === -dir.y) cost += 5000;
+      else if (prev.x !== dir.x || prev.y !== dir.y) cost += 30;
+    }
+    prev = dir;
+    // The first and last segments are the stubs leaving the ports' own blocks.
+    if (i === 0 || i === pts.length - 2) continue;
+    for (const o of obstacles) if (segmentHitsBox(p, q, o)) cost += 100000;
+  }
+  return cost;
+}
+
+function segmentHitsBox(p: Point, q: Point, o: Box): boolean {
+  const m = 4; // a wire may run along an edge, not inside
+  const x1 = Math.min(p.x, q.x);
+  const x2 = Math.max(p.x, q.x);
+  const y1 = Math.min(p.y, q.y);
+  const y2 = Math.max(p.y, q.y);
+  return x2 > o.x - m && x1 < o.x + o.w + m && y2 > o.y - m && y1 < o.y + o.h + m;
 }
 
 /**
