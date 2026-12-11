@@ -236,7 +236,34 @@ function updateTitle() {
   }
 }
 
+/**
+ * Code written before 0.4 sets the look with 'profile : x;'. It is a style now:
+ * circuit -> schematic, fpga -> rtl, system -> the default (line removed).
+ * A style the code already sets other than classic is kept. Returns the text and what changed.
+ */
+function migrateProfile(text) {
+  const m = /^([ \t]*)profile\s*:\s*([\w-]+)\s*;[^\r\n]*(\r?\n)?/im.exec(text);
+  if (!m) return { text, note: "" };
+  const val = m[2].toLowerCase();
+  const target = { circuit: "schematic", fpga: "rtl" }[val];
+  let rest = text.slice(0, m.index) + text.slice(m.index + m[0].length);
+  const style = /^([ \t]*style\s*:\s*)([\w-]+)(\s*;)/im.exec(rest);
+  let note = `Converted 'profile : ${m[2]};' (removed in 0.4): `;
+  if (!target) note += "classic is the default, so the line was removed.";
+  else if (!style) {
+    rest = rest.slice(0, m.index) + `${m[1]}style : ${target};${m[3] ?? "\n"}` + rest.slice(m.index);
+    note += `now 'style : ${target};'.`;
+  } else if (style[2].toLowerCase() === "classic") {
+    rest = rest.replace(style[0], style[1] + target + style[3]);
+    note += `now 'style : ${target};'.`;
+  } else note += `kept 'style : ${style[2]};' (one style per diagram).`;
+  return { text: rest, note };
+}
+
 function setText(text, savedText = text) {
+  // Old code is converted on load; it shows as unsaved until you save it.
+  const mig = migrateProfile(text);
+  text = mig.text;
   src.value = text;
   state.saved = savedText;
   src.scrollTop = 0;
@@ -244,7 +271,10 @@ function setText(text, savedText = text) {
   paintEditor();
   updateCaret();
   updateTitle();
-  render();
+  // The note goes after the render time, which would overwrite it.
+  render().then(() => mig.note && setStatus(mig.note));
+  // Lets other scripts (the Style selector) follow the new text.
+  src.dispatchEvent(new Event("hdl-loaded"));
 }
 
 function confirmDiscard() {

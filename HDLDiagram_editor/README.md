@@ -63,6 +63,7 @@ Options: `--port 9000` (or `--port 0` for any free port), `--no-browser`. If the
 | Export | SVG (standalone, colours of the current theme) and PNG (2×) |
 | Theme | Light/dark toggle; follows the system setting at first |
 | Drafts | An untitled buffer is kept in the browser's local storage until you save it |
+| Old code | Code from before 0.4 is converted when it is opened (draft, file or note block): `profile : circuit;` becomes `style : schematic;`, `fpga` becomes `rtl`, `system` is removed; a `style` already set other than `classic` is kept. The change shows as unsaved and is described above the preview |
 
 ## How it works
 
