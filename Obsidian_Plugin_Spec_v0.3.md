@@ -22,8 +22,10 @@
 | Validation | Types: `std_logic`, `std_logic_vector` | Adds `bus` compatibility and direction rules (§4.8) |
 | Architecture | — | Adds `library/` module (§8.2) |
 | Flow type | — | **(Proposed)** `flow`: one-way Diagram Flow block arrow (§4.3.1) |
-| Presentation style | — | **(Proposed)** `layout { style: simple }` and per-node `label` (§6.5) |
-| Coarse placement | — | **(Proposed)** per-node `column`, `row`, `region`, `size` (§6.6) |
+| Profile | `profile: x` at the top of the diagram | `profile : x;` in the layout block; default `system` (§3) |
+| Structure | `diagram "..." { ... }`, every scope closed with `end;` | **VHDL architecture style**: `diagram "..." is` / `begin` / `end diagram;`, `end component;`, `layout is ... end layout;` (§2.3, §4.1, §6.1) |
+| Presentation style | — | **(Proposed)** `style : simple;` and per-instance `label` (§6.5) |
+| Coarse placement | — | **(Proposed)** per-instance `column`, `row`, `region`, `size` (§6.6) |
 
 Decisions marked **(Proposed)** were not finalized in the design discussion and should be confirmed before implementation.
 
@@ -119,13 +121,13 @@ The syntax should feel familiar to engineers who know VHDL while remaining a sma
 
 ### 2.3 Consistent scope termination
 
-HDLDiagram uses `end;` to close all scopes:
+HDLDiagram follows the shape of a VHDL `architecture`, so a VHDL engineer can read and write it without learning new delimiters:
 
-- `component ... is ... end;`
-- The `begin` body is closed with `end;`.
-- The outer `diagram "..." { ... }` wrapper uses braces.
+- `diagram "..." is` … `begin` … `end diagram;` (like `architecture ... of ... is` … `begin` … `end architecture;`)
+- `component ... is` … `end component;`
+- `layout is` … `end layout;`
 
-This is an intentional HDLDiagram rule and is **not fully interchangeable with standard VHDL**: in VHDL, a component declaration must be closed with `end component;`. HDLDiagram chooses one short terminator for every scope because it is easier to remember and to parse.
+As in VHDL, the keyword and name after `end` are optional: `end;`, `end component;` and `end component Foo;` are all accepted. Every statement ends with `;`. There are no braces.
 
 ### 2.4 Separate structure from presentation
 
@@ -163,18 +165,18 @@ The parser, semantic model, component library, layout engine, and renderer shoul
 
 ## 3. Diagram Profiles
 
-A diagram begins with a `diagram` declaration and selects a profile.
+A diagram selects a profile in its layout block. Without one, the profile is `system`.
 
-```text
-diagram "FPGA Board" {
-    profile: fpga
-
+```vhdl
+diagram "FPGA Board" is
     // declarations
+begin
+    // instances
+end diagram;
 
-    begin
-        // instances
-    end;
-}
+layout is
+    profile : fpga;
+end layout;
 ```
 
 | Profile | Purpose |
@@ -193,43 +195,42 @@ The examples in this section define the v0.3 syntax. The exact grammar, whitespa
 
 ### 4.1 Diagram structure
 
-```text
-diagram "<title>" {
-    profile: <system | circuit | fpga>
+```vhdl
+diagram "<title>" is
+    <component declarations>               -- optional, any order
+    <signal declarations>                  -- optional, any order
+begin
+    <instances>
+end diagram;
 
-    <component declarations>     // optional, any order
-    <signal declarations>        // optional, any order
-
-    begin
-        <instances>
-    end;
-
-    <layout block>               // optional, see §6
-}
+<layout block>                             -- optional, see §6
 ```
 
-Component and signal declarations may appear in any order before `begin`. Comments use `//` to end of line.
+- The title is a string or an identifier.
+- Component and signal declarations may appear in any order before `begin` (the declarative region).
+- The layout block goes after `end diagram;` or in the declarative region; at most one per diagram.
+- Comments use `--` (VHDL) or `//` to end of line.
 
 ### 4.2 Component declaration
 
 A component declaration defines a custom, reusable component and its ports.
 
-```text
+```vhdl
 component ADC_Interface is
     port (
         adc_clk  : in  std_logic;
         adc_data : out std_logic_vector(11 downto 0)
     );
-end;
+end component;
 ```
 
 Rules:
 
 - Use the keyword `component`, not `block`.
-- Use `is` after the component name.
+- `is` after the component name is optional, as in VHDL.
 - Declare ports inside `port (...)`, separated by `;`, with no `;` after the last port.
 - Use `in`, `out`, or `inout` for port direction.
-- Close with `end;`.
+- Close with `end component;` (or `end;`).
 
 Custom components render as rectangles with labeled ports. Built-in components from the Standard Component Library do not need a declaration (§5.4).
 
@@ -309,9 +310,57 @@ The language must not silently merge signals with different names.
 
 ### 4.5 Component instances and port map
 
-Instances are created in the `begin` section using the VHDL form, without a keyword before the component name.
+Instances are created in the `begin` section using the VHDL form. The optional `component` keyword is accepted (`U1 : component FIR_Filter port map (...)`); `entity` is not.
 
-```text
+```vhdl
+begin
+
+    U_ADC : ADC_Interface
+        port map (
+            adc_clk  => adc_clk,
+            adc_data => adc_data
+        );
+
+    U_FIR : FIR_Filter
+        port map (
+            clk      => sys_clk,
+            data_in  => adc_data,
+            data_out => fir_data
+        );
+end diagram;
+```
+
+Interpretation:
+
+- `U_ADC` and `U_FIR` are instance names.
+- `ADC_Interface` and `FIR_Filter` refer to a component, resolved as described in §5.5: either a local `component` declaration or a Standard Component Library entry.
+- The name on the left of `=>` is a port on the referenced component.
+- The name on the right of `=>` is a declared signal.
+- Multiple instances connect to the same signal by mapping to the same signal name.
+
+### 4.6 Complete example — custom components
+
+```hdldiagram
+diagram "FPGA FM Receiver" is
+    component ADC_Interface is
+        port (
+            adc_clk  : in  std_logic;
+            adc_data : out std_logic_vector(11 downto 0)
+        );
+    end component;
+
+    component FIR_Filter is
+        port (
+            clk      : in  std_logic;
+            data_in  : in  std_logic_vector(11 downto 0);
+            data_out : out std_logic_vector(15 downto 0)
+        );
+    end component;
+
+    signal adc_clk  : std_logic;
+    signal sys_clk  : std_logic;
+    signal adc_data : std_logic_vector(11 downto 0);
+    signal fir_data : std_logic_vector(15 downto 0);
 begin
 
     U_ADC : ADC_Interface
@@ -327,60 +376,11 @@ begin
             data_out => fir_data
         );
 
-end;
-```
+end diagram;
 
-Interpretation:
-
-- `U_ADC` and `U_FIR` are instance names.
-- `ADC_Interface` and `FIR_Filter` refer to a component, resolved as described in §5.5: either a local `component` declaration or a Standard Component Library entry.
-- The name on the left of `=>` is a port on the referenced component.
-- The name on the right of `=>` is a declared signal.
-- Multiple instances connect to the same signal by mapping to the same signal name.
-
-### 4.6 Complete example — custom components
-
-```hdldiagram
-diagram "FPGA FM Receiver" {
-    profile: fpga
-
-    component ADC_Interface is
-        port (
-            adc_clk  : in  std_logic;
-            adc_data : out std_logic_vector(11 downto 0)
-        );
-    end;
-
-    component FIR_Filter is
-        port (
-            clk      : in  std_logic;
-            data_in  : in  std_logic_vector(11 downto 0);
-            data_out : out std_logic_vector(15 downto 0)
-        );
-    end;
-
-    signal adc_clk  : std_logic;
-    signal sys_clk  : std_logic;
-    signal adc_data : std_logic_vector(11 downto 0);
-    signal fir_data : std_logic_vector(15 downto 0);
-
-    begin
-
-        U_ADC : ADC_Interface
-            port map (
-                adc_clk  => adc_clk,
-                adc_data => adc_data
-            );
-
-        U_FIR : FIR_Filter
-            port map (
-                clk      => sys_clk,
-                data_in  => adc_data,
-                data_out => fir_data
-            );
-
-    end;
-}
+layout is
+    profile : fpga;
+end layout;
 ```
 
 This example illustrates syntax and structure. It is not a complete, validated receiver design.
@@ -388,9 +388,7 @@ This example illustrates syntax and structure. It is not a complete, validated r
 ### 4.7 Complete example — Diagram Bus
 
 ```hdldiagram
-diagram "CPU and Memory" {
-    profile: system
-
+diagram "CPU and Memory" is
     signal clk      : std_logic;
     signal reset_n  : std_logic;
     signal data_bus : bus;
@@ -403,31 +401,29 @@ diagram "CPU and Memory" {
             data    : inout bus;
             addr    : out   bus
         );
-    end;
+    end component;
 
     component RAM is
         port (
             data : inout bus;
             addr : in    bus
         );
-    end;
+    end component;
+begin
+    U_CPU : CPU
+        port map (
+            clk     => clk,
+            reset_n => reset_n,
+            data    => data_bus,
+            addr    => addr_bus
+        );
 
-    begin
-        U_CPU : CPU
-            port map (
-                clk     => clk,
-                reset_n => reset_n,
-                data    => data_bus,
-                addr    => addr_bus
-            );
-
-        U_RAM : RAM
-            port map (
-                data => data_bus,
-                addr => addr_bus
-            );
-    end;
-}
+    U_RAM : RAM
+        port map (
+            data => data_bus,
+            addr => addr_bus
+        );
+end diagram;
 ```
 
 Both `data_bus` and `addr_bus` render as double lines with arrowheads at both ends, even though `addr` is `out` on the CPU and `in` on the RAM.
@@ -487,7 +483,7 @@ A library entry is a complete, ready-to-use definition, not just a name. Each en
 | Rendering | The renderer selects the symbol automatically from the component name |
 | Group / category | Library group used for documentation and lookup |
 
-Users do not need `type:` or `symbol:` attributes to select a standard symbol. The library resolves the visual representation from the component identity.
+Users do not need a `symbol` attribute to select a standard symbol. The library resolves the visual representation from the component identity.
 
 ### 5.2 Library groups
 
@@ -551,26 +547,26 @@ Analog ports on `opamp`, `adc`, and `dac` raise a type-system question because o
 Built-in components are instantiated directly, without a local `component` declaration:
 
 ```hdldiagram
-diagram "FPGA System" {
-    profile: fpga
-
+diagram "FPGA System" is
     signal clk      : std_logic;
     signal data_in  : std_logic_vector(31 downto 0);
+begin
 
-    begin
+    U_FPGA : fpga
+        port map (
+            clk => clk
+        );
 
-        U_FPGA : fpga
-            port map (
-                clk => clk
-            );
+    U_DMA : axi-dma
+        port map (
+            clk => clk
+        );
 
-        U_DMA : axi-dma
-            port map (
-                clk => clk
-            );
+end diagram;
 
-    end;
-}
+layout is
+    profile : fpga;
+end layout;
 ```
 
 Port names in the `port map` must match the library entry's default ports.
@@ -614,25 +610,25 @@ The MVP may ship built-ins with fixed default ports only and add `generic map` i
 
 ### 5.7 Custom components
 
-Custom components are declared with `component ... is ... end;` and render as rectangles with labeled ports. Users can always use a custom component when no built-in fits.
+Custom components are declared with `component ... is ... end component;` and render as rectangles with labeled ports. Users can always use a custom component when no built-in fits.
 
-#### 5.7.1 Borrowing a library icon: `symbol:` **(Proposed)**
+#### 5.7.1 Borrowing a library icon: `symbol` **(Proposed)**
 
 HDLDiagram targets conceptual block diagrams, so the library's main value is its **icon**, not its port list. A custom component can borrow an icon and keep its own ports:
 
-```text
+```vhdl
 component Pre_Amp is
-    symbol: amplifier
+    symbol : amplifier;
     port ( mic : in std_logic; gain : in std_logic; line_out : out std_logic );
-end;
+end component;
 ```
 
 Rules:
 
-- `symbol:` takes a library name that has an icon (`amplifier`, `filter-lp`, `gate-and`, …) or a bare symbol kind (`and`, `opamp`, …). It may appear before or after the port clause.
+- `symbol : <name>;` takes a library name that has an icon (`amplifier`, `filter-lp`, `gate-and`, …) or a bare symbol kind (`and`, `opamp`, …). It may appear before or after the port clause.
 - Port names, count, directions and types come from the declaration only. The library's default ports do not apply.
 - Unknown names are an error that lists valid symbols. System & FPGA entries have no icon and are not valid here.
-- When a library component is used directly with a wrong port name, the error suggests `symbol:`.
+- When a library component is used directly with a wrong port name, the error suggests `symbol`.
 
 This makes the "ports + symbol" library definition (§5.1) separable. Direct use (§5.4) keeps the default ports as a shortcut.
 
@@ -648,29 +644,28 @@ Layout data is separate from component and signal declarations.
 
 ### 6.1 Layout declaration
 
-```text
-layout {
-    mode: hybrid
-    direction: left-to-right
+```vhdl
+layout is                                  -- or: layout of "<title>" is
+    mode      : hybrid;
+    direction : left-to-right;
 
-    U_ADC {
-        position: 100, 150
-        locked: true
-    }
-
-    U_FIR {
-        position: auto
-    }
-}
+    U_ADC ( position => (100, 150), locked => true );
+    U_FIR ( position => auto );
+end layout;
 ```
 
-Per-instance settings are written as the **instance name followed by `{ ... }`**. Layout settings always use `key: value`, so the `{` is unambiguous. The older form `node U_ADC { ... }` is still accepted.
+The block holds two kinds of statement:
+
+- Diagram settings: `name : value;` (`profile`, `style`, `mode`, `direction`, `routing`). `profile` lives here because it changes presentation only (§2.4).
+- Instance settings: `INSTANCE ( key => value, ... );`, written like a port map. Pairs use parentheses: `(x, y)`, `(W, H)`.
+
+The `:` versus `(` after the first name tells the two apart, so an instance may share a name with a setting.
 
 ### 6.2 Layout behavior
 
 | Setting | Behavior |
 |---|---|
-| `position: auto` | Position is calculated by the layout engine |
+| `position => auto` | Position is calculated by the layout engine |
 | `position: x, y` | Explicit position in diagram coordinates |
 | `locked: true` | Auto layout must preserve the node position |
 | `locked: false` | The layout engine may reposition the node |
@@ -707,11 +702,11 @@ Diagram Bus connections must be routed with enough clearance for the double-line
 
 ### 6.5 Presentation style **(Proposed)**
 
-```text
-layout {
-    style: simple            // classic (default) | simple
-    ARDUINO { label: "Arduino Uno" }
-}
+```vhdl
+layout is
+    style : simple;                        -- classic (default) | simple
+    ARDUINO ( label => "Arduino Uno" );
+end layout;
 ```
 
 | Style | Blocks | Wires |
@@ -722,7 +717,7 @@ layout {
 Rules:
 
 - `style` affects presentation only. Parsing, validation and connectivity do not change.
-- The label is the node's `label` if given, otherwise the instance name with `_` shown as a space.
+- The label is the instance's `label` if given, otherwise the instance name with `_` shown as a space.
 - Library icons are drawn above the label in `simple` style (§7.3).
 - In `simple` style, ports are grouped by neighbour block and spaced so neighbours can be connected by straight arrows where possible.
 
@@ -730,13 +725,13 @@ Rules:
 
 Users say roughly where a block goes, without coordinates. Automatic layout still routes wires and sets spacing.
 
-```text
-layout {
-    PRESSURE { row: 1 }
-    PSU      { region: bottom-left }
-    USB      { column: 3 }
-    MCU      { size: 200, 260 }      // or small | medium | large
-}
+```vhdl
+layout is
+    PRESSURE ( row => 1 );
+    PSU      ( region => bottom-left );
+    USB      ( column => 3 );
+    MCU      ( size => (200, 260) );       -- or small | medium | large
+end layout;
 ```
 
 | Setting | Values | Meaning |
@@ -744,7 +739,7 @@ layout {
 | `column` | integer ≥ 1 | Column along the flow, counted from the automatic layout (natural longest-path layer) |
 | `row` | integer ≥ 1 | Order within its column, across the flow (1 = top in left-to-right) |
 | `region` | `left`, `center`, `right`, `top`, `middle`, `bottom`, or a pair such as `top-left` | Screen region. Along the flow it maps to the first / middle / last column; across the flow to first / middle / last in the column. Interpreted in screen terms for every direction. |
-| `size` | `W, H` or `small` / `medium` / `large` | Minimum block size. Blocks still grow to fit their ports. |
+| `size` | `(W, H)` or `small` / `medium` / `large` | Minimum block size. Blocks still grow to fit their ports. |
 
 Rules:
 
@@ -786,7 +781,7 @@ The default appearance should resemble professional engineering documentation ra
 | `bus` | **Double (parallel) line** | Signal name | **Both ends, always** |
 | `flow` **(Proposed)** | **Wide hollow block arrow** | Signal name (classic style) | **Receiving end(s) only** |
 
-In `style: simple` (§6.5), `std_logic` and `std_logic_vector` lines also get a small filled arrowhead at each `in` port, and wire labels are hidden.
+In `style : simple` (§6.5), `std_logic` and `std_logic_vector` lines also get a small filled arrowhead at each `in` port, and wire labels are hidden.
 
 Rules:
 
@@ -940,18 +935,18 @@ Users embed diagrams in notes with a `hdldiagram` fenced code block:
 
 ````markdown
 ```hdldiagram
-diagram "FPGA Board" {
-    profile: fpga
-
+diagram "FPGA Board" is
     signal clk : std_logic;
+begin
+    U_FPGA : fpga
+        port map (
+            clk => clk
+        );
+end diagram;
 
-    begin
-        U_FPGA : fpga
-            port map (
-                clk => clk
-            );
-    end;
-}
+layout is
+    profile : fpga;
+end layout;
 ```
 ````
 
@@ -1009,7 +1004,7 @@ AI must edit the HDLDiagram source, never the rendered SVG.
 - Register the `hdldiagram` code block processor.
 - Finalize the minimum HDLDiagram grammar.
 - Parse diagram, component, port, signal, instance, and port map declarations.
-- Implement the `end;` scope-termination rule.
+- Implement the VHDL-style scope rules (`is` / `begin` / `end [keyword] [name];`).
 - Support `std_logic`, `std_logic_vector`, and `bus` types.
 - Build the unified diagram model.
 - Implement the library registry and name resolution; include a minimal set of built-ins (at least one gate, `mux`, `cpu`, `fpga`, `memory`).
@@ -1063,12 +1058,12 @@ The first release is acceptable when all of the following work:
 1. An Obsidian note can contain a fenced `hdldiagram` code block.
 2. The plugin recognizes and parses a valid diagram.
 3. A diagram can select the `system`, `circuit`, or `fpga` profile.
-4. A component declaration can declare multiple ports using `component ... is` and `port (...)`, closed with `end;`.
+4. A component declaration can declare multiple ports using `component ... is` and `port (...)`, closed with `end component;`.
 5. A diagram can declare `std_logic`, `std_logic_vector`, and `bus` signals.
 6. Multiple instances can refer to the same component.
 7. An instance can reference a built-in library component without a local declaration.
 8. An instance can map its ports to declared signals using `port map`.
-9. The parser accepts the `end;` convention consistently.
+9. The parser accepts `end;`, `end <keyword>;` and `end <keyword> <name>;` consistently.
 10. Shared signals are rendered as shared connections.
 11. `std_logic`, `std_logic_vector`, and `bus` render with their distinct styles (§7.2), including the width label and the double line with arrowheads at both ends.
 12. Unknown components, ports, or signals produce understandable errors.

@@ -1,6 +1,6 @@
 # System Block Diagram — Smart Factory Edge Gateway
 
-An example **System Block Diagram** (`profile: system`) written in HDLDiagram.
+An example **System Block Diagram** (`profile : system;` in the layout block) written in HDLDiagram.
 
 The gateway collects data from sensors and a motor drive, processes it on an application SoC, and sends it to the plant network over Ethernet and Wi-Fi.
 
@@ -15,9 +15,7 @@ The gateway collects data from sensors and a motor drive, processes it on an app
 ## Overall architecture
 
 ```hdldiagram
-diagram "Smart Factory Edge Gateway" {
-    profile: system
-
+diagram "Smart Factory Edge Gateway" is
     // ---------------- Power and clocking ----------------
     component Power_Mgmt is
         port (
@@ -25,13 +23,13 @@ diagram "Smart Factory Edge Gateway" {
             pgood   : out std_logic;
             reset_n : out std_logic
         );
-    end;
+    end component;
 
     component Oscillator_25MHz is
         port (
             clk : out std_logic
         );
-    end;
+    end component;
 
     // ---------------- Field side ----------------
     component Sensor_Array is
@@ -39,21 +37,21 @@ diagram "Smart Factory Edge Gateway" {
             i2c : inout bus;
             irq : out   std_logic
         );
-    end;
+    end component;
 
     component Analog_Frontend is
         port (
             sample_clk : in  std_logic;
             samples    : out std_logic_vector(15 downto 0)
         );
-    end;
+    end component;
 
     component Motor_Driver is
         port (
             pwm   : in  std_logic;
             fault : out std_logic
         );
-    end;
+    end component;
 
     // ---------------- Processing ----------------
     component Application_SoC is
@@ -73,15 +71,15 @@ diagram "Smart Factory Edge Gateway" {
             spi        : inout bus;
             usb        : inout bus
         );
-    end;
+    end component;
 
     component DDR4_Memory is
         port ( ddr : inout bus );
-    end;
+    end component;
 
     component eMMC_Storage is
         port ( emmc : inout bus );
-    end;
+    end component;
 
     // ---------------- Connectivity and HMI ----------------
     component Ethernet_PHY is
@@ -90,23 +88,23 @@ diagram "Smart Factory Edge Gateway" {
             rgmii : inout bus;
             mdi   : inout bus
         );
-    end;
+    end component;
 
     component RJ45_Connector is
         port ( mdi : inout bus );
-    end;
+    end component;
 
     component WiFi_Module is
         port ( sdio : inout bus );
-    end;
+    end component;
 
     component HMI_Display is
         port ( spi : inout bus );
-    end;
+    end component;
 
     component USB_Service_Port is
         port ( usb : inout bus );
-    end;
+    end component;
 
     // ---------------- Signals ----------------
     signal sys_pwr_en   : std_logic;
@@ -127,71 +125,69 @@ diagram "Smart Factory Edge Gateway" {
     signal sdio_bus     : bus;
     signal spi_bus      : bus;
     signal usb_bus      : bus;
+begin
+    U_PWR : Power_Mgmt
+        port map (
+            pwr_en  => sys_pwr_en,
+            pgood   => pgood,
+            reset_n => sys_reset_n
+        );
 
-    begin
-        U_PWR : Power_Mgmt
-            port map (
-                pwr_en  => sys_pwr_en,
-                pgood   => pgood,
-                reset_n => sys_reset_n
-            );
+    U_OSC : Oscillator_25MHz
+        port map ( clk => clk_25m );
 
-        U_OSC : Oscillator_25MHz
-            port map ( clk => clk_25m );
+    U_SENS : Sensor_Array
+        port map ( i2c => i2c_bus, irq => sensor_irq );
 
-        U_SENS : Sensor_Array
-            port map ( i2c => i2c_bus, irq => sensor_irq );
+    U_AFE : Analog_Frontend
+        port map ( sample_clk => adc_clk, samples => adc_samples );
 
-        U_AFE : Analog_Frontend
-            port map ( sample_clk => adc_clk, samples => adc_samples );
+    U_MOTOR : Motor_Driver
+        port map ( pwm => motor_pwm, fault => motor_fault );
 
-        U_MOTOR : Motor_Driver
-            port map ( pwm => motor_pwm, fault => motor_fault );
+    U_SOC : Application_SoC
+        port map (
+            clk        => clk_25m,
+            reset_n    => sys_reset_n,
+            sensor_irq => sensor_irq,
+            motor_flt  => motor_fault,
+            adc_data   => adc_samples,
+            i2c        => i2c_bus,
+            pwm        => motor_pwm,
+            adc_clk    => adc_clk,
+            ddr        => ddr_bus,
+            emmc       => emmc_bus,
+            rgmii      => rgmii_bus,
+            sdio       => sdio_bus,
+            spi        => spi_bus,
+            usb        => usb_bus
+        );
 
-        U_SOC : Application_SoC
-            port map (
-                clk        => clk_25m,
-                reset_n    => sys_reset_n,
-                sensor_irq => sensor_irq,
-                motor_flt  => motor_fault,
-                adc_data   => adc_samples,
-                i2c        => i2c_bus,
-                pwm        => motor_pwm,
-                adc_clk    => adc_clk,
-                ddr        => ddr_bus,
-                emmc       => emmc_bus,
-                rgmii      => rgmii_bus,
-                sdio       => sdio_bus,
-                spi        => spi_bus,
-                usb        => usb_bus
-            );
+    U_DDR : DDR4_Memory
+        port map ( ddr => ddr_bus );
 
-        U_DDR : DDR4_Memory
-            port map ( ddr => ddr_bus );
+    U_EMMC : eMMC_Storage
+        port map ( emmc => emmc_bus );
 
-        U_EMMC : eMMC_Storage
-            port map ( emmc => emmc_bus );
+    U_PHY : Ethernet_PHY
+        port map ( clk => clk_25m, rgmii => rgmii_bus, mdi => mdi_bus );
 
-        U_PHY : Ethernet_PHY
-            port map ( clk => clk_25m, rgmii => rgmii_bus, mdi => mdi_bus );
+    U_RJ45 : RJ45_Connector
+        port map ( mdi => mdi_bus );
 
-        U_RJ45 : RJ45_Connector
-            port map ( mdi => mdi_bus );
+    U_WIFI : WiFi_Module
+        port map ( sdio => sdio_bus );
 
-        U_WIFI : WiFi_Module
-            port map ( sdio => sdio_bus );
+    U_LCD : HMI_Display
+        port map ( spi => spi_bus );
 
-        U_LCD : HMI_Display
-            port map ( spi => spi_bus );
-
-        U_USB : USB_Service_Port
-            port map ( usb => usb_bus );
-    end;
-}
+    U_USB : USB_Service_Port
+        port map ( usb => usb_bus );
+end diagram;
 ```
 
 ## Notes
 
 - `pgood` is an output of the power stage that nothing inside the diagram consumes, so it is drawn as an off-diagram connector. The same applies to `sys_pwr_en`, which comes from outside the board.
 - All interfaces use `bus`, so each one is drawn as a double line with arrowheads at both ends. The protocol name lives in the signal name (e.g. `rgmii_bus`), not in the type.
-- Move the blocks with a `layout { ... }` block if a different arrangement is preferred. This changes only the presentation, not the structure.
+- Move the blocks with a `layout is ... end layout;` block if a different arrangement is preferred. This changes only the presentation, not the structure.

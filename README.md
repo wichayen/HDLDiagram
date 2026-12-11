@@ -6,26 +6,27 @@ An Obsidian plugin that renders **engineering block diagrams** (system, circuit,
 
 ````markdown
 ```hdldiagram
-diagram "FPGA FM Receiver" {
-    profile: fpga
-
+diagram "FPGA FM Receiver" is
     component FIR_Filter is
         port (
             clk      : in  std_logic;
             data_in  : in  std_logic_vector(11 downto 0);
             data_out : out std_logic_vector(15 downto 0)
         );
-    end;
+    end component;
 
     signal sys_clk  : std_logic;
     signal adc_data : std_logic_vector(11 downto 0);
     signal fir_data : std_logic_vector(15 downto 0);
+begin
+    U_FIR : FIR_Filter
+        port map ( clk => sys_clk, data_in => adc_data, data_out => fir_data );
+end diagram;
 
-    begin
-        U_FIR : FIR_Filter
-            port map ( clk => sys_clk, data_in => adc_data, data_out => fir_data );
-    end;
-}
+layout is                      -- optional
+    profile : fpga;            -- system (default) | circuit | fpga
+    U_FIR ( size => medium );
+end layout;
 ```
 ````
 
@@ -48,14 +49,15 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 | Area | Status |
 |---|---|
 | `hdldiagram` code block in Reading View / Live Preview | Done |
-| `component ... is port (...); end;`, `signal`, `begin ... end;`, `port map` | Done |
-| Types `std_logic`, `std_logic_vector(a downto/to b)`, `bus` | Done |
+| VHDL architecture-style structure: `diagram ... is` / `begin` / `end diagram;`, `component ... end component;`, `signal`, `port map` | Done |
+| `symbol : <library name>;` in a component: library icon, own ports | Done |
+| Types `std_logic`, `std_logic_vector(a downto/to b)`, `bus`, `flow` | Done |
 | Validation: unknown component/port/signal, duplicates, type and width mismatch, multiple drivers (bus exempt), unconnected inputs | Done |
 | Diagnostics with line:column, syntax vs. semantic | Done |
 | Standard Component Library: digital (`gate-*`, `dff`, `mux`), circuit (`amplifier`, `opamp`, `comparator`, `filter-lp/hp/bp`, `summer`, `switch`, `mixer`, `oscillator`, `antenna`, `sensor`, `adc`, `dac`, `battery`, `dcdc`, `regulator`), system/FPGA (`cpu`, `fpga`, `memory`, `axi-dma`, `pll`). See `demo-vault/Component Library.md` | Done |
 | Signal styles: thin / thick + width label / double line with arrowheads at both ends | Done |
 | ELK.js layered layout, orthogonal routing, junction dots, off-diagram terminals | Done |
-| `layout { direction, mode, routing, X { position, locked } }` | Done (explicit positions override auto layout; simple router) |
+| `layout is ... end layout;`: `style`, `direction`, `mode`, `routing`; per instance `X ( row => 1, column => 2, region => top-left, size => (W, H), label => "...", position => (x, y), locked => true );` | Done |
 | Profiles `system` / `circuit` / `fpga` styling, light/dark theme | Done |
 | `generic map`, visual editor, export | Not yet (Phase 2–3) |
 
@@ -67,7 +69,7 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 - Library analog pins (`opamp`, `adc.ain`, `dac.aout`) accept `std_logic` signals until an analog type is decided.
 - Library vector pins are unconstrained (any width).
 - Unconnected-input warnings apply to custom components only; unused built-in pins are drawn hollow.
-- Gate/flip-flop/mux/op-amp/converter symbols are drawn for `left-to-right` only; other directions fall back to blocks.
+- Every component is a block; library symbols are drawn as an icon inside it (all directions).
 
 ## Development
 

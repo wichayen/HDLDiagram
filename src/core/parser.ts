@@ -14,6 +14,7 @@ import {
   Profile,
   Region,
   RoutingMode,
+  LayoutSpec,
   SIZE_PRESETS,
   SignalDecl,
   SourceLoc,
@@ -102,16 +103,10 @@ class Parser {
     this.next();
     return parseInt(t.value, 10);
   }
-  private expectEnd() {
-    this.expectKw("end");
-    this.expectPunct(";", "HDLDiagram closes every scope with 'end;'.");
-  }
-
   /** Skip tokens until after the next ';' (or a stop keyword), for error recovery. */
   private synchronize(stopKeywords: string[]) {
     while (this.peek().kind !== "eof") {
       if (stopKeywords.some((k) => this.isKw(k))) return;
-      if (this.isPunct("}")) return;
       const t = this.next();
       if (t.kind === "punct" && t.value === ";") return;
     }
@@ -126,14 +121,14 @@ class Parser {
   }
 
   // ---- grammar ----
+  /** VHDL architecture style: diagram "T" is <declarations> begin <instances> end diagram; [layout is ... end layout;] */
   parseDiagram(): Diagram {
     const start = this.expectKw("diagram");
     const titleTok = this.peek();
-    if (titleTok.kind !== "string") {
-      throw new SyntaxError_(`Expected diagram title string, e.g. diagram "My System" { ... }.`, titleTok.loc);
+    if (titleTok.kind !== "string" && titleTok.kind !== "ident") {
+      throw new SyntaxError_(`Expected a diagram name, e.g. diagram "My System" is ... end diagram;`, titleTok.loc);
     }
     this.next();
-    this.expectPunct("{");
 
     const d: Diagram = {
       title: titleTok.value,
@@ -144,28 +139,14 @@ class Parser {
       layout: defaultLayout(),
       loc: start.loc,
     };
-
-    const TOP = ["profile", "component", "signal", "begin", "layout"];
-    while (!this.isPunct("}") && this.peek().kind !== "eof") {
-      try {
-        if (this.isKw("profile")) d.profile = this.parseProfile();
-        else if (this.isKw("component")) d.components.push(this.parseComponent());
-        else if (this.isKw("signal")) d.signals.push(...this.parseSignal());
-        else if (this.isKw("begin")) d.instances.push(...this.parseBody());
-        else if (this.isKw("layout")) d.layout = this.parseLayout();
-        else {
-          const t = this.peek();
-          throw new SyntaxError_(
-            `Unexpected ${this.describe(t)}. Expected 'profile', 'component', 'signal', 'begin' or 'layout'.`,
-            t.loc,
-          );
-        }
-      } catch (e) {
-        this.record(e);
-        this.synchronize(TOP);
-      }
+    if (!this.isKw("is")) {
+      throw new SyntaxError_(
+        `Expected 'is' after the diagram name, e.g. diagram "${titleTok.value}" is ... begin ... end diagram;`,
+        this.peek().loc,
+      );
     }
-    this.expectPunct("}", "The diagram block must be closed with '}'.");
+    this.next();
+    this.parseVhdlDiagram(d);
     const trailing = this.peek();
     if (trailing.kind !== "eof") {
       throw new SyntaxError_(`Unexpected ${this.describe(trailing)} after the end of the diagram.`, trailing.loc);
@@ -173,31 +154,76 @@ class Parser {
     return d;
   }
 
-  private parseProfile(): Profile {
-    this.expectKw("profile");
-    this.expectPunct(":");
-    const t = this.expectIdent("profile name");
-    const v = t.value.toLowerCase() as Profile;
-    if (!PROFILES.includes(v)) {
-      throw new SyntaxError_(`Unknown profile '${t.value}'. Use one of: ${PROFILES.join(", ")}.`, t.loc);
+  /** `is <declarations> begin <instances> end [diagram] [name] ; [layout ...]` */
+  private parseVhdlDiagram(d: Diagram) {
+    let layoutSeen = false;
+    const takeLayout = () => {
+      const t = this.peek();
+      const l = this.parseVhdlLayout();
+      if (layoutSeen) throw new SyntaxError_(`Only one layout block is allowed.`, t.loc);
+      layoutSeen = true;
+      d.layout = l;
+      if (l.profile) d.profile = l.profile;
+    };
+
+    const DECL = ["component", "signal", "layout", "begin"];
+    while (!this.isKw("begin") && this.peek().kind !== "eof") {
+      try {
+        if (this.isKw("profile")) {
+          throw new SyntaxError_(
+            `'profile' is a layout setting. Write it in the layout block: layout is profile : fpga; end layout;`,
+            this.peek().loc,
+          );
+        } else if (this.isKw("component")) d.components.push(this.parseComponent());
+        else if (this.isKw("signal")) d.signals.push(...this.parseSignal());
+        else if (this.isKw("layout")) takeLayout();
+        else {
+          const t = this.peek();
+          throw new SyntaxError_(
+            `Unexpected ${this.describe(t)}. Before 'begin', expected 'component', 'signal' or 'layout'.`,
+            t.loc,
+          );
+        }
+      } catch (e) {
+        this.record(e);
+        this.synchronize(DECL);
+      }
     }
-    if (this.isPunct(";")) this.next(); // optional
-    return v;
+    this.expectKw("begin");
+    while (!this.isKw("end") && this.peek().kind !== "eof") {
+      try {
+        d.instances.push(this.parseInstance());
+      } catch (e) {
+        this.record(e);
+        this.synchronize(["end"]);
+      }
+    }
+    this.parseEndOf("diagram");
+    if (this.isKw("layout")) takeLayout();
+  }
+
+  /** `end [kind] [name] ;` — VHDL lets the closing keyword and name be repeated. */
+  private parseEndOf(kind: string) {
+    this.expectKw("end");
+    if (this.isKw(kind)) this.next();
+    const t = this.peek();
+    if (t.kind === "ident" || t.kind === "string") this.next();
+    this.expectPunct(";", `Close with 'end ${kind};'.`);
   }
 
   private parseComponent(): ComponentDecl {
     const start = this.expectKw("component");
     const name = this.expectIdent("component name");
-    this.expectKw("is");
+    if (this.isKw("is")) this.next(); // optional, as in VHDL
     const ports: PortDecl[] = [];
     let symbolRef: ComponentDecl["symbolRef"];
     const parseSymbol = () => {
       if (symbolRef) throw new SyntaxError_(`'symbol' is given more than once.`, this.peek().loc);
       this.next();
-      this.expectPunct(":", "Write symbol: <library name>, e.g. symbol: amplifier");
+      this.expectPunct(":", "Write symbol : <library name>; e.g. symbol : amplifier;");
       const t = this.expectIdent("library symbol name");
       symbolRef = { name: t.value, loc: t.loc };
-      if (this.isPunct(";")) this.next();
+      this.expectPunct(";", "End the line with ';': symbol : " + t.value + ";");
     };
     if (this.isKw("symbol")) parseSymbol();
     if (this.isKw("port")) {
@@ -217,22 +243,8 @@ class Parser {
       this.expectPunct(";");
     }
     if (this.isKw("symbol")) parseSymbol();
-    if (this.isKw("end") && this.isKw("component", this.peek(1))) {
-      // Report, then recover by consuming `end component [name] ;` so parsing continues cleanly.
-      const loc = this.peek(1).loc;
-      this.errors.push({
-        severity: "error",
-        phase: "syntax",
-        message: "HDLDiagram uses 'end;' (not 'end component;') to close a component.",
-        loc,
-      });
-      this.next();
-      this.next();
-      if (this.peek().kind === "ident") this.next();
-      if (this.isPunct(";")) this.next();
-      return { name: name.value, ports, loc: start.loc, symbolRef };
-    }
-    this.expectEnd();
+    // `end;`, `end component;` or `end component Name;`
+    this.parseEndOf("component");
     return { name: name.value, ports, loc: start.loc, symbolRef };
   }
 
@@ -288,27 +300,13 @@ class Parser {
     return names.map((n) => ({ name: n.value, type, loc: n.loc }));
   }
 
-  private parseBody(): Instance[] {
-    this.expectKw("begin");
-    const out: Instance[] = [];
-    while (!this.isKw("end") && !this.isPunct("}") && this.peek().kind !== "eof") {
-      try {
-        out.push(this.parseInstance());
-      } catch (e) {
-        this.record(e);
-        this.synchronize(["end"]);
-      }
-    }
-    this.expectEnd();
-    return out;
-  }
-
   private parseInstance(): Instance {
     const name = this.expectIdent("instance name");
     this.expectPunct(":");
-    if (this.isKw("component") || this.isKw("entity")) {
+    if (this.isKw("component")) this.next(); // VHDL: U1 : component X port map (...)
+    if (this.isKw("entity")) {
       throw new SyntaxError_(
-        "Write the component name directly after ':' (e.g. U1 : FIR_Filter port map (...);).",
+        "Direct entity instantiation is not used. Write U1 : FIR_Filter port map (...);",
         this.peek().loc,
       );
     }
@@ -339,58 +337,97 @@ class Parser {
     return { port: port.value, signal: sig.value, portLoc: port.loc, signalLoc: sig.loc };
   }
 
-  private parseLayout() {
-    this.expectKw("layout");
-    this.expectPunct("{");
-    const layout = defaultLayout();
-    while (!this.isPunct("}") && this.peek().kind !== "eof") {
-      const key = this.expectIdent("layout setting");
-      const k = key.value.toLowerCase();
-      // Per-instance settings: `PSU { ... }`, or the older `node PSU { ... }`.
-      // Settings are always `key: value`, so a following '{' marks an instance name.
-      if (this.isPunct("{")) {
-        layout.nodes.push(this.parseLayoutNode(key, key.loc));
-        continue;
+  /** Diagram-wide layout setting (`style`, `mode`, `direction`, `routing`); the ':' is already consumed. */
+  private parseLayoutSetting(layout: LayoutSpec, key: Token) {
+    const k = key.value.toLowerCase();
+    const v = this.expectIdent(`value for '${key.value}'`);
+    const val = v.value.toLowerCase();
+    if (k === "profile") {
+      if (!PROFILES.includes(val as Profile)) {
+        throw new SyntaxError_(`Unknown profile '${v.value}'. Use one of: ${PROFILES.join(", ")}.`, v.loc);
       }
-      if (k === "node" && this.peek().kind === "ident") {
-        layout.nodes.push(this.parseLayoutNode(this.next(), key.loc));
-        continue;
+      layout.profile = val as Profile;
+    } else if (k === "style") {
+      if (val !== "classic" && val !== "simple") {
+        throw new SyntaxError_(`Unknown style '${v.value}'. Use classic or simple.`, v.loc);
       }
-      if (!this.isPunct(":")) {
-        throw new SyntaxError_(
-          `Expected ':' or '{' after '${key.value}'. For an instance, write ${key.value} { ... }.`,
-          this.peek().loc,
-        );
+      layout.style = val;
+    } else if (k === "mode") {
+      if (!MODES.includes(val as LayoutMode)) throw new SyntaxError_(`Unknown layout mode '${v.value}'.`, v.loc);
+      layout.mode = val as LayoutMode;
+    } else if (k === "direction") {
+      if (!DIRECTIONS.includes(val as LayoutDirection)) {
+        throw new SyntaxError_(`Unknown direction '${v.value}'. Use: ${DIRECTIONS.join(", ")}.`, v.loc);
       }
-      this.expectPunct(":");
-      const v = this.expectIdent(`value for '${key.value}'`);
-      const val = v.value.toLowerCase();
-      if (k === "style") {
-        if (val !== "classic" && val !== "simple") {
-          throw new SyntaxError_(`Unknown style '${v.value}'. Use classic or simple.`, v.loc);
-        }
-        layout.style = val;
-      } else if (k === "mode") {
-        if (!MODES.includes(val as LayoutMode)) throw new SyntaxError_(`Unknown layout mode '${v.value}'.`, v.loc);
-        layout.mode = val as LayoutMode;
-      } else if (k === "direction") {
-        if (!DIRECTIONS.includes(val as LayoutDirection)) {
-          throw new SyntaxError_(`Unknown direction '${v.value}'. Use: ${DIRECTIONS.join(", ")}.`, v.loc);
-        }
-        layout.direction = val as LayoutDirection;
-      } else if (k === "routing") {
-        if (!ROUTINGS.includes(val as RoutingMode)) throw new SyntaxError_(`Unknown routing '${v.value}'.`, v.loc);
-        layout.routing = val as RoutingMode;
-      } else {
-        throw new SyntaxError_(
-          `Unknown layout setting '${key.value}'. For an instance, write ${key.value} { ... }.`,
-          key.loc,
-        );
-      }
-      if (this.isPunct(";")) this.next();
+      layout.direction = val as LayoutDirection;
+    } else if (k === "routing") {
+      if (!ROUTINGS.includes(val as RoutingMode)) throw new SyntaxError_(`Unknown routing '${v.value}'.`, v.loc);
+      layout.routing = val as RoutingMode;
+    } else {
+      throw new SyntaxError_(
+        `Unknown layout setting '${key.value}'. Settings are profile, style, mode, direction and routing; ` +
+          `for an instance write ${key.value} ( ... );`,
+        key.loc,
+      );
     }
-    this.expectPunct("}");
+  }
+
+  /**
+   * VHDL-form layout block:
+   *   layout [of <name>] is
+   *       style : simple;
+   *       MCU ( size => (200, 260), row => 1 );
+   *   end [layout];
+   */
+  private parseVhdlLayout(): LayoutSpec {
+    this.expectKw("layout");
+    if (this.isKw("of")) {
+      this.next();
+      const t = this.peek();
+      if (t.kind !== "string" && t.kind !== "ident") throw new SyntaxError_(`Expected the diagram name after 'of'.`, t.loc);
+      this.next();
+    }
+    if (this.isPunct("{")) throw new SyntaxError_(`Write 'layout is ... end layout;'.`, this.peek().loc);
+    this.expectKw("is");
+    const layout = defaultLayout();
+    while (!this.isKw("end") && this.peek().kind !== "eof") {
+      try {
+        const key = this.expectIdent("layout setting or instance name");
+        if (this.isPunct("(")) {
+          layout.nodes.push(this.parseNodeAssocs(key));
+        } else if (this.isPunct(":")) {
+          this.next();
+          this.parseLayoutSetting(layout, key);
+        } else {
+          throw new SyntaxError_(
+            `Expected ':' or '(' after '${key.value}'. Write 'style : simple;' or '${key.value} ( row => 1 );'.`,
+            this.peek().loc,
+          );
+        }
+        this.expectPunct(";");
+      } catch (e) {
+        this.record(e);
+        this.synchronize(["end"]);
+      }
+    }
+    this.parseEndOf("layout");
     return layout;
+  }
+
+  /** `NAME ( key => value, ... )` */
+  private parseNodeAssocs(inst: Token): LayoutNodeSpec {
+    this.expectPunct("(");
+    const node: LayoutNodeSpec = { instance: inst.value, position: "auto", locked: false, loc: inst.loc };
+    if (!this.isPunct(")")) {
+      do {
+        if (this.isPunct(",")) this.next();
+        const key = this.expectIdent("instance setting (row, column, region, size, label, position, locked)");
+        this.expectPunct("=>", `Write ${key.value} => <value>, as in a port map.`);
+        this.parseNodeSetting(node, key);
+      } while (this.isPunct(","));
+    }
+    this.expectPunct(")", "Separate settings with ','.");
+    return node;
   }
 
   /** `left`, `top`, `center`, `top-left`, `bottom-right`, `middle-left`, ... */
@@ -422,58 +459,60 @@ class Parser {
     return r;
   }
 
-  private parseLayoutNode(inst: Token, loc: SourceLoc): LayoutNodeSpec {
-    this.expectPunct("{");
-    const node: LayoutNodeSpec = { instance: inst.value, position: "auto", locked: false, loc };
-    while (!this.isPunct("}") && this.peek().kind !== "eof") {
-      const key = this.expectIdent("node setting");
-      this.expectPunct(":");
-      const k = key.value.toLowerCase();
-      if (k === "position") {
-        if (this.isKw("auto")) {
-          this.next();
-          node.position = "auto";
-        } else {
-          const x = this.expectNumber("x coordinate");
-          this.expectPunct(",");
-          const y = this.expectNumber("y coordinate");
-          node.position = { x, y };
-        }
-      } else if (k === "label") {
-        const s = this.peek();
-        if (s.kind !== "string") throw new SyntaxError_(`Expected a quoted label, e.g. label: "Motor Drive".`, s.loc);
+  /**
+   * Value of one instance setting, after its '=>'.
+   * Pairs are written `(x, y)`.
+   */
+  private parseNodeSetting(node: LayoutNodeSpec, key: Token) {
+    const k = key.value.toLowerCase();
+    const pair = (what: string, example: string): [number, number] => {
+      this.expectPunct("(", `Write ${k} => ${example}.`);
+      const a = this.expectNumber(`${what} (first value)`);
+      this.expectPunct(",", `Write ${k} => ${example}.`);
+      const b = this.expectNumber(`${what} (second value)`);
+      this.expectPunct(")");
+      return [a, b];
+    };
+    if (k === "position") {
+      if (this.isKw("auto")) {
         this.next();
-        node.label = s.value;
-      } else if (k === "column" || k === "row") {
-        const t = this.peek();
-        const n = this.expectNumber(`${k} number`);
-        if (n < 1) throw new SyntaxError_(`'${k}' starts at 1.`, t.loc);
-        node[k] = n;
-      } else if (k === "size") {
-        if (this.peek().kind === "ident") {
-          const v = this.next();
-          const preset = SIZE_PRESETS[v.value.toLowerCase()];
-          if (!preset) throw new SyntaxError_(`Unknown size '${v.value}'. Use small, medium, large or W, H.`, v.loc);
-          node.size = { ...preset };
-        } else {
-          const w = this.expectNumber("width");
-          this.expectPunct(",", "Write size as width, height (e.g. size: 160, 120).");
-          const h = this.expectNumber("height");
-          node.size = { w, h };
-        }
-      } else if (k === "region") {
-        node.region = this.parseRegion();
-      } else if (k === "locked") {
-        const v = this.expectIdent("true or false");
-        const b = v.value.toLowerCase();
-        if (b !== "true" && b !== "false") throw new SyntaxError_(`Expected true or false.`, v.loc);
-        node.locked = b === "true";
+        node.position = "auto";
       } else {
-        throw new SyntaxError_(`Unknown node setting '${key.value}'.`, key.loc);
+        const [x, y] = pair("coordinate", "(100, 150)");
+        node.position = { x, y };
       }
-      if (this.isPunct(";")) this.next();
+    } else if (k === "label") {
+      const s = this.peek();
+      if (s.kind !== "string") throw new SyntaxError_(`Expected a quoted label, e.g. label => "Motor Drive".`, s.loc);
+      this.next();
+      node.label = s.value;
+    } else if (k === "column" || k === "row") {
+      const t = this.peek();
+      const n = this.expectNumber(`${k} number`);
+      if (n < 1) throw new SyntaxError_(`'${k}' starts at 1.`, t.loc);
+      node[k] = n;
+    } else if (k === "size") {
+      if (this.peek().kind === "ident") {
+        const v = this.next();
+        const preset = SIZE_PRESETS[v.value.toLowerCase()];
+        if (!preset) throw new SyntaxError_(`Unknown size '${v.value}'. Use small, medium, large or (W, H).`, v.loc);
+        node.size = { ...preset };
+      } else {
+        const [w, h] = pair("size", "(160, 120)");
+        node.size = { w, h };
+      }
+    } else if (k === "region") {
+      node.region = this.parseRegion();
+    } else if (k === "locked") {
+      const v = this.expectIdent("true or false");
+      const b = v.value.toLowerCase();
+      if (b !== "true" && b !== "false") throw new SyntaxError_(`Expected true or false.`, v.loc);
+      node.locked = b === "true";
+    } else {
+      throw new SyntaxError_(
+        `Unknown instance setting '${key.value}'. Use row, column, region, size, label, position or locked.`,
+        key.loc,
+      );
     }
-    this.expectPunct("}");
-    return node;
   }
 }
