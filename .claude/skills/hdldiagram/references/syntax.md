@@ -1,0 +1,224 @@
+# HDLDiagram syntax reference
+
+Contents: 1 Structure · 2 General rules · 3 Component · 4 Types and arrowheads · 5 Signal · 6 Instance and port map · 7 Library use · 8 Layout · 9 Profile · 10 Errors and fixes · 11 Cheat sheet
+
+## 1. Structure
+
+```vhdl
+diagram "Title" is                   -- name: "string" or identifier
+    component X is ... end component;  -- any number
+    signal s : std_logic;            -- any number of lines
+begin
+    U1 : X port map ( ... );         -- instances and wiring
+end diagram;
+
+layout is                            -- optional, at most one
+    profile : circuit;
+    U1 ( row => 1 );
+end layout;
+```
+
+| Part | Required | Purpose |
+|---|---|---|
+| `diagram "..." is` | yes | Opens the diagram (like `architecture ... is`) |
+| declarations (before `begin`) | no | `component`, `signal` |
+| `begin ... end diagram;` | yes | Instances and port maps |
+| `layout is ... end layout;` | no | After `end diagram;` (or among the declarations). Default: profile `system`, style `classic` |
+
+Header form `layout of <name> is` is also accepted.
+
+## 2. General rules
+
+- Keywords are case-insensitive (`BEGIN` = `begin`); names are case-sensitive (`U1` ≠ `u1`).
+- Close scopes VHDL-style: `end component;`, `end diagram;`, `end layout;`. Plain `end;` and `end component Foo;` also work.
+- Every statement ends with `;`.
+- Comments: `-- ...` and `// ...`.
+- Names: letters, digits, `_` and `-` (`axi-dma`, `U_ADC1`).
+
+## 3. Component
+
+```vhdl
+component Name is
+    symbol : amplifier;              -- optional icon from the library (before or after port)
+    port (
+        p     : in  std_logic;
+        a, b  : out std_logic_vector(7 downto 0);   -- several ports of one type
+        axi   : inout bus                           -- NO ';' after the last port
+    );
+end component;
+```
+
+- Directions: `in`, `out`, `inout`.
+- `is` after the name is optional.
+- A component without ports is fine: `component Logo is end component;`.
+- One-line form: `component Fan is port ( p, n : in std_logic ); end component;`
+- Placement on the box (left-to-right): `in` on the left, `out` on the right, `inout` on the side nearer its peer.
+
+## 4. Types and arrowheads
+
+| Type | Meaning | Drawn as |
+|---|---|---|
+| `std_logic` | single wire | thin line |
+| `std_logic_vector(a downto b)` / `(a to b)` | multi-bit value | thick line with `[a:b]` label |
+| `bus` | interface / group of signals / data flow | large hollow block arrow |
+
+Arrowheads follow port direction for every type, with nothing to configure:
+
+| Source port → destination | Result |
+|---|---|
+| `out` → `in` | one-way arrow (textbook Sensor ⇒ MCU) |
+| `inout` ↔ `inout` | heads at both ends (AXI, memory bus, I2C) |
+| `out` → several `in` | branches, a head at every receiving end |
+
+Choosing a type:
+- real single wires (clock, reset, enable) → `std_logic`
+- multi-bit data where width matters → `std_logic_vector`
+- two-way interfaces (AXI, PCIe, memory bus) → `bus` on `inout` ports
+- textbook flow arrows (Sensor ⇒ MCU ⇒ Display) → `bus` from `out` to `in`
+
+Compatibility:
+- Port and signal must be the same type (`bus` only with `bus`).
+- An untyped signal takes the type of the first connected port; another port of a different type is an error.
+- Vector widths must match.
+- Library analog pins (e.g. `opamp.in_p`) take `std_logic`.
+- Library vector pins without a width (e.g. `adc.dout`) accept any width.
+- `flow` was removed; it now gives an error telling you to use `bus`.
+
+## 5. Signal
+
+```vhdl
+signal name : type;
+signal a, b, c : type;
+signal name;                 -- untyped: type from the connected ports (std_logic if unconnected)
+```
+
+- Declared before `begin`, used in port maps.
+- A signal connected to exactly one instance is drawn as a pentagon terminal at the diagram edge (good for external `clk`, `reset_n`, inputs and outputs).
+
+## 6. Instance and port map
+
+```vhdl
+U_NAME : ComponentName port map (
+    port1 => signal1,
+    port2 => signal2
+);
+U2 : component ComponentName port map ( a => s );   -- VHDL 'component' prefix allowed
+```
+
+- Pairs separated by `,` (not `;`).
+- Ports may be left unmapped; an unmapped `in` port of a user component gives a warning.
+- `generic map` is not supported.
+
+## 7. Library use
+
+Library entries only provide an icon; every component is a rectangle with the icon inside.
+
+1. Recommended: own component with `symbol : <name>;`. Your own port names, counts and directions. Library names (`amplifier`, `filter-lp`, `gate-and`) or short icon names (`and`, `opamp`) work. System & FPGA entries have no icon.
+2. Shortcut: instantiate the library name directly, with the library's own port names: `U_LNA : amplifier port map ( in => rf_in, out => rf_amp );`. A wrong port name gives an error listing the valid ones. A user component with the same name as a library entry wins (with a warning).
+
+See `library.md` for names and ports.
+
+## 8. Layout
+
+Two kinds of entry in one block:
+- diagram settings: `name : value;`
+- per instance: `INSTANCE ( key => value, ... );`
+
+```vhdl
+layout is
+    profile   : system;          -- system (default) | circuit | fpga
+    style     : classic;         -- classic (default) | simple
+    mode      : hybrid;          -- auto | hybrid (default) | manual
+    direction : left-to-right;   -- left-to-right | right-to-left | top-to-bottom | bottom-to-top
+    routing   : orthogonal;      -- orthogonal (default) | straight | polyline
+
+    U_ADC ( position => (100, 150), locked => true, label => "ADC 12-bit" );
+    PRESSURE ( row => 1 );
+    PSU      ( region => bottom-left );
+    USB      ( column => 3 );
+    MCU      ( size => (200, 260) );
+    LCD      ( size => large );
+end layout;
+```
+
+| Setting | Values | Meaning |
+|---|---|---|
+| `profile` | `system`, `circuit`, `fpga` | colour scheme |
+| `style` | `classic`, `simple` | classic = instance name, type, port names, wire labels; simple = centred label only, textbook look |
+| `mode` | `auto`, `hybrid`, `manual` | auto ignores `position`; hybrid/manual use it and auto-place the rest |
+| `direction` | 4 directions | main flow direction |
+| `routing` | `orthogonal`, `straight`, `polyline` | wire routing |
+
+Per-instance keys:
+
+| Key | Values | Meaning |
+|---|---|---|
+| `label` | `"text"` | box label (simple style shows it centred) |
+| `column` | 1, 2, 3… | column along the flow (1 = first) |
+| `row` | 1, 2, 3… | order within the column (1 = top in left-to-right) |
+| `region` | `left`/`center`/`right` and/or `top`/`middle`/`bottom`, e.g. `top-left` | screen position: left = first column, right = last, top/bottom = ends of the column |
+| `size` | `(W, H)` or `small`/`medium`/`large` | minimum size; grows for many ports |
+| `position` | `(x, y)` or `auto` | absolute position (hybrid/manual) |
+| `locked` | `true`/`false` | keep the position |
+
+Rules: `column`/`row` override the matching part of `region`; `position` overrides column/row/region (warning); `region` is screen-based (left stays left even for right-to-left); pairs like `(W, H)` need parentheses.
+
+Simple style: label = `label` or the instance name with `_` → space (`MOTOR_DRIVE` → "MOTOR DRIVE"); no port names or wire labels; unconnected ports hidden; arrows kept straight where possible; library icons drawn above the label.
+
+## 9. Profile
+
+| Profile | For |
+|---|---|
+| `system` | system block diagrams (default) |
+| `circuit` | circuit / analog block diagrams |
+| `fpga` | FPGA / RTL block diagrams |
+
+It only changes colours and presentation, never the language rules. It is a layout setting: writing `profile` among the declarations is an error.
+
+## 10. Errors and fixes
+
+| Message | Cause | Fix |
+|---|---|---|
+| `Expected 'is' after the diagram name` | old brace form `diagram "T" {` | use `diagram "T" is ... begin ... end diagram;` |
+| `Remove the ';' after the last port declaration.` | `;` before `)` | delete it |
+| `Signal 'x' is not declared.` | missing declaration | add `signal x;` |
+| `Unknown component 'X'.` | not declared and not in the library | declare it or fix the name |
+| `Component 'X' has no port 'p'.` | wrong port name | the message lists valid ports |
+| `Type mismatch on U1.p ...` | type/width differs (may say "type taken from U2.q") | fix the signal or port type, or leave the signal untyped |
+| `Port 'p' is mapped more than once` | duplicate pair | remove one |
+| `Signal 'x' has multiple drivers` (warning) | several `out` drive a non-bus signal | check wiring |
+| `Input port U1.p is not connected.` (warning) | unmapped `in` | connect it or accept |
+| `Signal 'x' is declared but not connected.` (warning) | unused signal | remove or connect |
+| `'generic map' is not supported yet` | generics | remove |
+| `'profile' is a layout setting` | profile in declarations | move into `layout is ... end layout;` |
+| `'flow' was removed. Use bus...` | old type | use `bus` |
+| `Expected ':' or '(' after 'X'` | malformed layout line | `style : simple;` or `X ( row => 1 );` |
+| `Unknown region '...'` | misspelt or same axis twice (`top-bottom`) | combine left/center/right with top/middle/bottom |
+| `Unknown symbol 'x'` | not a library icon | message lists valid symbols |
+| `... has a position; column, row and region are ignored` (warning) | both given | use one |
+
+## 11. Cheat sheet
+
+```vhdl
+diagram "T" is
+    component C is port ( a : in T; b : out T ); end component;
+    component D is
+        symbol : amplifier;
+        port ( x : in T; y : out T );
+    end component;
+    signal s : std_logic;                 -- std_logic | std_logic_vector(7 downto 0) | bus
+    signal f;                             -- untyped: from ports
+begin
+    U1 : C port map ( a => s1, b => s2 );
+end diagram;
+
+layout is
+    profile   : system;                   -- system | circuit | fpga
+    style     : simple;                   -- classic | simple
+    mode      : hybrid;                   -- auto | hybrid | manual
+    direction : left-to-right;
+    routing   : orthogonal;               -- orthogonal | straight | polyline
+    U1 ( position => (100, 50), locked => true, label => "Text" );
+    U2 ( column => 2, row => 1, region => top-left, size => (160, 120) );
+end layout;
+```
