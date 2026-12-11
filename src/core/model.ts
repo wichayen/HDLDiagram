@@ -144,6 +144,8 @@ export const SIZE_PRESETS: Record<string, { w: number; h: number }> = {
 export type DiagramStyle = "classic" | "simple";
 
 export interface LayoutSpec {
+  /** Colour/presentation profile; copied to Diagram.profile (default system). */
+  profile?: Profile;
   style: DiagramStyle;
   mode: LayoutMode;
   direction: LayoutDirection;

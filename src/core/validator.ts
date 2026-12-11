@@ -124,7 +124,7 @@ export function validate(d: Diagram): ValidationResult {
       if (!port) {
         const known = comp.ports.map((p) => p.name).join(", ") || "(none)";
         const hint = comp.builtin
-          ? ` To name ports freely, declare your own component with 'symbol: ${comp.name}'.`
+          ? ` To name ports freely, declare your own component with 'symbol : ${comp.name};'.`
           : "";
         err(`Component '${comp.name}' has no port '${a.port}'. Available ports: ${known}.${hint}`, a.portLoc);
       }

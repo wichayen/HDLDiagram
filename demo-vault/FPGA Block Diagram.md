@@ -1,6 +1,6 @@
 # FPGA Block Diagram — SDR Receiver on a Zynq-class SoC FPGA
 
-An example **FPGA Block Diagram** (`profile: fpga`) written in HDLDiagram.
+An example **FPGA Block Diagram** (`profile : fpga;` in the layout block) written in HDLDiagram.
 
 It shows the IP blocks inside the FPGA, the sample-data path with its bit widths, and the AXI interconnect to the processor system and DDR memory.
 
@@ -17,9 +17,7 @@ It shows the IP blocks inside the FPGA, the sample-data path with its bit widths
 ## Receiver data path
 
 ```hdldiagram
-diagram "SDR Receiver - FPGA Architecture" {
-    profile: fpga
-
+diagram "SDR Receiver - FPGA Architecture" is
     // ---------- Programmable logic (PL) ----------
     component LVDS_ADC_Rx is
         port (
@@ -27,7 +25,7 @@ diagram "SDR Receiver - FPGA Architecture" {
             lvds    : in  bus;
             samples : out std_logic_vector(13 downto 0)
         );
-    end;
+    end component;
 
     component DDC_NCO_Mixer is
         port (
@@ -36,7 +34,7 @@ diagram "SDR Receiver - FPGA Architecture" {
             cfg     : in  bus;
             iq_out  : out std_logic_vector(31 downto 0)
         );
-    end;
+    end component;
 
     component CIC_Decimator is
         port (
@@ -44,7 +42,7 @@ diagram "SDR Receiver - FPGA Architecture" {
             din  : in  std_logic_vector(31 downto 0);
             dout : out std_logic_vector(31 downto 0)
         );
-    end;
+    end component;
 
     component FIR_Compensator is
         port (
@@ -52,7 +50,7 @@ diagram "SDR Receiver - FPGA Architecture" {
             din    : in  std_logic_vector(31 downto 0);
             m_axis : out bus
         );
-    end;
+    end component;
 
     component AXI_Interconnect is
         port (
@@ -60,7 +58,7 @@ diagram "SDR Receiver - FPGA Architecture" {
             m_axi_ddc : out   bus;
             m_axi_dma : inout bus
         );
-    end;
+    end component;
 
     // ---------- Processing system (PS) ----------
     component Zynq_PS is
@@ -71,7 +69,7 @@ diagram "SDR Receiver - FPGA Architecture" {
             ddr      : inout bus;
             eth      : inout bus
         );
-    end;
+    end component;
 
     // ---------- Signals ----------
     signal ref_clk    : std_logic;
@@ -93,55 +91,57 @@ diagram "SDR Receiver - FPGA Architecture" {
     signal hp_axi     : bus;   // DMA to PS high-performance port
     signal ddr_if     : bus;
     signal eth_if     : bus;
+begin
+    U_PLL : pll
+        port map (
+            clk_in   => ref_clk,
+            reset    => ext_rst,
+            clk_out0 => dsp_clk,
+            clk_out1 => axi_clk,
+            locked   => pll_locked
+        );
 
-    begin
-        U_PLL : pll
-            port map (
-                clk_in   => ref_clk,
-                reset    => ext_rst,
-                clk_out0 => dsp_clk,
-                clk_out1 => axi_clk,
-                locked   => pll_locked
-            );
+    U_LVDS : LVDS_ADC_Rx
+        port map ( clk => dsp_clk, lvds => adc_lvds, samples => adc_iq_raw );
 
-        U_LVDS : LVDS_ADC_Rx
-            port map ( clk => dsp_clk, lvds => adc_lvds, samples => adc_iq_raw );
+    U_DDC : DDC_NCO_Mixer
+        port map ( clk => dsp_clk, din => adc_iq_raw, cfg => ddc_cfg, iq_out => ddc_iq );
 
-        U_DDC : DDC_NCO_Mixer
-            port map ( clk => dsp_clk, din => adc_iq_raw, cfg => ddc_cfg, iq_out => ddc_iq );
+    U_CIC : CIC_Decimator
+        port map ( clk => dsp_clk, din => ddc_iq, dout => cic_iq );
 
-        U_CIC : CIC_Decimator
-            port map ( clk => dsp_clk, din => ddc_iq, dout => cic_iq );
+    U_FIR : FIR_Compensator
+        port map ( clk => dsp_clk, din => cic_iq, m_axis => iq_stream );
 
-        U_FIR : FIR_Compensator
-            port map ( clk => dsp_clk, din => cic_iq, m_axis => iq_stream );
+    U_DMA : axi-dma
+        port map (
+            clk        => axi_clk,
+            reset_n    => pll_locked,
+            s_axis     => iq_stream,
+            s_axi_lite => dma_ctrl,
+            m_axi      => hp_axi,
+            irq        => dma_irq
+        );
 
-        U_DMA : axi-dma
-            port map (
-                clk        => axi_clk,
-                reset_n    => pll_locked,
-                s_axis     => iq_stream,
-                s_axi_lite => dma_ctrl,
-                m_axi      => hp_axi,
-                irq        => dma_irq
-            );
+    U_IC : AXI_Interconnect
+        port map ( s_axi => gp_axi, m_axi_ddc => ddc_cfg, m_axi_dma => dma_ctrl );
 
-        U_IC : AXI_Interconnect
-            port map ( s_axi => gp_axi, m_axi_ddc => ddc_cfg, m_axi_dma => dma_ctrl );
+    U_PS : Zynq_PS
+        port map (
+            dma_irq  => dma_irq,
+            m_axi_gp => gp_axi,
+            s_axi_hp => hp_axi,
+            ddr      => ddr_if,
+            eth      => eth_if
+        );
 
-        U_PS : Zynq_PS
-            port map (
-                dma_irq  => dma_irq,
-                m_axi_gp => gp_axi,
-                s_axi_hp => hp_axi,
-                ddr      => ddr_if,
-                eth      => eth_if
-            );
+    U_DDR : memory
+        port map ( data => ddr_if );
+end diagram;
 
-        U_DDR : memory
-            port map ( data => ddr_if );
-    end;
-}
+layout is
+    profile : fpga;
+end layout;
 ```
 
 ## Reading the diagram

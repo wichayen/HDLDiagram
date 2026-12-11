@@ -1,9 +1,65 @@
 # คู่มือการใช้งาน Syntax ของ HDLDiagram
 
-HDLDiagram ใช้ภาษาที่ได้แรงบันดาลใจจาก VHDL เพื่อวาด Block Diagram (System / Circuit / FPGA) ใน Obsidian
-แนวคิดหลัก: **ประกาศ component → ประกาศ signal → ต่อสาย (port map) → ปรับ layout** แล้วปลั๊กอินจะจัดวางและเดินสายให้อัตโนมัติ
+HDLDiagram ใช้ภาษาที่เขียนเหมือน **VHDL architecture** เพื่อวาด Block Diagram (System / Circuit / FPGA) ใน Obsidian
+แนวคิดหลัก: **ประกาศ component และ signal → `begin` ต่อสาย (port map) → `end diagram;` → ปรับ layout (ไม่บังคับ)** แล้วปลั๊กอินจะจัดวางและเดินสายให้อัตโนมัติ
+
+ถ้าเขียน VHDL เป็น จะคุ้นเกือบทั้งหมด: `is ... begin ... end`, `end component;`, `port map ( a => b )`, comment `--`
 
 > เอกสารอ้างอิงฉบับเต็ม (ภาษาอังกฤษ): `Obsidian_Plugin_Spec_v0.3.md`
+
+---
+
+## 0. ติดตั้ง Plugin
+
+HDLDiagram ยังไม่อยู่ใน Community Plugins ของ Obsidian จึงติดตั้งจาก GitHub repository โดยตรง
+(ด้านล่างใช้ `<owner>/HDLDiagram` แทนชื่อ repository จริง)
+
+**สิ่งที่ต้องมี:** Obsidian 1.4 ขึ้นไป (desktop) และ repository ต้องมี **GitHub Release** ที่แนบไฟล์ `main.js`, `manifest.json`, `styles.css`
+
+### 0.1 ผ่าน BRAT (แนะนำ อัปเดตอัตโนมัติ)
+
+BRAT เป็น community plugin สำหรับติดตั้ง plugin ที่ยังไม่อยู่ใน store จาก GitHub
+
+1. **Settings → Community plugins** → ถ้ายังเป็น Restricted mode ให้กด **Turn on community plugins**
+2. **Browse** → ค้นหา **BRAT** (Obsidian42 - BRAT) → **Install** → **Enable**
+3. `Ctrl+P` → **BRAT: Add a beta plugin for testing**
+4. ใส่ `https://github.com/<owner>/HDLDiagram` → **Add Plugin**
+5. กลับไปที่ **Community plugins** → เปิดสวิตช์ **HDLDiagram**
+
+อัปเดต: `Ctrl+P` → **BRAT: Check for updates to all beta plugins** (หรือเปิด auto-update ใน settings ของ BRAT)
+
+> ถ้า repository เป็น private ต้องใส่ GitHub personal access token (สิทธิ์อ่าน repo) ใน settings ของ BRAT
+
+### 0.2 ดาวน์โหลดจาก GitHub Release เอง
+
+1. เปิด `https://github.com/<owner>/HDLDiagram/releases` → เลือก release ล่าสุด
+2. ดาวน์โหลด `main.js`, `manifest.json`, `styles.css`
+3. สร้างโฟลเดอร์ `<vault>/.obsidian/plugins/hdldiagram/` แล้ววางทั้ง 3 ไฟล์ (โฟลเดอร์ `.obsidian` เป็น hidden folder)
+4. Reload Obsidian (`Ctrl+P` → "Reload app without saving") → **Settings → Community plugins** → เปิด **HDLDiagram**
+
+อัปเดต: ดาวน์โหลดไฟล์จาก release ใหม่มาทับ แล้ว reload
+
+### 0.3 Build จาก source (สำหรับนักพัฒนา)
+
+ต้องมี Node.js 18 ขึ้นไป
+
+```powershell
+git clone https://github.com/<owner>/HDLDiagram.git
+```
+
+```powershell
+cd HDLDiagram; npm install; npm run build
+```
+
+```powershell
+node scripts/install-demo.mjs "D:\path\to\MyVault"
+```
+
+script จะคัดลอกไฟล์ไปที่ `<vault>/.obsidian/plugins/hdldiagram/` และเปิดใช้งานให้ (ไม่ใส่ path จะติดตั้งลง `demo-vault` ในโปรเจกต์)
+
+### 0.4 ทดสอบว่าใช้ได้
+
+สร้าง code block `hdldiagram` ในโน้ต แล้วเปิด Reading View หรือ Live Preview ถ้าเห็นไดอะแกรมแทนข้อความ แสดงว่าติดตั้งสำเร็จ
 
 ---
 
@@ -13,89 +69,90 @@ HDLDiagram ใช้ภาษาที่ได้แรงบันดาลใ
 
 ````text
 ```hdldiagram
-diagram "ชื่อไดอะแกรม" {
-    ...
-}
+diagram "ชื่อไดอะแกรม" is
+    ...            -- ส่วนประกาศ
+begin
+    ...            -- ส่วนต่อสาย
+end diagram;
 ```
 ````
 
 ตัวอย่างที่เล็กที่สุด:
 
 ```hdldiagram
-diagram "Hello HDLDiagram" {
+diagram "Hello HDLDiagram" is
     component Sensor is
         port ( data : out std_logic );
-    end;
+    end component;
 
     component MCU is
         port ( din : in std_logic );
-    end;
+    end component;
 
     signal s_data : std_logic;
-
-    begin
-        U_SENSOR : Sensor port map ( data => s_data );
-        U_MCU    : MCU    port map ( din  => s_data );
-    end;
-}
+begin
+    U_SENSOR : Sensor port map ( data => s_data );
+    U_MCU    : MCU    port map ( din  => s_data );
+end diagram;
 ```
 
 ---
 
 ## 2. โครงสร้างไฟล์
 
-```text
-diagram "Title" {
-    profile: system            // (ไม่บังคับ) system | circuit | fpga
+```vhdl
+diagram "Title" is
+    component X is ... end component;  -- ประกาศ component (กี่ตัวก็ได้)
+    signal s : std_logic;            -- ประกาศ signal (กี่บรรทัดก็ได้)
+begin                                -- ส่วนสร้าง instance และต่อสาย
+    U1 : X port map ( ... );
+end diagram;
 
-    component ... end;         // ประกาศ component (กี่ตัวก็ได้)
-    signal ...;                // ประกาศ signal (กี่บรรทัดก็ได้)
-
-    begin                      // ส่วนสร้าง instance และต่อสาย
-        ...
-    end;
-
-    layout { ... }             // (ไม่บังคับ) การจัดวาง
-}
+layout is                            -- (ไม่บังคับ) การจัดวาง
+    profile : circuit;               -- system (ค่าเริ่มต้น) | circuit | fpga
+    style   : simple;
+    U1 ( row => 1 );
+end layout;
 ```
 
 | ส่วน | บังคับไหม | หน้าที่ |
 |---|---|---|
-| `diagram "..." { }` | บังคับ | ครอบทั้งไดอะแกรม ต้องมีชื่อเป็น string |
-| `profile:` | ไม่บังคับ (ค่าเริ่มต้น `system`) | โทนสี/สไตล์ของไดอะแกรม |
-| `component` | ตามต้องการ | นิยาม block และ port |
-| `signal` | ตามต้องการ | นิยามเส้นสัญญาณและชนิดของมัน |
-| `begin ... end;` | ตามต้องการ | วาง instance และต่อ port เข้ากับ signal |
-| `layout { }` | ไม่บังคับ | ทิศทาง, สไตล์, ตำแหน่ง, label |
+| `diagram "..." is` | บังคับ | เปิดไดอะแกรม (เหมือน `architecture ... is`) ชื่อเป็น string หรือ identifier ก็ได้ |
+| ส่วนประกาศ (ก่อน `begin`) | — | `component`, `signal` |
+| `begin ... end diagram;` | บังคับ | วาง instance และต่อ port เข้ากับ signal |
+| `layout is ... end layout;` | ไม่บังคับ | อยู่หลัง `end diagram;` (หรือในส่วนประกาศก็ได้) กำหนด profile ทิศทาง สไตล์ ตำแหน่ง label (ไม่ใส่ = profile `system`, style `classic`) |
 
 ### กฎทั่วไป
 
 - **Keyword ไม่สนตัวพิมพ์เล็ก/ใหญ่** (`BEGIN` = `begin`) แต่ **ชื่อสนตัวพิมพ์** (`U1` ≠ `u1`)
-- ปิดทุก scope ด้วย `end;` (ห้ามใช้ `end component;` แบบ VHDL)
-- Comment ได้ 2 แบบ: `// ...` และ `-- ...`
+- ปิด scope แบบ VHDL: `end component;`, `end diagram;`, `end layout;` (จะเขียนแค่ `end;` หรือใส่ชื่อต่อท้ายแบบ `end component Foo;` ก็ได้)
+- ทุกประโยคปิดด้วย `;`
+- Comment ได้ 2 แบบ: `-- ...` (แบบ VHDL) และ `// ...`
 - ชื่อใช้ตัวอักษร ตัวเลข `_` และ `-` ได้ (เช่น `axi-dma`, `U_ADC1`)
 
 ---
 
 ## 3. Component
 
-```text
+```vhdl
 component ชื่อ is
+    symbol : amplifier;              -- (ไม่บังคับ) icon จาก library
     port (
         ชื่อport : ทิศทาง ชนิด;
-        ชื่อ1, ชื่อ2 : ทิศทาง ชนิด      // ประกาศหลาย port ชนิดเดียวกันในบรรทัดเดียว
+        ชื่อ1, ชื่อ2 : ทิศทาง ชนิด      -- ประกาศหลาย port ชนิดเดียวกันในบรรทัดเดียว
     );
-end;
+end component;
 ```
 
 - **ทิศทาง (direction)**: `in`, `out`, `inout`
 - port สุดท้าย **ห้ามมี `;`** ก่อน `)` (เหมือน VHDL)
-- component ที่ไม่มี port ก็ได้: `component Logo is end;`
-- ใส่ `symbol: <ชื่อ library>` เพื่อแสดง icon ในกล่อง เช่น `symbol: amplifier` (ดูหัวข้อ 7)
+- `is` หลังชื่อ component ใส่หรือไม่ใส่ก็ได้ (เหมือน VHDL)
+- component ที่ไม่มี port ก็ได้: `component Logo is end component;`
+- `symbol : <ชื่อ library>;` แสดง icon ในกล่อง (ดูหัวข้อ 7)
 
 ตัวอย่าง:
 
-```text
+```vhdl
 component FIR_Filter is
     port (
         clk     : in  std_logic;
@@ -104,7 +161,7 @@ component FIR_Filter is
         dout    : out std_logic_vector(15 downto 0);
         axi     : inout bus
     );
-end;
+end component;
 ```
 
 ตำแหน่งของ port บน block: `in` อยู่ฝั่งซ้าย, `out` อยู่ฝั่งขวา (เมื่อ direction เป็น left-to-right) ส่วน `inout` จะถูกวางฝั่งที่ใกล้ปลายทางมากกว่า
@@ -120,9 +177,9 @@ end;
 | `bus` | กลุ่มสัญญาณ / interface (AXI, SPI, ...) | เส้นคู่ | **ทั้งสองปลายเสมอ** |
 | `flow` *(Proposed)* | การไหลของข้อมูล/หน้าที่แบบทางเดียว | ลูกศรกลวงขนาดใหญ่ | **เฉพาะปลายที่รับ** |
 
-```text
+```vhdl
 signal clk        : std_logic;
-signal adc_data   : std_logic_vector(11 downto 0);   // หรือ (0 to 11)
+signal adc_data   : std_logic_vector(11 downto 0);   -- หรือ (0 to 11)
 signal axi_ctrl   : bus;
 signal sensor_out : flow;
 ```
@@ -145,21 +202,21 @@ signal sensor_out : flow;
 
 ## 5. Signal
 
-```text
+```vhdl
 signal ชื่อ : ชนิด;
 signal ชื่อ1, ชื่อ2, ชื่อ3 : ชนิด;
 ```
 
-- ต้องประกาศ signal ก่อนนำไปใช้ใน `port map`
+- ประกาศในส่วนประกาศ (ก่อน `begin`) แล้วนำไปใช้ใน `port map`
 - signal ที่ต่ออยู่กับ **instance เดียว** จะถูกวาดเป็น **terminal (ป้ายรูปห้าเหลี่ยม)** ที่ขอบไดอะแกรม เหมาะกับสัญญาณที่มาจาก/ไปภายนอก เช่น `clk`, `reset_n`
 
 ---
 
 ## 6. Instance และ Port map
 
-เขียนอยู่ระหว่าง `begin` และ `end;`
+เขียนอยู่ระหว่าง `begin` และ `end diagram;`
 
-```text
+```vhdl
 ชื่อinstance : ชื่อcomponent port map (
     port1 => signal1,
     port2 => signal2
@@ -167,13 +224,13 @@ signal ชื่อ1, ชื่อ2, ชื่อ3 : ชนิด;
 ```
 
 - คั่นแต่ละคู่ด้วย `,` (ไม่ใช่ `;`)
-- เขียนชื่อ component ต่อจาก `:` ได้เลย (ไม่ต้องมี `component` หรือ `entity`)
+- เขียนชื่อ component ต่อจาก `:` ได้เลย หรือใส่ `component` นำหน้าแบบ VHDL ก็ได้: `U1 : component FIR_Filter port map (...);`
 - port ไม่จำเป็นต้องต่อทุกตัว แต่ถ้า port `in` ของ component ที่ประกาศเองไม่ถูกต่อ จะได้ warning
 - `generic map` ยังไม่รองรับ (แผน Phase 2)
 
 ตัวอย่าง:
 
-```text
+```vhdl
 begin
     U_ADC : ADC_Ctrl port map ( clk => clk, dout => adc_data );
     U_FIR : FIR_Filter
@@ -184,7 +241,7 @@ begin
             dout    => fir_out,
             axi     => axi_ctrl
         );
-end;
+end diagram;
 ```
 
 ---
@@ -195,33 +252,33 @@ Library ทำหน้าที่ให้ **icon (รูปสัญลัก
 
 ### 7.1 ตั้งชื่อ port เอง + ใช้ icon จาก library (แนะนำ)
 
-ประกาศ component ตามปกติ แล้วเพิ่มบรรทัด `symbol:` ตั้งชื่อ จำนวน และทิศทางของ port ได้อิสระ ไม่ต้องจำ port ของ library
+ประกาศ component ตามปกติ แล้วเพิ่มบรรทัด `symbol : <ชื่อ>;` ตั้งชื่อ จำนวน และทิศทางของ port ได้อิสระ ไม่ต้องจำ port ของ library
 
-```text
+```vhdl
 component Pre_Amp is
-    symbol: amplifier                 -- ยืมแค่ icon
+    symbol : amplifier;               -- ยืมแค่ icon
     port (
         mic      : in  std_logic;     -- ชื่อ/จำนวน port ตั้งเอง
         gain     : in  std_logic;
         line_out : out std_logic
     );
-end;
+end component;
 ```
 
-- ใส่ `symbol:` ก่อนหรือหลัง `port (...)` ก็ได้
+- ใส่ `symbol` ก่อนหรือหลัง `port (...)` ก็ได้
 - ใช้ชื่อ library (`amplifier`, `filter-lp`, `gate-and`) หรือชื่อสั้น (`and`, `opamp`) ได้
-- กลุ่ม System & FPGA (`cpu`, `fpga`, ...) ไม่มี icon จึงใช้กับ `symbol:` ไม่ได้
+- กลุ่ม System & FPGA (`cpu`, `fpga`, ...) ไม่มี icon จึงใช้กับ `symbol` ไม่ได้
 
 ### 7.2 ใช้ตรง ๆ แบบไม่ประกาศ (ทางลัด)
 
 เขียนชื่อ library ต่อจาก instance ได้เลย แต่ต้องใช้ **ชื่อ port ตามค่าเริ่มต้น** ในตารางด้านล่าง
 
-```text
+```vhdl
 U_LNA : amplifier port map ( in => rf_in, out => rf_amp );
 ```
 
 - ไม่จำเป็นต้องต่อครบทุก port (port ที่ไม่ต่อจะแสดงเป็นสีจาง)
-- ถ้าชื่อ port ผิด error จะบอกรายชื่อ port ที่มี และแนะนำให้ใช้ `symbol:` แทน
+- ถ้าชื่อ port ผิด error จะบอกรายชื่อ port ที่มี และแนะนำให้ใช้ `symbol` แทน
 - ถ้าประกาศ component ชื่อซ้ำกับ library ตัวที่ประกาศเองจะถูกใช้แทน (พร้อม warning)
 - ชื่อ **signal** ตั้งได้อิสระ ไม่ต้องเหมือนชื่อ port
 
@@ -253,18 +310,20 @@ U_LNA : amplifier port map ( in => rf_in, out => rf_amp );
 ตัวอย่าง (Circuit):
 
 ```hdldiagram
-diagram "Signal chain" {
-    profile: circuit
+diagram "Signal chain" is
     signal v_in, v_amp, v_filt : std_logic;
     signal clk : std_logic;
     signal code : std_logic_vector(11 downto 0);
-    begin
-        S1   : sensor     port map ( out => v_in );
-        AMP  : amplifier  port map ( in => v_in,  out => v_amp );
-        LPF  : filter-lp  port map ( in => v_amp, out => v_filt );
-        ADC1 : adc        port map ( ain => v_filt, clk => clk, dout => code );
-    end;
-}
+begin
+    S1   : sensor     port map ( out => v_in );
+    AMP  : amplifier  port map ( in => v_in,  out => v_amp );
+    LPF  : filter-lp  port map ( in => v_amp, out => v_filt );
+    ADC1 : adc        port map ( ain => v_filt, clk => clk, dout => code );
+end diagram;
+
+layout is
+    profile : circuit;
+end layout;
 ```
 
 ดูภาพสัญลักษณ์ทั้งหมดได้ที่โน้ต **Component Library**
@@ -273,23 +332,26 @@ diagram "Signal chain" {
 
 ## 8. Layout
 
-```text
-layout {
-    style: classic              // classic (ค่าเริ่มต้น) | simple
-    mode: hybrid                // auto | hybrid (ค่าเริ่มต้น) | manual
-    direction: left-to-right    // left-to-right | right-to-left | top-to-bottom | bottom-to-top
-    routing: orthogonal         // orthogonal (ค่าเริ่มต้น) | straight | polyline
+เขียนต่อจาก `end diagram;` (หรือในส่วนประกาศก่อน `begin` ก็ได้) มี 2 แบบในบล็อกเดียวกัน:
 
-    U_ADC {
-        position: 100, 150      // พิกัด x, y (pixel) หรือ auto
-        locked: true
-        label: "ADC 12-bit"     // ข้อความที่แสดง (ใช้กับ style: simple)
-    }
-}
+- **ค่าของทั้งไดอะแกรม**: `ชื่อ : ค่า;`
+- **ค่าราย instance**: `ชื่อinstance ( ชื่อ => ค่า, ... );` (เขียนเหมือน port map)
+
+```vhdl
+layout is
+    profile   : system;            -- system (ค่าเริ่มต้น) | circuit | fpga
+    style     : classic;           -- classic (ค่าเริ่มต้น) | simple
+    mode      : hybrid;            -- auto | hybrid (ค่าเริ่มต้น) | manual
+    direction : left-to-right;     -- left-to-right | right-to-left | top-to-bottom | bottom-to-top
+    routing   : orthogonal;        -- orthogonal (ค่าเริ่มต้น) | straight | polyline
+
+    U_ADC ( position => (100, 150), locked => true, label => "ADC 12-bit" );
+end layout;
 ```
 
 | Setting | ค่า | ความหมาย |
 |---|---|---|
+| `profile` | `system` (ค่าเริ่มต้น), `circuit`, `fpga` | โทนสีของไดอะแกรม (ดูหัวข้อ 9) |
 | `style` | `classic`, `simple` | `classic` = มุมมองวิศวกรรม (ชื่อ instance, ชนิด, ชื่อ port, ป้ายสาย) / `simple` = กล่องมีข้อความกลางกล่องอย่างเดียว แบบ textbook |
 | `mode` | `auto`, `hybrid`, `manual` | `auto` ไม่สนใจ `position` / `hybrid`, `manual` ใช้ `position` ที่กำหนด ส่วนที่เหลือจัดอัตโนมัติ |
 | `direction` | 4 ทิศ | ทิศการไหลหลักของไดอะแกรม |
@@ -297,30 +359,29 @@ layout {
 
 หมายเหตุ:
 
-- การตั้งค่าราย instance ให้เขียน **ชื่อ instance ตามด้วย `{ }`** ได้เลย เช่น `MCU { size: large }` (แบบเดิม `node MCU { ... }` ยังใช้ได้)
 - เมื่อมี instance ที่กำหนด `position` สายจะถูกเดินใหม่แบบ orthogonal อย่างง่าย อาจไม่สวยเท่าแบบอัตโนมัติ
-- icon ของ library แสดงได้ทุกทิศ และใน `style: simple` จะแสดง icon เหนือ label
+- icon ของ library แสดงได้ทุกทิศ และใน `style : simple` จะแสดง icon เหนือ label
 
 ### กำหนดตำแหน่งคร่าว ๆ และขนาด *(Proposed)*
 
 ไม่ต้องใส่พิกัด บอกแค่ "ประมาณไหน" แล้วปลั๊กอินจัดสายและระยะห่างให้เอง
 
-```text
-layout {
-    PRESSURE { row: 1 }                // บนสุดของคอลัมน์
-    PSU      { region: bottom-left }   // คอลัมน์แรก ล่างสุด
-    USB      { column: 3 }             // คอลัมน์ที่ 3
-    MCU      { size: 200, 260 }        // กว้าง, สูง ขั้นต่ำ (pixel)
-    LCD      { size: large }           // small | medium | large
-}
+```vhdl
+layout is
+    PRESSURE ( row => 1 );                 -- บนสุดของคอลัมน์
+    PSU      ( region => bottom-left );    -- คอลัมน์แรก ล่างสุด
+    USB      ( column => 3 );              -- คอลัมน์ที่ 3
+    MCU      ( size => (200, 260) );       -- กว้าง, สูง ขั้นต่ำ (pixel)
+    LCD      ( size => large );            -- small | medium | large
+end layout;
 ```
 
 | Setting | ค่า | ความหมาย |
 |---|---|---|
-| `column` | 1, 2, 3, ... | คอลัมน์ตามทิศการไหล (1 = คอลัมน์แรก) นับจากการจัดอัตโนมัติ |
-| `row` | 1, 2, 3, ... | ลำดับภายในคอลัมน์ (1 = บนสุด ในไดอะแกรม left-to-right) |
-| `region` | `left`, `center`, `right`, `top`, `middle`, `bottom` หรือคู่ เช่น `top-left`, `bottom-right` | ตำแหน่งบนจอ: `left` = คอลัมน์แรก, `center` = คอลัมน์กลาง, `right` = คอลัมน์สุดท้าย, `top`/`bottom` = บน/ล่างสุดในคอลัมน์ |
-| `size` | `W, H` หรือ `small` / `medium` / `large` | ขนาด **ขั้นต่ำ** ถ้ามี port เยอะ กล่องจะขยายเองได้ |
+| `column =>` | 1, 2, 3, ... | คอลัมน์ตามทิศการไหล (1 = คอลัมน์แรก) นับจากการจัดอัตโนมัติ |
+| `row =>` | 1, 2, 3, ... | ลำดับภายในคอลัมน์ (1 = บนสุด ในไดอะแกรม left-to-right) |
+| `region =>` | `left`, `center`, `right`, `top`, `middle`, `bottom` หรือคู่ เช่น `top-left`, `bottom-right` | ตำแหน่งบนจอ: `left` = คอลัมน์แรก, `center` = คอลัมน์กลาง, `right` = คอลัมน์สุดท้าย, `top`/`bottom` = บน/ล่างสุดในคอลัมน์ |
+| `size =>` | `(W, H)` หรือ `small` / `medium` / `large` | ขนาด **ขั้นต่ำ** ถ้ามี port เยอะ กล่องจะขยายเองได้ |
 
 กฎ:
 
@@ -350,7 +411,15 @@ layout {
 | `circuit` | Circuit / Analog Block Diagram |
 | `fpga` | FPGA / RTL Block Diagram |
 
-Profile เปลี่ยนเฉพาะโทนสีและการแสดงผล ไม่เปลี่ยนกฎของภาษา
+Profile เปลี่ยนเฉพาะโทนสีและการแสดงผล ไม่เปลี่ยนกฎของภาษา จึงเขียนไว้ใน layout:
+
+```vhdl
+layout is
+    profile : fpga;
+end layout;
+```
+
+ถ้าไม่มี layout block หรือไม่ใส่ `profile` จะได้ `system`
 
 ---
 
@@ -360,7 +429,7 @@ Profile เปลี่ยนเฉพาะโทนสีและการแ
 
 | ข้อความ | สาเหตุ | วิธีแก้ |
 |---|---|---|
-| `HDLDiagram uses 'end;' (not 'end component;')` | ปิด component แบบ VHDL | เปลี่ยนเป็น `end;` |
+| `Expected 'is' after the diagram name` | เขียน `diagram "T" {` แบบเก่า | ใช้ `diagram "T" is ... begin ... end diagram;` |
 | `Remove the ';' after the last port declaration.` | มี `;` หลัง port ตัวสุดท้าย | ลบ `;` ก่อน `)` |
 | `Signal 'x' is not declared.` | ใช้ signal ที่ไม่ได้ประกาศ | เพิ่ม `signal x : <type>;` |
 | `Unknown component 'X'.` | ไม่มี component นี้ทั้งที่ประกาศเองและใน library | ประกาศ component หรือตรวจชื่อ |
@@ -371,8 +440,10 @@ Profile เปลี่ยนเฉพาะโทนสีและการแ
 | `Input port U1.p is not connected.` *(warning)* | port `in` ไม่ได้ต่อ | ต่อสาย หรือปล่อยไว้ถ้าตั้งใจ |
 | `Signal 'x' is declared but not connected.` *(warning)* | ประกาศแต่ไม่ได้ใช้ | ลบหรือนำไปต่อ |
 | `'generic map' is not supported yet` | ใช้ generic | ยังไม่รองรับ (Phase 2) |
+| `'profile' is a layout setting` | เขียน `profile` ในส่วนประกาศ | ย้ายไปไว้ใน `layout is ... end layout;` |
+| `Expected ':' or '(' after 'X'` | layout เขียนผิดรูปแบบ | `style : simple;` หรือ `X ( row => 1 );` |
 | `Unknown region '...'` | region สะกดผิดหรือซ้ำแกน (เช่น `top-bottom`) | ใช้ `left/center/right` คู่กับ `top/middle/bottom` |
-| `Unknown symbol 'x'` | ชื่อใน `symbol:` ไม่มีใน library | ข้อความจะบอกรายชื่อ symbol ที่ใช้ได้ |
+| `Unknown symbol 'x'` | ชื่อใน `symbol` ไม่มีใน library | ข้อความจะบอกรายชื่อ symbol ที่ใช้ได้ |
 | `... has a position; column, row and region are ignored` *(warning)* | ใส่ทั้ง position และ column/row/region | เลือกใช้อย่างใดอย่างหนึ่ง |
 
 ---
@@ -380,54 +451,53 @@ Profile เปลี่ยนเฉพาะโทนสีและการแ
 ## 11. ตัวอย่างรวม (System Block Diagram แบบ simple)
 
 ```hdldiagram
-diagram "Smart Fan" {
-    profile: system
-
-    component Temp_Sensor is port ( t : out flow ); end;
-    component MCU is port ( temp : in flow; ui : out flow; pwm : out flow ); end;
-    component OLED is port ( d : in flow ); end;
-    component Fan_Driver is port ( cmd : in flow; m_p, m_n : out std_logic ); end;
-    component Fan is port ( p, n : in std_logic ); end;
+diagram "Smart Fan" is
+    component Temp_Sensor is port ( t : out flow ); end component;
+    component MCU is port ( temp : in flow; ui : out flow; pwm : out flow ); end component;
+    component OLED is port ( d : in flow ); end component;
+    component Fan_Driver is port ( cmd : in flow; m_p, m_n : out std_logic ); end component;
+    component Fan is port ( p, n : in std_logic ); end component;
 
     signal s_temp, s_ui, s_pwm : flow;
     signal fan_p, fan_n : std_logic;
+begin
+    TEMP_SENSOR : Temp_Sensor port map ( t => s_temp );
+    CTRL        : MCU         port map ( temp => s_temp, ui => s_ui, pwm => s_pwm );
+    DISPLAY     : OLED        port map ( d => s_ui );
+    DRIVER      : Fan_Driver  port map ( cmd => s_pwm, m_p => fan_p, m_n => fan_n );
+    FAN         : Fan         port map ( p => fan_p, n => fan_n );
+end diagram;
 
-    begin
-        TEMP_SENSOR : Temp_Sensor port map ( t => s_temp );
-        CTRL        : MCU         port map ( temp => s_temp, ui => s_ui, pwm => s_pwm );
-        DISPLAY     : OLED        port map ( d => s_ui );
-        DRIVER      : Fan_Driver  port map ( cmd => s_pwm, m_p => fan_p, m_n => fan_n );
-        FAN         : Fan         port map ( p => fan_p, n => fan_n );
-    end;
-
-    layout {
-        style: simple
-        CTRL { label: "ESP32" }
-        DRIVER { label: "FAN DRIVER" }
-    }
-}
+layout is
+    style : simple;
+    CTRL ( label => "ESP32" );
+    DRIVER ( label => "FAN DRIVER" );
+end layout;
 ```
 
 ---
 
 ## 12. Cheat sheet
 
-```text
-diagram "T" {                                  // เปิดไดอะแกรม
-  profile: system | circuit | fpga
-  component C is port ( a : in T; b : out T ); end;
-  component D is symbol: amplifier; port ( x : in T; y : out T ); end;   // icon จาก library
-  signal s : std_logic | std_logic_vector(7 downto 0) | bus | flow;
-  begin
-    U1 : C port map ( a => s1, b => s2 );      // คั่นด้วย ,
-  end;
-  layout {
-    style: classic | simple
-    mode: auto | hybrid | manual
-    direction: left-to-right | right-to-left | top-to-bottom | bottom-to-top
-    routing: orthogonal | straight | polyline
-    U1 { position: 100, 50  locked: true  label: "Text" }
-    U2 { column: 2  row: 1  region: top-left  size: 160, 120 | small | medium | large }
-  }
-}
+```vhdl
+diagram "T" is
+    component C is port ( a : in T; b : out T ); end component;
+    component D is
+        symbol : amplifier;                  -- icon จาก library
+        port ( x : in T; y : out T );
+    end component;
+    signal s : std_logic;                    -- std_logic | std_logic_vector(7 downto 0) | bus | flow
+begin
+    U1 : C port map ( a => s1, b => s2 );    -- คั่นด้วย ,
+end diagram;
+
+layout is
+    profile   : system;                      -- system | circuit | fpga
+    style     : simple;                      -- classic | simple
+    mode      : hybrid;                      -- auto | hybrid | manual
+    direction : left-to-right;               -- left-to-right | right-to-left | top-to-bottom | bottom-to-top
+    routing   : orthogonal;                  -- orthogonal | straight | polyline
+    U1 ( position => (100, 50), locked => true, label => "Text" );
+    U2 ( column => 2, row => 1, region => top-left, size => (160, 120) );   -- size => small | medium | large
+end layout;
 ```

@@ -1,6 +1,6 @@
 # Circuit Block Diagram — Ultrasonic Ranging Front-End
 
-An example **Circuit Block Diagram** (`profile: circuit`) written in HDLDiagram.
+An example **Circuit Block Diagram** (`profile : circuit;` in the layout block) written in HDLDiagram.
 
 A Circuit Block Diagram shows the **functional** hardware chain: which circuit functions exist and how signals flow between them. It is not an electrical schematic, so it has no resistor values or pin numbers.
 
@@ -17,15 +17,13 @@ Most blocks come from the **Circuit & Electronic library** (see [[Component Libr
 ## Transmit, receive and power
 
 ```hdldiagram
-diagram "Ultrasonic Ranging Front-End" {
-    profile: circuit
-
+diagram "Ultrasonic Ranging Front-End" is
     component Ultrasonic_Transducer is
         port (
             drive : in  std_logic;
             echo  : out std_logic
         );
-    end;
+    end component;
 
     component Microcontroller is
         port (
@@ -37,7 +35,7 @@ diagram "Ultrasonic Ranging Front-End" {
             sample_clk  : out   std_logic;
             debug       : inout bus
         );
-    end;
+    end component;
 
     // Power
     signal vbat, v5, vdd_3v3, pgood, pwr_en : std_logic;
@@ -49,63 +47,65 @@ diagram "Ultrasonic Ranging Front-End" {
     signal sample_clk   : std_logic;
     signal echo_samples : std_logic_vector(11 downto 0);
     signal debug_bus    : bus;
+begin
+    -- ---------- Power tree ----------
+    U_BAT : battery
+        port map ( vout => vbat );
 
-    begin
-        -- ---------- Power tree ----------
-        U_BAT : battery
-            port map ( vout => vbat );
+    U_BUCK : dcdc
+        port map ( vin => vbat, en => pwr_en, vout => v5 );
 
-        U_BUCK : dcdc
-            port map ( vin => vbat, en => pwr_en, vout => v5 );
+    U_LDO : regulator
+        port map ( vin => v5, en => pwr_en, vout => vdd_3v3, pgood => pgood );
 
-        U_LDO : regulator
-            port map ( vin => v5, en => pwr_en, vout => vdd_3v3, pgood => pgood );
+    -- ---------- Transmit path ----------
+    U_OSC : oscillator
+        port map ( out => osc_40k );
 
-        -- ---------- Transmit path ----------
-        U_OSC : oscillator
-            port map ( out => osc_40k );
+    U_TXSW : switch
+        port map ( in => osc_40k, ctrl => tx_en, out => tx_burst );
 
-        U_TXSW : switch
-            port map ( in => osc_40k, ctrl => tx_en, out => tx_burst );
+    U_DRV : amplifier
+        port map ( in => tx_burst, out => tx_drive );
 
-        U_DRV : amplifier
-            port map ( in => tx_burst, out => tx_drive );
+    U_XDCR : Ultrasonic_Transducer
+        port map ( drive => tx_drive, echo => echo_raw );
 
-        U_XDCR : Ultrasonic_Transducer
-            port map ( drive => tx_drive, echo => echo_raw );
+    -- ---------- Receive path ----------
+    U_LNA : amplifier
+        port map ( in => echo_raw, out => lna_out );
 
-        -- ---------- Receive path ----------
-        U_LNA : amplifier
-            port map ( in => echo_raw, out => lna_out );
+    U_BPF : filter-bp
+        port map ( in => lna_out, out => filt_out );
 
-        U_BPF : filter-bp
-            port map ( in => lna_out, out => filt_out );
+    U_DET : comparator
+        port map ( in_p => filt_out, in_n => vth, out => det_raw );
 
-        U_DET : comparator
-            port map ( in_p => filt_out, in_n => vth, out => det_raw );
+    U_GATE : gate-and
+        port map ( a => det_raw, b => rx_window, y => echo_gated );
 
-        U_GATE : gate-and
-            port map ( a => det_raw, b => rx_window, y => echo_gated );
+    U_SYNC : dff
+        port map ( d => echo_gated, clk => sample_clk, q => echo_sync );
 
-        U_SYNC : dff
-            port map ( d => echo_gated, clk => sample_clk, q => echo_sync );
+    U_ADC : adc
+        port map ( ain => filt_out, clk => sample_clk, dout => echo_samples );
 
-        U_ADC : adc
-            port map ( ain => filt_out, clk => sample_clk, dout => echo_samples );
+    -- ---------- Control ----------
+    U_MCU : Microcontroller
+        port map (
+            pgood      => pgood,
+            echo_sync  => echo_sync,
+            samples    => echo_samples,
+            tx_en      => tx_en,
+            rx_window  => rx_window,
+            sample_clk => sample_clk,
+            debug      => debug_bus
+        );
+end diagram;
 
-        -- ---------- Control ----------
-        U_MCU : Microcontroller
-            port map (
-                pgood      => pgood,
-                echo_sync  => echo_sync,
-                samples    => echo_samples,
-                tx_en      => tx_en,
-                rx_window  => rx_window,
-                sample_clk => sample_clk,
-                debug      => debug_bus
-            );
-    end;
-}
+layout is
+    profile : circuit;
+end layout;
 ```
 
 ## Reading the diagram

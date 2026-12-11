@@ -5,20 +5,22 @@ import { listBuiltins, parse, renderHdlDiagram, validate } from "../src/core";
 import { findJunctions, layoutDiagram } from "../src/core/layout";
 
 /** Fan-in/fan-out diagram used by the placement tests: A, B -> C -> X, Y. */
-const placed = (layout: string) => `diagram "P" {
-  component S is port ( o : out flow ); end;
-  component M is port ( a, b : in flow; x, y : out flow ); end;
-  component D is port ( i : in flow ); end;
+const placed = (layout: string) => `diagram "P" is
+  component S is port ( o : out flow ); end component;
+  component M is port ( a, b : in flow; x, y : out flow ); end component;
+  component D is port ( i : in flow ); end component;
   signal f1, f2, f3, f4 : flow;
-  begin
-    A : S port map ( o => f1 );
-    B : S port map ( o => f2 );
-    C : M port map ( a => f1, b => f2, x => f3, y => f4 );
-    X : D port map ( i => f3 );
-    Y : D port map ( i => f4 );
-  end;
-  layout { style: simple ${layout} }
-}`;
+begin
+  A : S port map ( o => f1 );
+  B : S port map ( o => f2 );
+  C : M port map ( a => f1, b => f2, x => f3, y => f4 );
+  X : D port map ( i => f3 );
+  Y : D port map ( i => f4 );
+end diagram;
+layout is
+  style : simple;
+  ${layout}
+end layout;`;
 
 async function positions(src: string) {
   const p = parse(src);
@@ -32,15 +34,13 @@ async function positions(src: string) {
 }
 
 const FM = `
-diagram "FPGA FM Receiver" {
-    profile: fpga
-
+diagram "FPGA FM Receiver" is
     component ADC_Interface is
         port (
             adc_clk  : in  std_logic;
             adc_data : out std_logic_vector(11 downto 0)
         );
-    end;
+    end component;
 
     component FIR_Filter is
         port (
@@ -48,20 +48,22 @@ diagram "FPGA FM Receiver" {
             data_in  : in  std_logic_vector(11 downto 0);
             data_out : out std_logic_vector(15 downto 0)
         );
-    end;
+    end component;
 
     signal adc_clk  : std_logic;
     signal sys_clk  : std_logic;
     signal adc_data : std_logic_vector(11 downto 0);
     signal fir_data : std_logic_vector(15 downto 0);
+begin
+    U_ADC : ADC_Interface
+        port map ( adc_clk => adc_clk, adc_data => adc_data );
+    U_FIR : FIR_Filter
+        port map ( clk => sys_clk, data_in => adc_data, data_out => fir_data );
+end diagram;
 
-    begin
-        U_ADC : ADC_Interface
-            port map ( adc_clk => adc_clk, adc_data => adc_data );
-        U_FIR : FIR_Filter
-            port map ( clk => sys_clk, data_in => adc_data, data_out => fir_data );
-    end;
-}`;
+layout is
+    profile : fpga;
+end layout;`;
 
 const errorsOf = (src: string) => {
   const p = parse(src);
@@ -69,7 +71,7 @@ const errorsOf = (src: string) => {
   return { errors: all.filter((d) => d.severity === "error"), warnings: all.filter((d) => d.severity === "warning") };
 };
 
-const wrap = (body: string, decls = "") => `diagram "T" {\n${decls}\nbegin\n${body}\nend;\n}`;
+const wrap = (body: string, decls = "") => `diagram "T" is\n${decls}\nbegin\n${body}\nend diagram;`;
 
 describe("parser", () => {
   it("parses the spec example into the model", () => {
@@ -89,15 +91,14 @@ describe("parser", () => {
 
   it("accepts bus type, multi-name signals, `to` ranges and both comment styles", () => {
     const { diagram, diagnostics } = parse(`
-      diagram "X" {
+      diagram "X" is
         // slash comment
         -- vhdl comment
         signal a, b : std_logic;
         signal v : std_logic_vector(0 to 7);
         signal s : bus;
-        begin
-        end;
-      }`);
+      begin
+      end diagram;`);
     assert.equal(diagnostics.length, 0);
     assert.deepEqual(diagram!.signals.map((s) => s.name), ["a", "b", "v", "s"]);
     assert.equal(diagram!.signals[3].type.kind, "bus");
@@ -105,13 +106,15 @@ describe("parser", () => {
 
   it("lexes hyphenated built-in names and layout directions", () => {
     const { diagram, diagnostics } = parse(`
-      diagram "X" {
+      diagram "X" is
         signal c : std_logic;
-        begin
-          U1 : axi-dma port map ( clk => c );
-        end;
-        layout { direction: top-to-bottom node U1 { position: 10, -20 locked: true } }
-      }`);
+      begin
+        U1 : axi-dma port map ( clk => c );
+      end diagram;
+      layout is
+        direction : top-to-bottom;
+        U1 ( position => (10, -20), locked => true );
+      end layout;`);
     assert.equal(diagnostics.length, 0);
     assert.equal(diagram!.instances[0].component, "axi-dma");
     assert.equal(diagram!.layout.direction, "top-to-bottom");
@@ -119,21 +122,62 @@ describe("parser", () => {
     assert.equal(diagram!.layout.nodes[0].locked, true);
   });
 
-  it("rejects `end component;` with a targeted message and recovers", () => {
-    const { diagnostics } = parse(`diagram "X" { component A is port ( a : in std_logic ); end component; }`);
-    assert.equal(diagnostics.length, 1);
-    assert.match(diagnostics[0].message, /end;/);
+  it("accepts the VHDL forms of end, is and component instantiation", () => {
+    const { diagram, diagnostics } = parse(`
+      diagram Plain is
+        component A port ( a : in std_logic ); end component A;
+        component B is end;
+        signal s : std_logic;
+      begin
+        U1 : component A port map ( a => s );
+      end diagram Plain;`);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
+    assert.equal(diagram!.title, "Plain");
+    assert.deepEqual(diagram!.components.map((c) => c.name), ["A", "B"]);
+    assert.equal(diagram!.instances[0].component, "A");
+  });
+
+  it("reads profile from the layout block (default system) and rejects it before begin", () => {
+    assert.equal(parse(`diagram "X" is begin end diagram;`).diagram!.profile, "system");
+    const bad = parse(`diagram "X" is profile : fpga; begin end diagram;`);
+    assert.ok(bad.diagnostics.some((d) => /'profile' is a layout setting/.test(d.message)));
+    const unknown = parse(`diagram "X" is begin end diagram; layout is profile : asic; end layout;`);
+    assert.ok(unknown.diagnostics.some((d) => /Unknown profile 'asic'/.test(d.message)));
+  });
+
+  it("accepts the layout block before begin or after end diagram, but only once", () => {
+    const body = `component A is port ( a : in std_logic ); end component; signal s : std_logic;`;
+    const lay = `layout of "X" is style : simple; U1 ( row => 2, label => "Hi" ); end layout;`;
+    for (const src of [
+      `diagram "X" is ${body} ${lay} begin U1 : A port map ( a => s ); end diagram;`,
+      `diagram "X" is ${body} begin U1 : A port map ( a => s ); end diagram; ${lay}`,
+    ]) {
+      const { diagram, diagnostics } = parse(src);
+      assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
+      assert.equal(diagram!.layout.style, "simple");
+      assert.deepEqual([diagram!.layout.nodes[0].row, diagram!.layout.nodes[0].label], [2, "Hi"]);
+    }
+    const twice = parse(`diagram "X" is ${lay} begin end diagram; ${lay}`);
+    assert.ok(twice.diagnostics.some((d) => /Only one layout block/.test(d.message)));
+  });
+
+  it("gives targeted hints for common layout mistakes", () => {
+    assert.match(parse(`diagram "X" { begin end; }`).diagnostics[0].message, /Expected 'is'/);
+    const lay = parse(`diagram "X" is begin end diagram; layout is MCU row: 1; end layout;`);
+    assert.ok(lay.diagnostics.some((d) => /Expected ':' or '\(' after 'MCU'/.test(d.message)), JSON.stringify(lay.diagnostics));
+    const pair = parse(`diagram "X" is begin end diagram; layout is MCU ( size => 200, 260 ); end layout;`);
+    assert.ok(pair.diagnostics.some((d) => /size => \(160, 120\)/.test(d.message)), JSON.stringify(pair.diagnostics));
   });
 
   it("reports line and column for syntax errors", () => {
-    const { diagnostics } = parse(`diagram "X" {\n  signal a std_logic;\n}`);
+    const { diagnostics } = parse(`diagram "X" is\n  signal a std_logic;\nbegin\nend diagram;`);
     assert.equal(diagnostics[0].loc.line, 2);
     assert.equal(diagnostics[0].loc.col, 12);
     assert.equal(diagnostics[0].phase, "syntax");
   });
 
   it("rejects a width on bus", () => {
-    const { diagnostics } = parse(`diagram "X" { signal s : bus(7 downto 0); }`);
+    const { diagnostics } = parse(`diagram "X" is signal s : bus(7 downto 0); begin end diagram;`);
     assert.match(diagnostics[0].message, /bus' takes no width/);
   });
 });
@@ -152,7 +196,7 @@ describe("validator", () => {
     assert.match(errors[0].message, /Unknown component 'Nope'/);
 
     const r2 = errorsOf(
-      wrap(`U1 : A port map ( zz => s, a => missing );`, `component A is port ( a : in std_logic ); end; signal s : std_logic;`),
+      wrap(`U1 : A port map ( zz => s, a => missing );`, `component A is port ( a : in std_logic ); end component; signal s : std_logic;`),
     );
     const msgs = r2.errors.map((e) => e.message).join("\n");
     assert.match(msgs, /has no port 'zz'/);
@@ -161,7 +205,7 @@ describe("validator", () => {
 
   it("detects vector width and type mismatches", () => {
     const decls = `
-      component A is port ( v : in std_logic_vector(11 downto 0); b : inout bus ); end;
+      component A is port ( v : in std_logic_vector(11 downto 0); b : inout bus ); end component;
       signal w : std_logic_vector(15 downto 0);
       signal s : std_logic;`;
     const { errors } = errorsOf(wrap(`U1 : A port map ( v => w, b => s );`, decls));
@@ -172,14 +216,14 @@ describe("validator", () => {
 
   it("rejects bus <-> std_logic_vector connections (spec §4.8 proposed rule)", () => {
     const { errors } = errorsOf(
-      wrap(`U1 : A port map ( b => v );`, `component A is port ( b : inout bus ); end; signal v : std_logic_vector(7 downto 0);`),
+      wrap(`U1 : A port map ( b => v );`, `component A is port ( b : inout bus ); end component; signal v : std_logic_vector(7 downto 0);`),
     );
     assert.equal(errors.length, 1);
   });
 
   it("warns on multiple drivers, but not for bus", () => {
     const decls = `
-      component D is port ( o : out std_logic; ob : out bus ); end;
+      component D is port ( o : out std_logic; ob : out bus ); end component;
       signal s : std_logic; signal b : bus;`;
     const { errors, warnings } = errorsOf(
       wrap(`U1 : D port map ( o => s, ob => b ); U2 : D port map ( o => s, ob => b );`, decls),
@@ -191,7 +235,7 @@ describe("validator", () => {
   });
 
   it("warns on unconnected inputs and duplicate mappings are errors", () => {
-    const decls = `component A is port ( a, b : in std_logic ); end; signal s : std_logic;`;
+    const decls = `component A is port ( a, b : in std_logic ); end component; signal s : std_logic;`;
     const { errors, warnings } = errorsOf(wrap(`U1 : A port map ( a => s, a => s );`, decls));
     assert.match(errors[0].message, /mapped more than once/);
     assert.ok(warnings.some((w) => /U1\.b is not connected/.test(w.message)));
@@ -206,7 +250,7 @@ describe("validator", () => {
 
   it("lets a local declaration override a built-in, with a warning", () => {
     const { errors, warnings } = errorsOf(
-      wrap(`U1 : cpu port map ( foo => s );`, `component cpu is port ( foo : in std_logic ); end; signal s : std_logic;`),
+      wrap(`U1 : cpu port map ( foo => s );`, `component cpu is port ( foo : in std_logic ); end component; signal s : std_logic;`),
     );
     assert.equal(errors.length, 0);
     assert.ok(warnings.some((w) => /overrides the built-in/.test(w.message)));
@@ -234,7 +278,7 @@ describe("layout and rendering", () => {
     const r = await renderHdlDiagram(
       wrap(
         `U1 : A port map ( b => s ); U2 : B port map ( b => s );`,
-        `component A is port ( b : out bus ); end; component B is port ( b : in bus ); end; signal s : bus;`,
+        `component A is port ( b : out bus ); end component; component B is port ( b : in bus ); end component; signal s : bus;`,
       ),
     );
     assert.ok(r.svg);
@@ -262,7 +306,7 @@ describe("layout and rendering", () => {
   });
 
   it("escapes text in the SVG output", async () => {
-    const r = await renderHdlDiagram(`diagram "<script>" { begin end; }`);
+    const r = await renderHdlDiagram(`diagram "<script>" is begin end diagram;`);
     assert.ok(r.svg);
     assert.ok(!r.svg!.includes("<script>"));
   });
@@ -271,7 +315,7 @@ describe("layout and rendering", () => {
     const r = await renderHdlDiagram(
       wrap(
         `U1 : A port map ( o => f ); U2 : B port map ( i => f );`,
-        `component A is port ( o : out flow ); end; component B is port ( i : in flow ); end; signal f : flow;`,
+        `component A is port ( o : out flow ); end component; component B is port ( i : in flow ); end component; signal f : flow;`,
       ),
     );
     assert.ok(r.svg, JSON.stringify(r.diagnostics));
@@ -280,24 +324,26 @@ describe("layout and rendering", () => {
 
   it("rejects flow <-> bus connections", () => {
     const { errors } = errorsOf(
-      wrap(`U1 : A port map ( o => b );`, `component A is port ( o : out flow ); end; signal b : bus;`),
+      wrap(`U1 : A port map ( o => b );`, `component A is port ( o : out flow ); end component; signal b : bus;`),
     );
     assert.equal(errors.length, 1);
   });
 
   it("simple style renders label-only boxes with straight arrows and custom labels", async () => {
-    const src = `diagram "S" {
-      component A is port ( o : out flow ); end;
-      component B is port ( i1 : in flow; i2 : in flow ); end;
-      component C is port ( o : out flow ); end;
+    const src = `diagram "S" is
+      component A is port ( o : out flow ); end component;
+      component B is port ( i1 : in flow; i2 : in flow ); end component;
+      component C is port ( o : out flow ); end component;
       signal f1, f2 : flow;
-      begin
-        SENSOR_ONE : A port map ( o => f1 );
-        SENSOR_TWO : C port map ( o => f2 );
-        CTRL : B port map ( i1 => f1, i2 => f2 );
-      end;
-      layout { style: simple node CTRL { label: "Arduino Uno" } }
-    }`;
+    begin
+      SENSOR_ONE : A port map ( o => f1 );
+      SENSOR_TWO : C port map ( o => f2 );
+      CTRL : B port map ( i1 => f1, i2 => f2 );
+    end diagram;
+    layout is
+      style : simple;
+      CTRL ( label => "Arduino Uno" );
+    end layout;`;
     const r = await renderHdlDiagram(src);
     assert.ok(r.svg, JSON.stringify(r.diagnostics));
     assert.match(r.svg!, /hdl-style-simple/);
@@ -313,7 +359,7 @@ describe("layout and rendering", () => {
 
   it("parses column, row, size and region", () => {
     const { diagram, diagnostics } = parse(
-      placed(`node C { column: 2 row: 1 size: 200, 120 } node X { region: top-right } node Y { size: large }`),
+      placed(`C ( column => 2, row => 1, size => (200, 120) ); X ( region => top-right ); Y ( size => large );`),
     );
     assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
     const [c, x, y] = diagram!.layout.nodes;
@@ -322,20 +368,18 @@ describe("layout and rendering", () => {
     assert.deepEqual(y.size, { w: 240, h: 170 });
   });
 
-  it("accepts bare instance names in layout (and the older node form)", () => {
-    const { diagram, diagnostics } = parse(placed(`C { row: 1 } node X { column: 2 } style { label: "S" }`));
+  it("tells instance entries from settings by ( versus :", () => {
+    const { diagram, diagnostics } = parse(placed(`C ( row => 1 ); style ( label => "S" ); X ();`));
     assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
     assert.deepEqual(
       diagram!.layout.nodes.map((n) => n.instance),
-      ["C", "X", "style"], // an instance may even be named like a setting
+      ["C", "style", "X"], // an instance may even be named like a setting
     );
     assert.equal(diagram!.layout.style, "simple");
-    const bad = parse(placed(`C row: 1`));
-    assert.ok(bad.diagnostics.some((d) => /For an instance, write C \{ \.\.\. \}/.test(d.message)));
   });
 
   it("rejects invalid placement values", () => {
-    for (const bad of [`node A { region: top-bottom }`, `node A { column: 0 }`, `node A { size: huge }`]) {
+    for (const bad of [`A ( region => top-bottom );`, `A ( column => 0 );`, `A ( size => huge );`, `A ( row: 1 );`, `A ( colour => 1 );`]) {
       const { diagnostics } = parse(placed(bad));
       assert.ok(diagnostics.some((d) => d.severity === "error"), bad);
     }
@@ -344,33 +388,34 @@ describe("layout and rendering", () => {
   it("row and region reorder blocks within a column", async () => {
     const auto = await positions(placed(""));
     assert.ok(auto.get("X")!.y < auto.get("Y")!.y);
-    const rows = await positions(placed(`node Y { row: 1 }`));
+    const rows = await positions(placed(`Y ( row => 1 );`));
     assert.ok(rows.get("Y")!.y < rows.get("X")!.y, "row: 1 moves Y to the top");
-    const reg = await positions(placed(`node A { region: bottom }`));
+    const reg = await positions(placed(`A ( region => bottom );`));
     assert.ok(reg.get("A")!.y > reg.get("B")!.y, "region: bottom moves A down");
   });
 
   it("column and region move blocks along the flow", async () => {
-    const col = await positions(placed(`node X { column: 1 }`));
+    const col = await positions(placed(`X ( column => 1 );`));
     assert.equal(Math.round(col.get("X")!.x + col.get("X")!.w), Math.round(col.get("A")!.x + col.get("A")!.w));
-    const right = await positions(placed(`node A { region: right }`));
+    const right = await positions(placed(`A ( region => right );`));
     assert.ok(right.get("A")!.x > right.get("C")!.x, "region: right moves a source after its consumer");
   });
 
   it("size sets a minimum block size", async () => {
-    const pos = await positions(placed(`node C { size: 220, 300 }`));
+    const pos = await positions(placed(`C ( size => (220, 300) );`));
     assert.ok(pos.get("C")!.w >= 220 && pos.get("C")!.h >= 300);
   });
 
-  it("symbol: borrows a library icon while ports stay user-defined", async () => {
-    const src = `diagram "Sym" {
+  it("symbol borrows a library icon while ports stay user-defined", async () => {
+    const src = `diagram "Sym" is
       component Pre_Amp is
-        symbol: amplifier
+        symbol : amplifier;
         port ( mic : in std_logic; gain : in std_logic; line_out : out std_logic );
-      end;
+      end component;
       signal a, g, b : std_logic;
-      begin U1 : Pre_Amp port map ( mic => a, gain => g, line_out => b ); end;
-    }`;
+    begin
+      U1 : Pre_Amp port map ( mic => a, gain => g, line_out => b );
+    end diagram;`;
     const r = await renderHdlDiagram(src);
     assert.ok(r.svg, JSON.stringify(r.diagnostics));
     assert.equal(r.diagnostics.filter((d) => d.severity === "error").length, 0);
@@ -378,18 +423,18 @@ describe("layout and rendering", () => {
     for (const p of ["mic", "gain", "line_out"]) assert.match(r.svg!, new RegExp(`>${p}<`));
   });
 
-  it("rejects an unknown symbol and hints symbol: for wrong library port names", () => {
-    const bad = errorsOf(`diagram "S" { component X is symbol: flux; port ( a : in std_logic ); end; }`);
+  it("rejects an unknown symbol and hints symbol for wrong library port names", () => {
+    const bad = errorsOf(`diagram "S" is component X is symbol : flux; port ( a : in std_logic ); end component; begin end diagram;`);
     assert.ok(bad.errors.some((e) => /Unknown symbol 'flux'/.test(e.message)));
     const wrongPort = errorsOf(
       wrap(`U1 : amplifier port map ( vin => s );`, `signal s : std_logic;`),
     );
-    assert.ok(wrongPort.errors.some((e) => /symbol: amplifier/.test(e.message)));
+    assert.ok(wrongPort.errors.some((e) => /symbol : amplifier;/.test(e.message)));
   });
 
   it("size applies to library blocks too", async () => {
-    const src = `diagram "W" { signal a, b : std_logic; begin U1 : gate-not port map ( a => a, y => b ); end;
-      layout { node U1 { size: 240, 170 } } }`;
+    const src = `diagram "W" is signal a, b : std_logic; begin U1 : gate-not port map ( a => a, y => b ); end diagram;
+      layout is U1 ( size => (240, 170) ); end layout;`;
     const r = await renderHdlDiagram(src);
     assert.match(r.svg!, /class="hdl-block" x="0" y="0" width="240" height="170"/);
   });
