@@ -1,3 +1,7 @@
 {
-  "showRibbon": true
+  "showRibbon": true,
+  "baseFontSizeAction": true,
+  "enabledCssSnippets": [
+    "wide-editor"
+  ]
 }

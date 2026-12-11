@@ -1,0 +1,18 @@
+/* WaveDrom container */
+.block-language-wavedrom {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+
+    overflow-x: hidden !important;
+}
+
+/* Make WaveDrom SVG fit the page */
+.block-language-wavedrom svg {
+    display: block !important;
+
+    width: 100% !important;
+    height: auto !important;
+
+    max-width: 100% !important;
+}

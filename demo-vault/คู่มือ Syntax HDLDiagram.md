@@ -72,6 +72,8 @@ git tag 0.1.1
 git push origin 0.1.1
 ```
 
+workflow จะ commit ไฟล์ชุดเดียวกันลง `.obsidian/plugins/hdldiagram/` บน branch `main` ให้ด้วย (vault ที่ root ของ repo จึงได้ plugin เวอร์ชันล่าสุดเสมอ) ให้ `git pull` หลัง Release เสร็จ
+
 ถ้า tag ไม่ตรงกับ version ใน `manifest.json` workflow จะหยุดและไม่สร้าง Release ดูสถานะได้ที่แท็บ **Actions** ของ repo
 
 ### 0.5 ทดสอบว่าใช้ได้
