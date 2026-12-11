@@ -1,0 +1,336 @@
+// SVG renderer: LayoutResult -> SVG markup string (spec §7).
+import { HEADER, Side } from "./geometry";
+import { InstanceNodeGeom, LayoutResult, NetGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
+import { Profile, TypeRef } from "./model";
+
+const esc = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const f = (n: number) => (Math.round(n * 10) / 10).toString();
+const pts = (ps: Point[]) => ps.map((p) => `${f(p.x)},${f(p.y)}`).join(" ");
+
+export function widthLabel(t: TypeRef): string {
+  if (t.kind !== "std_logic_vector" || !t.range) return "";
+  return `[${t.range.left}:${t.range.right}]`;
+}
+
+export function renderSvg(title: string, profile: Profile, g: LayoutResult): string {
+  const parts: string[] = [];
+  parts.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" class="hdl-svg hdl-profile-${profile}" ` +
+      `viewBox="0 0 ${g.width} ${g.height}" width="${g.width}" height="${g.height}" ` +
+      `role="img" aria-label="${esc(title)}">`,
+  );
+  parts.push(`<title>${esc(title)}</title>`);
+
+  // Wires first, nodes on top so pins sit over wire ends.
+  parts.push(`<g class="hdl-nets">`);
+  for (const n of g.nets) parts.push(renderNet(n));
+  parts.push(`</g>`);
+
+  parts.push(`<g class="hdl-nodes">`);
+  for (const n of g.nodes) parts.push(n.kind === "instance" ? renderInstance(n) : renderTerminal(n));
+  parts.push(`</g>`);
+
+  parts.push(`<g class="hdl-labels">`);
+  for (const n of g.nets) parts.push(renderNetLabel(n));
+  parts.push(`</g>`);
+
+  parts.push(`</svg>`);
+  return parts.join("\n");
+}
+
+// ---------------- nets ----------------
+
+function polyline(ps: Point[], cls: string): string {
+  return `<polyline class="${cls}" points="${pts(ps)}"/>`;
+}
+
+/** Arrowhead with its tip at `tip`, pointing away from `from`. */
+function arrowHead(from: Point, tip: Point, len = 11, half = 8): string {
+  const dx = tip.x - from.x;
+  const dy = tip.y - from.y;
+  const d = Math.hypot(dx, dy) || 1;
+  const ux = dx / d;
+  const uy = dy / d;
+  const bx = tip.x - ux * len;
+  const by = tip.y - uy * len;
+  const p1 = { x: bx - uy * half, y: by + ux * half };
+  const p2 = { x: bx + uy * half, y: by - ux * half };
+  return `<polygon class="hdl-bus-arrow" points="${pts([tip, p1, p2])}"/>`;
+}
+
+/** Shorten a wire's ends so bus arrowheads do not overlap the double line. */
+function trimEnds(ps: Point[], by: number): Point[] {
+  if (ps.length < 2) return ps;
+  const move = (a: Point, b: Point) => {
+    const d = Math.hypot(b.x - a.x, b.y - a.y);
+    if (d <= by) return a;
+    return { x: a.x + ((b.x - a.x) / d) * by, y: a.y + ((b.y - a.y) / d) * by };
+  };
+  const out = ps.slice();
+  out[0] = move(ps[0], ps[1]);
+  out[out.length - 1] = move(ps[ps.length - 1], ps[ps.length - 2]);
+  return out;
+}
+
+function renderNet(n: NetGeom): string {
+  const kind = n.signal.type.kind === "analog" ? "std_logic" : n.signal.type.kind;
+  const name = esc(n.signal.name);
+  const o: string[] = [`<g class="hdl-net hdl-net-${kind}" data-signal="${name}">`];
+
+  if (kind === "bus") {
+    // Double line: wide stroke, then a narrower background-colored stroke on top.
+    // All outer strokes first so overlapping branches merge cleanly.
+    const trimmed = n.wires.map((w) => trimEnds(w, 9));
+    for (const w of trimmed) o.push(polyline(w, "hdl-bus-outer"));
+    for (const w of trimmed) o.push(polyline(w, "hdl-bus-inner"));
+    // Arrowheads at both ends of every wire, regardless of port direction (spec §4.3).
+    const tips = new Set<string>();
+    for (const w of n.wires) {
+      const ends: [Point, Point][] = [
+        [w[1], w[0]],
+        [w[w.length - 2], w[w.length - 1]],
+      ];
+      for (const [from, tip] of ends) {
+        const k = `${Math.round(tip.x)},${Math.round(tip.y)}`;
+        if (tips.has(k)) continue;
+        tips.add(k);
+        o.push(arrowHead(from, tip));
+      }
+    }
+  } else {
+    const cls = kind === "std_logic_vector" ? "hdl-wire hdl-wire-vector" : "hdl-wire hdl-wire-single";
+    for (const w of n.wires) o.push(polyline(w, cls));
+    for (const j of n.junctions) {
+      o.push(`<circle class="hdl-junction" cx="${f(j.x)}" cy="${f(j.y)}" r="${kind === "std_logic_vector" ? 4 : 3}"/>`);
+    }
+  }
+  o.push(`</g>`);
+  return o.join("");
+}
+
+/** One label per net, on the longest segment of its first wire (horizontal segments preferred). */
+function renderNetLabel(n: NetGeom): string {
+  if (n.hasTerminal) return ""; // the terminal already names the signal
+  const w = n.wires[0];
+  if (!w || w.length < 2) return "";
+  let best = 0;
+  let bestLen = -1;
+  for (let i = 0; i < w.length - 1; i++) {
+    const dx = Math.abs(w[i + 1].x - w[i].x);
+    const dy = Math.abs(w[i + 1].y - w[i].y);
+    const len = dx >= dy ? dx * 1.5 : dy; // favour horizontal runs for readability
+    if (len > bestLen) {
+      bestLen = len;
+      best = i;
+    }
+  }
+  const a = w[best];
+  const b = w[best + 1];
+  const horizontal = Math.abs(b.y - a.y) < Math.abs(b.x - a.x);
+  const text = n.signal.name + (n.signal.type.kind === "std_logic_vector" ? " " + widthLabel(n.signal.type) : "");
+  const off = n.signal.type.kind === "bus" ? 9 : n.signal.type.kind === "std_logic_vector" ? 7 : 5;
+  if (horizontal) {
+    const x = (a.x + b.x) / 2;
+    const y = a.y - off;
+    return `<text class="hdl-net-label" x="${f(x)}" y="${f(y)}" text-anchor="middle">${esc(text)}</text>`;
+  }
+  const x = a.x + off;
+  const y = (a.y + b.y) / 2 + 4;
+  return `<text class="hdl-net-label" x="${f(x)}" y="${f(y)}" text-anchor="start">${esc(text)}</text>`;
+}
+
+// ---------------- terminals ----------------
+
+function renderTerminal(t: TerminalNodeGeom): string {
+  // Pentagon "off-diagram connector": the point faces the direction of signal flow.
+  const { x, y, width: w, height: h } = t;
+  const tip = 9;
+  const pointRight =
+    (t.flow === "in" && t.side === "EAST") || (t.flow === "out" && t.side === "WEST") ? true : false;
+  const horizontal = t.side === "EAST" || t.side === "WEST";
+  let poly: Point[];
+  if (horizontal && pointRight) {
+    poly = [
+      { x, y },
+      { x: x + w - tip, y },
+      { x: x + w, y: y + h / 2 },
+      { x: x + w - tip, y: y + h },
+      { x, y: y + h },
+    ];
+  } else if (horizontal) {
+    poly = [
+      { x: x + tip, y },
+      { x: x + w, y },
+      { x: x + w, y: y + h },
+      { x: x + tip, y: y + h },
+      { x, y: y + h / 2 },
+    ];
+  } else {
+    poly = [
+      { x, y },
+      { x: x + w, y },
+      { x: x + w, y: y + h },
+      { x, y: y + h },
+    ];
+  }
+  const cx = horizontal ? x + w / 2 + (pointRight ? -tip / 2 : tip / 2) : x + w / 2;
+  return (
+    `<g class="hdl-terminal hdl-terminal-${t.flow}" data-signal="${esc(t.signal.name)}">` +
+    `<polygon class="hdl-terminal-shape" points="${pts(poly)}"/>` +
+    `<text class="hdl-terminal-label" x="${f(cx)}" y="${f(y + h / 2 + 4)}" text-anchor="middle">${esc(terminalText(t.signal))}</text>` +
+    `</g>`
+  );
+}
+
+// ---------------- instances ----------------
+
+function renderInstance(n: InstanceNodeGeom): string {
+  const o: string[] = [];
+  const builtin = n.ri.comp.builtin;
+  const cls = ["hdl-node", builtin ? `hdl-builtin hdl-sym-${builtin.symbol}` : "hdl-custom"];
+  if (builtin && n.shape.symbol === "block") cls.push(`hdl-lib-${n.ri.comp.name}`);
+  o.push(`<g class="${cls.join(" ")}" data-instance="${esc(n.id)}" transform="translate(${f(n.x)},${f(n.y)})">`);
+
+  if (n.shape.symbol === "block") o.push(renderBlock(n));
+  else o.push(renderSymbol(n));
+
+  // Pins
+  for (const p of n.ports) {
+    const px = p.ax - n.x;
+    const py = p.ay - n.y;
+    o.push(
+      `<rect class="hdl-pin${p.connected ? "" : " hdl-pin-unused"}" x="${f(px - 2.5)}" y="${f(py - 2.5)}" width="5" height="5"/>`,
+    );
+  }
+  o.push(`</g>`);
+  return o.join("");
+}
+
+function renderBlock(n: InstanceNodeGeom): string {
+  const { width: w, height: h } = n.shape;
+  const o: string[] = [];
+  const builtin = n.ri.comp.builtin;
+  o.push(`<rect class="hdl-block" x="0" y="0" width="${f(w)}" height="${f(h)}" rx="2"/>`);
+  const hasNorth = n.ports.some((p) => p.side === "NORTH");
+  const titleY = hasNorth ? h / 2 - 6 : 18;
+  if (!hasNorth) o.push(`<line class="hdl-block-sep" x1="0" y1="${HEADER - 6}" x2="${f(w)}" y2="${HEADER - 6}"/>`);
+  if (builtin) {
+    // Library blocks get a corner tag so they read differently from custom blocks without color.
+    o.push(`<path class="hdl-lib-tag" d="M ${f(w - 12)} 0 L ${f(w)} 0 L ${f(w)} 12 Z"/>`);
+  }
+  if (n.ri.comp.name === "fpga") {
+    o.push(`<rect class="hdl-fpga-inner" x="4" y="4" width="${f(w - 8)}" height="${f(h - 8)}" rx="1"/>`);
+  }
+  o.push(`<text class="hdl-inst-name" x="${f(w / 2)}" y="${f(titleY)}" text-anchor="middle">${esc(n.id)}</text>`);
+  o.push(
+    `<text class="hdl-comp-name" x="${f(w / 2)}" y="${f(titleY + 15)}" text-anchor="middle">${esc(n.ri.comp.name)}</text>`,
+  );
+
+  for (const p of n.ports) {
+    const px = p.ax - n.x;
+    const py = p.ay - n.y;
+    const label = esc(p.port.name);
+    const c = `hdl-port-label${p.connected ? "" : " hdl-port-unused"}`;
+    switch (p.side as Side) {
+      case "WEST":
+        o.push(`<text class="${c}" x="${f(px + 8)}" y="${f(py + 4)}" text-anchor="start">${label}</text>`);
+        break;
+      case "EAST":
+        o.push(`<text class="${c}" x="${f(px - 8)}" y="${f(py + 4)}" text-anchor="end">${label}</text>`);
+        break;
+      case "NORTH":
+        o.push(`<text class="${c}" x="${f(px)}" y="${f(py + 16)}" text-anchor="middle">${label}</text>`);
+        break;
+      case "SOUTH":
+        o.push(`<text class="${c}" x="${f(px)}" y="${f(py - 7)}" text-anchor="middle">${label}</text>`);
+        break;
+    }
+  }
+  return o.join("");
+}
+
+/** Instance name above the symbol. */
+function caption(n: InstanceNodeGeom, w: number): string {
+  return `<text class="hdl-inst-name hdl-sym-caption" x="${f(w / 2)}" y="-7" text-anchor="middle">${esc(n.id)}</text>`;
+}
+
+function renderSymbol(n: InstanceNodeGeom): string {
+  const { width: w, height: h, symbol } = n.shape;
+  const o: string[] = [caption(n, w)];
+  const lead = (x1: number, y1: number, x2: number, y2: number) =>
+    `<line class="hdl-lead" x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}"/>`;
+  const bubble = (cx: number, cy: number) => `<circle class="hdl-sym" cx="${f(cx)}" cy="${f(cy)}" r="4"/>`;
+  const pinText = (x: number, y: number, s: string, anchor = "start") =>
+    `<text class="hdl-pin-text" x="${f(x)}" y="${f(y)}" text-anchor="${anchor}">${esc(s)}</text>`;
+
+  switch (symbol) {
+    case "and":
+    case "nand": {
+      // Body from x=10..50, flat back, semicircular front.
+      o.push(lead(0, 12, 10, 12), lead(0, 32, 10, 32));
+      o.push(`<path class="hdl-sym" d="M 10 2 L 30 2 A 20 20 0 0 1 30 42 L 10 42 Z"/>`);
+      if (symbol === "nand") o.push(bubble(54, 22), lead(58, 22, 64, 22));
+      else o.push(lead(50, 22, 64, 22));
+      break;
+    }
+    case "or":
+    case "nor":
+    case "xor":
+    case "xnor": {
+      const x0 = symbol.startsWith("x") ? 14 : 10;
+      o.push(lead(0, 12, x0 + 5, 12), lead(0, 32, x0 + 5, 32));
+      o.push(
+        `<path class="hdl-sym" d="M ${x0} 2 Q ${x0 + 12} 22 ${x0} 42 Q ${x0 + 26} 42 50 22 Q ${x0 + 26} 2 ${x0} 2 Z"/>`,
+      );
+      if (symbol.startsWith("x")) o.push(`<path class="hdl-sym-open" d="M 8 2 Q 20 22 8 42"/>`);
+      if (symbol === "nor" || symbol === "xnor") o.push(bubble(54, 22), lead(58, 22, 64, 22));
+      else o.push(lead(50, 22, 64, 22));
+      break;
+    }
+    case "not":
+    case "buf": {
+      o.push(lead(0, 16, 10, 16));
+      o.push(`<path class="hdl-sym" d="M 10 2 L 40 16 L 10 30 Z"/>`);
+      if (symbol === "not") o.push(bubble(44, 16), lead(48, 16, 56, 16));
+      else o.push(lead(40, 16, 56, 16));
+      break;
+    }
+    case "dff": {
+      o.push(`<rect class="hdl-sym" x="0" y="0" width="${w}" height="${h}" rx="1"/>`);
+      o.push(`<path class="hdl-sym-open" d="M 0 45 L 9 52 L 0 59"/>`);
+      o.push(pinText(6, 26, "D"), pinText(13, 56, "clk"), pinText(w - 6, 26, "Q", "end"));
+      o.push(`<text class="hdl-comp-name" x="${w / 2}" y="${h - 4}" text-anchor="middle">DFF</text>`);
+      break;
+    }
+    case "mux": {
+      o.push(`<path class="hdl-sym" d="M 0 0 L ${w} 18 L ${w} ${h - 18} L 0 ${h} Z"/>`);
+      o.push(pinText(5, 30, "0"), pinText(5, 62, "1"), pinText(w / 2, h - 20, "sel", "middle"));
+      o.push(`<text class="hdl-comp-name" x="${w / 2 + 2}" y="${h / 2 + 4}" text-anchor="middle">MUX</text>`);
+      break;
+    }
+    case "opamp": {
+      o.push(lead(0, 20, 8, 20), lead(0, 44, 8, 44));
+      o.push(`<path class="hdl-sym" d="M 8 2 L 66 32 L 8 62 Z"/>`);
+      o.push(lead(66, 32, w, 32));
+      o.push(pinText(12, 24, "−"), pinText(12, 48, "+"));
+      break;
+    }
+    case "adc":
+    case "dac": {
+      // Converter symbol: box with a diagonal split and A/D labels.
+      o.push(`<rect class="hdl-sym" x="0" y="0" width="${w}" height="${h}" rx="1"/>`);
+      o.push(`<line class="hdl-sym-open" x1="${w}" y1="0" x2="0" y2="${h}"/>`);
+      const [a, b] = symbol === "adc" ? ["A", "D"] : ["D", "A"];
+      o.push(`<text class="hdl-conv-letter" x="${w * 0.3}" y="${h * 0.42}" text-anchor="middle">${a}</text>`);
+      o.push(`<text class="hdl-conv-letter" x="${w * 0.72}" y="${h * 0.82}" text-anchor="middle">${b}</text>`);
+      // Clock wedge on the clk pin instead of pin text, keeping the A/D letters legible.
+      o.push(`<path class="hdl-sym-open" d="M 0 40 L 7 46 L 0 52"/>`);
+      break;
+    }
+    default:
+      o.push(`<rect class="hdl-block" x="0" y="0" width="${w}" height="${h}"/>`);
+  }
+  return o.join("");
+}

@@ -1,0 +1,45 @@
+// Renders every ```hdldiagram block of a Markdown file into one standalone HTML page,
+// using the same core as the plugin. Usage: tsx scripts/preview.ts <input.md> <output.html>
+import { readFileSync, writeFileSync } from "node:fs";
+import { renderHdlDiagram } from "../src/core";
+
+const [input, output] = process.argv.slice(2);
+if (!input || !output) {
+  console.error("Usage: tsx scripts/preview.ts <input.md> <output.html>");
+  process.exit(1);
+}
+
+const md = readFileSync(input, "utf8");
+const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const blocks = [...md.matchAll(/```hdldiagram\r?\n([\s\S]*?)```/g)].map((m) => m[1]);
+
+const sections: string[] = [];
+let errorCount = 0;
+for (const [i, src] of blocks.entries()) {
+  const r = await renderHdlDiagram(src);
+  const diags = r.diagnostics
+    .map((d) => `<li class="hdldiagram-${d.severity}">line ${d.loc.line}:${d.loc.col} ${d.severity}: ${esc(d.message)}</li>`)
+    .join("");
+  if (!r.svg) errorCount++;
+  sections.push(
+    `<section><h2>Block ${i + 1}: ${esc(r.diagram?.title ?? "(unparsed)")}</h2>` +
+      `<div class="hdldiagram">${r.svg ? `<div class="hdldiagram-canvas">${r.svg}</div>` : ""}` +
+      (diags ? `<div class="${r.svg ? "hdldiagram-warnings" : "hdldiagram-errors"}"><ul>${diags}</ul></div>` : "") +
+      `</div></section>`,
+  );
+}
+
+writeFileSync(
+  output,
+  `<!DOCTYPE html><html><head><meta charset="utf-8"><title>HDLDiagram preview</title>
+<style>body{font-family:system-ui,sans-serif;max-width:1100px;margin:24px auto;padding:0 16px}
+section{border-bottom:1px solid #ddd;padding-bottom:16px;margin-bottom:16px}
+body.dark{background:#1e1e1e;color:#ddd}
+body.dark .hdldiagram{--text-normal:#dcddde;--text-muted:#999;--background-primary:#1e1e1e;--background-secondary:#2a2a2a}
+${css}</style></head>
+<body><button onclick="document.body.classList.toggle('dark')">Toggle dark</button>
+${sections.join("\n")}</body></html>`,
+);
+console.log(`Rendered ${blocks.length} block(s) to ${output}; ${errorCount} with errors.`);

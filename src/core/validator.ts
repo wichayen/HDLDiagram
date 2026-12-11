@@ -1,0 +1,180 @@
+// Semantic validation (spec §4.8) and resolution into nets.
+import { lookupBuiltin } from "./library";
+import {
+  ComponentDecl,
+  Diagnostic,
+  Diagram,
+  Instance,
+  PortDecl,
+  SignalDecl,
+  SourceLoc,
+  TypeRef,
+  typeToString,
+  vectorWidth,
+} from "./model";
+
+export interface ResolvedInstance {
+  inst: Instance;
+  comp: ComponentDecl;
+  /** port name -> signal name */
+  connections: Map<string, string>;
+}
+
+export interface NetEndpoint {
+  instance: string;
+  port: PortDecl;
+}
+
+export interface Net {
+  signal: SignalDecl;
+  endpoints: NetEndpoint[];
+}
+
+export interface ResolvedDiagram {
+  diagram: Diagram;
+  instances: ResolvedInstance[];
+  nets: Net[];
+}
+
+export interface ValidationResult {
+  resolved: ResolvedDiagram;
+  diagnostics: Diagnostic[];
+}
+
+/** Returns an error message, or undefined when the port can connect to the signal. */
+export function checkTypes(port: TypeRef, signal: TypeRef): string | undefined {
+  if (port.kind === "analog") {
+    // Library analog pins accept a single-wire signal (spec §13: analog typing still open).
+    return signal.kind === "std_logic" ? undefined : "analog pins connect to std_logic signals";
+  }
+  if (port.kind !== signal.kind) return "types are incompatible";
+  if (port.kind === "std_logic_vector" && signal.kind === "std_logic_vector") {
+    const pw = vectorWidth(port);
+    const sw = vectorWidth(signal);
+    if (pw !== undefined && sw !== undefined && pw !== sw) return `vector widths differ (${pw} vs ${sw} bits)`;
+  }
+  return undefined;
+}
+
+export function validate(d: Diagram): ValidationResult {
+  const diags: Diagnostic[] = [];
+  const err = (message: string, loc: SourceLoc) => diags.push({ severity: "error", phase: "semantic", message, loc });
+  const warn = (message: string, loc: SourceLoc) =>
+    diags.push({ severity: "warning", phase: "semantic", message, loc });
+
+  // Local component declarations
+  const local = new Map<string, ComponentDecl>();
+  for (const c of d.components) {
+    if (local.has(c.name)) {
+      err(`Component '${c.name}' is declared more than once.`, c.loc);
+      continue;
+    }
+    if (lookupBuiltin(c.name)) {
+      warn(`Component '${c.name}' overrides the built-in library component with the same name.`, c.loc);
+    }
+    const seen = new Set<string>();
+    for (const p of c.ports) {
+      if (seen.has(p.name)) err(`Port '${p.name}' is declared more than once in component '${c.name}'.`, p.loc);
+      seen.add(p.name);
+    }
+    local.set(c.name, c);
+  }
+
+  // Signals
+  const signals = new Map<string, SignalDecl>();
+  for (const s of d.signals) {
+    if (signals.has(s.name)) err(`Signal '${s.name}' is declared more than once.`, s.loc);
+    else signals.set(s.name, s);
+  }
+
+  // Instances and port maps
+  const instances: ResolvedInstance[] = [];
+  const instNames = new Set<string>();
+  const endpoints = new Map<string, NetEndpoint[]>();
+  const referenced = new Set<string>();
+
+  for (const inst of d.instances) {
+    if (instNames.has(inst.name)) err(`Instance name '${inst.name}' is used more than once.`, inst.loc);
+    instNames.add(inst.name);
+
+    // Resolution order (spec §5.5): local declaration, then built-in library.
+    const comp = local.get(inst.component) ?? lookupBuiltin(inst.component);
+    if (!comp) {
+      err(
+        `Unknown component '${inst.component}'. Declare it with 'component ${inst.component} is ... end;' or use a built-in library component.`,
+        inst.componentLoc,
+      );
+      continue;
+    }
+
+    const ports = new Map(comp.ports.map((p) => [p.name, p]));
+    const connections = new Map<string, string>();
+    const attempted = new Set<string>(); // ports mapped, even if the mapping had an error
+    for (const a of inst.assocs) {
+      // Track references first so one error does not cascade into "not connected" warnings.
+      referenced.add(a.signal);
+      const port = ports.get(a.port);
+      const sig = signals.get(a.signal);
+      if (!port) {
+        const known = comp.ports.map((p) => p.name).join(", ") || "(none)";
+        err(`Component '${comp.name}' has no port '${a.port}'. Available ports: ${known}.`, a.portLoc);
+      }
+      if (!sig) err(`Signal '${a.signal}' is not declared. Add 'signal ${a.signal} : <type>;'.`, a.signalLoc);
+      if (!port || !sig) continue;
+      if (attempted.has(a.port)) {
+        err(`Port '${a.port}' is mapped more than once in instance '${inst.name}'.`, a.portLoc);
+        continue;
+      }
+      attempted.add(a.port);
+      const problem = checkTypes(port.type, sig.type);
+      if (problem) {
+        err(
+          `Type mismatch on ${inst.name}.${a.port}: port is ${typeToString(port.type)} but signal '${sig.name}' is ${typeToString(sig.type)} (${problem}).`,
+          a.signalLoc,
+        );
+        continue;
+      }
+      connections.set(a.port, a.signal);
+      const list = endpoints.get(sig.name) ?? [];
+      list.push({ instance: inst.name, port });
+      endpoints.set(sig.name, list);
+    }
+
+    // Unconnected inputs: warning for custom components (built-ins expose optional default pins).
+    if (!comp.builtin) {
+      for (const p of comp.ports) {
+        if (p.dir === "in" && !attempted.has(p.name)) {
+          warn(`Input port ${inst.name}.${p.name} is not connected.`, inst.loc);
+        }
+      }
+    }
+
+    instances.push({ inst, comp, connections });
+  }
+
+  // Net-level rules
+  const nets: Net[] = [];
+  for (const s of d.signals) {
+    if (signals.get(s.name) !== s) continue; // duplicate
+    const eps = endpoints.get(s.name) ?? [];
+    if (eps.length === 0 && !referenced.has(s.name)) warn(`Signal '${s.name}' is declared but not connected.`, s.loc);
+    // Diagram Bus signals are exempt from driver checks (spec §4.8).
+    if (s.type.kind !== "bus") {
+      const drivers = eps.filter((e) => e.port.dir === "out");
+      if (drivers.length > 1) {
+        warn(
+          `Signal '${s.name}' has multiple drivers: ${drivers.map((e) => `${e.instance}.${e.port.name}`).join(", ")}.`,
+          s.loc,
+        );
+      }
+    }
+    nets.push({ signal: s, endpoints: eps });
+  }
+
+  // Layout references
+  for (const n of d.layout.nodes) {
+    if (!instNames.has(n.instance)) warn(`Layout refers to unknown instance '${n.instance}'.`, n.loc);
+  }
+
+  return { resolved: { diagram: d, instances, nets }, diagnostics: diags };
+}
