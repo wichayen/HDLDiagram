@@ -123,6 +123,6 @@ Use `label` in the layout block when the display text should differ from the ins
 ```text
 layout {
     style: simple
-    node ARDUINO { label: "Arduino Uno" }
+    ARDUINO { label: "Arduino Uno" }
 }
 ```

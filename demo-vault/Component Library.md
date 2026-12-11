@@ -1,15 +1,42 @@
 # HDLDiagram Standard Component Library
 
-Built-in components can be instantiated **without** a `component` declaration. Write the library name after the instance name:
+Every library component is drawn as a **block with an icon inside**. There are two ways to use one.
+
+**1. Your own ports, library icon (recommended).** Declare a component as usual and add `symbol:`. You choose the port names, count and directions; the library only supplies the icon.
+
+```hdldiagram
+diagram "Microphone preamp" {
+    profile: circuit
+    component Pre_Amp is
+        symbol: amplifier
+        port ( mic : in std_logic; gain : in std_logic; line_out : out std_logic );
+    end;
+    component Anti_Alias is
+        symbol: filter-lp
+        port ( vin : in std_logic; vout : out std_logic );
+    end;
+    component Codec is
+        symbol: adc
+        port ( ain : in std_logic; mclk : in std_logic; i2s : out std_logic_vector(23 downto 0) );
+    end;
+    signal v_mic, v_gain, v_pre, v_aa, mclk : std_logic;
+    signal pcm : std_logic_vector(23 downto 0);
+    begin
+        U_PRE   : Pre_Amp    port map ( mic => v_mic, gain => v_gain, line_out => v_pre );
+        U_AA    : Anti_Alias port map ( vin => v_pre, vout => v_aa );
+        U_CODEC : Codec      port map ( ain => v_aa, mclk => mclk, i2s => pcm );
+    end;
+}
+```
+
+**2. Quick use with default ports.** Write the library name directly after the instance name, without a declaration. Port names must then match the defaults listed below (the error message lists them).
 
 ```text
 U_LNA : amplifier
     port map ( in => rf_in, out => rf_amp );
 ```
 
-Port names must match the default ports listed below. Library analog pins connect to `std_logic` signals; library vector pins accept any width.
-
-Symbols are drawn for `left-to-right` layouts. Other directions show the same components as labeled blocks.
+Library analog pins connect to `std_logic` signals; library vector pins accept any width. Icons work in every layout direction and in `style: simple`.
 
 ---
 
@@ -142,7 +169,7 @@ diagram "Logic Gallery" {
 | `axi-dma` | AXI DMA engine | `clk`, `reset_n`, `s_axis`, `s_axi_lite`, `m_axi` (bus), `irq` |
 | `pll` | Phase-locked loop | `clk_in`, `reset`, `clk_out0`, `clk_out1`, `locked` |
 
-Library blocks have a filled corner tag. Default pins that are not connected are drawn hollow.
+Library blocks have a filled corner tag. Default pins that are not connected are drawn hollow. System & FPGA entries have no icon, so they cannot be used with `symbol:`; declare your own block instead.
 
 ```hdldiagram
 diagram "System Gallery" {

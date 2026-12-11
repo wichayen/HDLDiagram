@@ -1,7 +1,7 @@
 // SVG renderer: LayoutResult -> SVG markup string (spec §7).
-import { HEADER, Side } from "./geometry";
+import { HEADER, NodeShape, SYMBOL_SIZE, Side, textWidth } from "./geometry";
 import { EndRole, InstanceNodeGeom, LayoutResult, NetGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
-import { DiagramStyle, Profile, TypeRef } from "./model";
+import { DiagramStyle, Profile, SymbolKind, TypeRef } from "./model";
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -32,7 +32,7 @@ export function renderSvg(title: string, profile: Profile, g: LayoutResult, styl
   parts.push(`<g class="hdl-nodes">`);
   for (const n of g.nodes) {
     if (n.kind === "terminal") parts.push(renderTerminal(n));
-    else parts.push(simple && n.shape.symbol === "block" ? renderSimpleBlock(n) : renderInstance(n, simple));
+    else parts.push(simple ? renderSimpleBlock(n) : renderInstance(n));
   }
   parts.push(`</g>`);
 
@@ -214,27 +214,33 @@ function renderTerminal(t: TerminalNodeGeom): string {
 
 /** Style "simple": plain box with a centered label, no pins or port names. */
 function renderSimpleBlock(n: InstanceNodeGeom): string {
-  const { width: w, height: h } = n.shape;
-  return (
-    `<g class="hdl-node hdl-simple-node" data-instance="${esc(n.id)}" transform="translate(${f(n.x)},${f(n.y)})">` +
-    `<rect class="hdl-simple-block" x="0" y="0" width="${f(w)}" height="${f(h)}"/>` +
-    `<text class="hdl-simple-label" x="${f(w / 2)}" y="${f(h / 2 + 5)}" text-anchor="middle">${esc(n.label)}</text>` +
-    `</g>`
-  );
+  const { width: w, height: h, icon } = n.shape;
+  const o = [
+    `<g class="hdl-node hdl-simple-node" data-instance="${esc(n.id)}" transform="translate(${f(n.x)},${f(n.y)})">`,
+    `<rect class="hdl-simple-block" x="0" y="0" width="${f(w)}" height="${f(h)}"/>`,
+  ];
+  let labelY = h / 2 + 5;
+  if (icon) {
+    // Icon above the label, the pair centred vertically.
+    const top = (h - (icon.h + 8 + 14)) / 2;
+    o.push(renderIcon(icon, w / 2, top + icon.h / 2));
+    labelY = top + icon.h + 8 + 12;
+  }
+  o.push(`<text class="hdl-simple-label" x="${f(w / 2)}" y="${f(labelY)}" text-anchor="middle">${esc(n.label)}</text>`);
+  o.push(`</g>`);
+  return o.join("");
 }
 
-function renderInstance(n: InstanceNodeGeom, simple = false): string {
+function renderInstance(n: InstanceNodeGeom): string {
   const o: string[] = [];
   const builtin = n.ri.comp.builtin;
-  const cls = ["hdl-node", builtin ? `hdl-builtin hdl-sym-${builtin.symbol}` : "hdl-custom"];
-  if (builtin && n.shape.symbol === "block") cls.push(`hdl-lib-${n.ri.comp.name}`);
+  const cls = ["hdl-node", builtin ? "hdl-builtin" : "hdl-custom"];
+  if (n.shape.icon) cls.push(`hdl-sym-${n.shape.icon.kind}`);
+  if (builtin) cls.push(`hdl-lib-${n.ri.comp.name}`);
   o.push(`<g class="${cls.join(" ")}" data-instance="${esc(n.id)}" transform="translate(${f(n.x)},${f(n.y)})">`);
+  o.push(renderBlock(n));
 
-  if (n.shape.symbol === "block") o.push(renderBlock(n));
-  else o.push(renderSymbol(n));
-
-  // Pins (hidden in simple style, where symbols keep only their leads)
-  for (const p of simple ? [] : n.ports) {
+  for (const p of n.ports) {
     const px = p.ax - n.x;
     const py = p.ay - n.y;
     o.push(
@@ -251,7 +257,20 @@ function renderBlock(n: InstanceNodeGeom): string {
   const builtin = n.ri.comp.builtin;
   o.push(`<rect class="hdl-block" x="0" y="0" width="${f(w)}" height="${f(h)}" rx="2"/>`);
   const hasNorth = n.ports.some((p) => p.side === "NORTH");
-  const titleY = hasNorth ? h / 2 - 6 : 18;
+  const icon = n.shape.icon;
+  const titleY = hasNorth ? h / 2 - 6 - (icon ? icon.h / 2 + 4 : 0) : 18;
+  if (icon) {
+    if (hasNorth) {
+      o.push(renderIcon(icon, w / 2, titleY + 23 + icon.h / 2));
+    } else {
+      // Centre the icon in the space left between the west and east port labels.
+      const labelW = (s: Side) =>
+        Math.max(0, ...n.ports.filter((p) => p.side === s).map((p) => textWidth(p.port.name) + 12));
+      const left = labelW("WEST");
+      const right = w - labelW("EAST");
+      o.push(renderIcon(icon, (left + right) / 2, (HEADER - 6 + h) / 2));
+    }
+  }
   if (!hasNorth) o.push(`<line class="hdl-block-sep" x1="0" y1="${HEADER - 6}" x2="${f(w)}" y2="${HEADER - 6}"/>`);
   if (builtin) {
     // Library blocks get a corner tag so they read differently from custom blocks without color.
@@ -288,14 +307,21 @@ function renderBlock(n: InstanceNodeGeom): string {
   return o.join("");
 }
 
-/** Instance name above the symbol. */
-function caption(n: InstanceNodeGeom, w: number): string {
-  return `<text class="hdl-inst-name hdl-sym-caption" x="${f(w / 2)}" y="-7" text-anchor="middle">${esc(n.id)}</text>`;
+/** Library icon scaled into the box given by `icon`, centred on (cx, cy). */
+function renderIcon(icon: NonNullable<NodeShape["icon"]>, cx: number, cy: number): string {
+  const native = SYMBOL_SIZE[icon.kind]!;
+  const k = icon.w / native.w;
+  return (
+    `<g class="hdl-icon hdl-icon-${icon.kind}" transform="translate(${f(cx - icon.w / 2)},${f(cy - icon.h / 2)}) scale(${k.toFixed(3)})">` +
+    symbolArt(icon.kind) +
+    `</g>`
+  );
 }
 
-function renderSymbol(n: InstanceNodeGeom): string {
-  const { width: w, height: h, symbol } = n.shape;
-  const o: string[] = [caption(n, w)];
+/** Library symbol drawing in its native coordinates (see SYMBOL_SIZE); used as an icon. */
+function symbolArt(symbol: SymbolKind): string {
+  const { w, h } = SYMBOL_SIZE[symbol] ?? { w: 48, h: 48 };
+  const o: string[] = [];
   const lead = (x1: number, y1: number, x2: number, y2: number) =>
     `<line class="hdl-lead" x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}"/>`;
   const bubble = (cx: number, cy: number) => `<circle class="hdl-sym" cx="${f(cx)}" cy="${f(cy)}" r="4"/>`;
@@ -337,13 +363,12 @@ function renderSymbol(n: InstanceNodeGeom): string {
     case "dff": {
       o.push(`<rect class="hdl-sym" x="0" y="0" width="${w}" height="${h}" rx="1"/>`);
       o.push(`<path class="hdl-sym-open" d="M 0 45 L 9 52 L 0 59"/>`);
-      o.push(pinText(6, 26, "D"), pinText(13, 56, "clk"), pinText(w - 6, 26, "Q", "end"));
-      o.push(`<text class="hdl-comp-name" x="${w / 2}" y="${h - 4}" text-anchor="middle">DFF</text>`);
+            o.push(`<text class="hdl-comp-name" x="${w / 2}" y="${h - 4}" text-anchor="middle">DFF</text>`);
       break;
     }
     case "mux": {
       o.push(`<path class="hdl-sym" d="M 0 0 L ${w} 18 L ${w} ${h - 18} L 0 ${h} Z"/>`);
-      o.push(pinText(5, 30, "0"), pinText(5, 62, "1"), pinText(w / 2, h - 20, "sel", "middle"));
+      o.push(pinText(5, 30, "0"), pinText(5, 62, "1"));
       o.push(`<text class="hdl-comp-name" x="${w / 2 + 2}" y="${h / 2 + 4}" text-anchor="middle">MUX</text>`);
       break;
     }
@@ -427,7 +452,6 @@ function renderSymbol(n: InstanceNodeGeom): string {
     case "regulator": {
       o.push(`<rect class="hdl-sym" x="0" y="0" width="${w}" height="${h}" rx="1"/>`);
       o.push(`<text class="hdl-conv-letter" x="${w / 2}" y="${h / 2 + 5}" text-anchor="middle">LDO</text>`);
-      o.push(pinText(5, 26, "in"), pinText(5, 50, "en"), pinText(w - 5, 26, "out", "end"), pinText(w - 5, 50, "pg", "end"));
       break;
     }
     case "dcdc": {
@@ -435,7 +459,6 @@ function renderSymbol(n: InstanceNodeGeom): string {
       o.push(`<line class="hdl-sym-open" x1="${w}" y1="0" x2="0" y2="${h}"/>`);
       o.push(`<text class="hdl-pin-text" x="${w * 0.36}" y="${h * 0.36}" text-anchor="middle">DC</text>`);
       o.push(`<text class="hdl-pin-text" x="${w * 0.72}" y="${h * 0.82}" text-anchor="middle">DC</text>`);
-      o.push(pinText(5, 50, "en"));
       break;
     }
     case "battery": {

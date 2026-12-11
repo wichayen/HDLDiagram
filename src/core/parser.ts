@@ -190,6 +190,16 @@ class Parser {
     const name = this.expectIdent("component name");
     this.expectKw("is");
     const ports: PortDecl[] = [];
+    let symbolRef: ComponentDecl["symbolRef"];
+    const parseSymbol = () => {
+      if (symbolRef) throw new SyntaxError_(`'symbol' is given more than once.`, this.peek().loc);
+      this.next();
+      this.expectPunct(":", "Write symbol: <library name>, e.g. symbol: amplifier");
+      const t = this.expectIdent("library symbol name");
+      symbolRef = { name: t.value, loc: t.loc };
+      if (this.isPunct(";")) this.next();
+    };
+    if (this.isKw("symbol")) parseSymbol();
     if (this.isKw("port")) {
       this.next();
       this.expectPunct("(");
@@ -206,6 +216,7 @@ class Parser {
       this.expectPunct(")");
       this.expectPunct(";");
     }
+    if (this.isKw("symbol")) parseSymbol();
     if (this.isKw("end") && this.isKw("component", this.peek(1))) {
       // Report, then recover by consuming `end component [name] ;` so parsing continues cleanly.
       const loc = this.peek(1).loc;
@@ -219,10 +230,10 @@ class Parser {
       this.next();
       if (this.peek().kind === "ident") this.next();
       if (this.isPunct(";")) this.next();
-      return { name: name.value, ports, loc: start.loc };
+      return { name: name.value, ports, loc: start.loc, symbolRef };
     }
     this.expectEnd();
-    return { name: name.value, ports, loc: start.loc };
+    return { name: name.value, ports, loc: start.loc, symbolRef };
   }
 
   private parsePortDecl(): PortDecl[] {
@@ -335,9 +346,21 @@ class Parser {
     while (!this.isPunct("}") && this.peek().kind !== "eof") {
       const key = this.expectIdent("layout setting");
       const k = key.value.toLowerCase();
-      if (k === "node") {
-        layout.nodes.push(this.parseLayoutNode(key.loc));
+      // Per-instance settings: `PSU { ... }`, or the older `node PSU { ... }`.
+      // Settings are always `key: value`, so a following '{' marks an instance name.
+      if (this.isPunct("{")) {
+        layout.nodes.push(this.parseLayoutNode(key, key.loc));
         continue;
+      }
+      if (k === "node" && this.peek().kind === "ident") {
+        layout.nodes.push(this.parseLayoutNode(this.next(), key.loc));
+        continue;
+      }
+      if (!this.isPunct(":")) {
+        throw new SyntaxError_(
+          `Expected ':' or '{' after '${key.value}'. For an instance, write ${key.value} { ... }.`,
+          this.peek().loc,
+        );
       }
       this.expectPunct(":");
       const v = this.expectIdent(`value for '${key.value}'`);
@@ -359,7 +382,10 @@ class Parser {
         if (!ROUTINGS.includes(val as RoutingMode)) throw new SyntaxError_(`Unknown routing '${v.value}'.`, v.loc);
         layout.routing = val as RoutingMode;
       } else {
-        throw new SyntaxError_(`Unknown layout setting '${key.value}'.`, key.loc);
+        throw new SyntaxError_(
+          `Unknown layout setting '${key.value}'. For an instance, write ${key.value} { ... }.`,
+          key.loc,
+        );
       }
       if (this.isPunct(";")) this.next();
     }
@@ -396,8 +422,7 @@ class Parser {
     return r;
   }
 
-  private parseLayoutNode(loc: SourceLoc): LayoutNodeSpec {
-    const inst = this.expectIdent("instance name");
+  private parseLayoutNode(inst: Token, loc: SourceLoc): LayoutNodeSpec {
     this.expectPunct("{");
     const node: LayoutNodeSpec = { instance: inst.value, position: "auto", locked: false, loc };
     while (!this.isPunct("}") && this.peek().kind !== "eof") {

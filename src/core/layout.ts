@@ -653,7 +653,7 @@ function finish(
   return { width: Math.ceil(maxX), height: Math.ceil(maxY), nodes, nets };
 }
 
-/** Label from `layout { node X { label: "..." } }`, else the instance name with `_` shown as spaces. */
+/** Label from `layout { X { label: "..." } }`, else the instance name with `_` shown as spaces. */
 export function displayLabel(rd: ResolvedDiagram, ri: ResolvedInstance): string {
   const spec = rd.diagram.layout.nodes.find((n) => n.instance === ri.inst.name);
   return spec?.label ?? ri.inst.name.replace(/_/g, " ");

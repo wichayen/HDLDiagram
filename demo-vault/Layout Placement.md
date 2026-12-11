@@ -55,9 +55,9 @@ diagram "Weather Station (hints)" {
     end;
     layout {
         style: simple
-        node PRESSURE { row: 1 }
-        node SD_CARD  { region: top }
-        node MCU      { size: 200, 260 }
+        PRESSURE { row: 1 }
+        SD_CARD  { region: top }
+        MCU      { size: 200, 260 }
     }
 }
 ```
@@ -90,9 +90,9 @@ diagram "Columns and regions" {
     end;
     layout {
         style: simple
-        node PSU { region: bottom-left }
-        node USB { column: 3  region: bottom }
-        node SWD { column: 2 }
+        PSU { region: bottom-left }
+        USB { column: 3  region: bottom }
+        SWD { column: 2 }
     }
 }
 ```

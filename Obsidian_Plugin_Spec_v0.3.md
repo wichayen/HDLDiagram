@@ -616,6 +616,26 @@ The MVP may ship built-ins with fixed default ports only and add `generic map` i
 
 Custom components are declared with `component ... is ... end;` and render as rectangles with labeled ports. Users can always use a custom component when no built-in fits.
 
+#### 5.7.1 Borrowing a library icon: `symbol:` **(Proposed)**
+
+HDLDiagram targets conceptual block diagrams, so the library's main value is its **icon**, not its port list. A custom component can borrow an icon and keep its own ports:
+
+```text
+component Pre_Amp is
+    symbol: amplifier
+    port ( mic : in std_logic; gain : in std_logic; line_out : out std_logic );
+end;
+```
+
+Rules:
+
+- `symbol:` takes a library name that has an icon (`amplifier`, `filter-lp`, `gate-and`, …) or a bare symbol kind (`and`, `opamp`, …). It may appear before or after the port clause.
+- Port names, count, directions and types come from the declaration only. The library's default ports do not apply.
+- Unknown names are an error that lists valid symbols. System & FPGA entries have no icon and are not valid here.
+- When a library component is used directly with a wrong port name, the error suggests `symbol:`.
+
+This makes the "ports + symbol" library definition (§5.1) separable. Direct use (§5.4) keeps the default ports as a shortcut.
+
 How users extend the library with their own reusable definitions (for example, a shared library file in the vault) is listed in §13.
 
 ---
@@ -633,16 +653,18 @@ layout {
     mode: hybrid
     direction: left-to-right
 
-    node U_ADC {
+    U_ADC {
         position: 100, 150
         locked: true
     }
 
-    node U_FIR {
+    U_FIR {
         position: auto
     }
 }
 ```
+
+Per-instance settings are written as the **instance name followed by `{ ... }`**. Layout settings always use `key: value`, so the `{` is unambiguous. The older form `node U_ADC { ... }` is still accepted.
 
 ### 6.2 Layout behavior
 
@@ -688,7 +710,7 @@ Diagram Bus connections must be routed with enough clearance for the double-line
 ```text
 layout {
     style: simple            // classic (default) | simple
-    node ARDUINO { label: "Arduino Uno" }
+    ARDUINO { label: "Arduino Uno" }
 }
 ```
 
@@ -701,7 +723,7 @@ Rules:
 
 - `style` affects presentation only. Parsing, validation and connectivity do not change.
 - The label is the node's `label` if given, otherwise the instance name with `_` shown as a space.
-- Built-in library symbols keep their symbol shape in `simple` style; only their pins and pin text are hidden.
+- Library icons are drawn above the label in `simple` style (§7.3).
 - In `simple` style, ports are grouped by neighbour block and spaced so neighbours can be connected by straight arrows where possible.
 
 ### 6.6 Coarse placement and size **(Proposed)**
@@ -710,10 +732,10 @@ Users say roughly where a block goes, without coordinates. Automatic layout stil
 
 ```text
 layout {
-    node PRESSURE { row: 1 }
-    node PSU      { region: bottom-left }
-    node USB      { column: 3 }
-    node MCU      { size: 200, 260 }      // or small | medium | large
+    PRESSURE { row: 1 }
+    PSU      { region: bottom-left }
+    USB      { column: 3 }
+    MCU      { size: 200, 260 }      // or small | medium | large
 }
 ```
 
@@ -728,7 +750,7 @@ Rules:
 
 - `column` and `row` override the matching part of `region`.
 - An explicit `position` (hybrid/manual mode) overrides `column`, `row` and `region` (warning).
-- `size` applies to rectangular blocks; fixed-size library symbols ignore it (warning).
+- `size` applies to every block, including blocks with a library icon.
 - Hints are ordering constraints, not coordinates. Blocks without hints keep their automatic column.
 
 Implementation notes (ELK 0.9):
@@ -776,6 +798,8 @@ Rules:
 ### 7.3 Component symbols
 
 Built-in components use the symbol defined in their library entry (§5.1). Custom components use a consistent rectangular block.
+
+**(Proposed, implemented in the prototype)** Every component renders as the same rectangular block: instance name, component name and labeled ports. A library symbol, from the library entry or from `symbol:` (§5.7.1), is drawn as an **icon inside the block**, between the port labels. Standalone schematic shapes (gate outlines with leads) are not used, because diagrams are conceptual block diagrams rather than schematics. Icons work in every layout direction and in `style: simple` (icon above the label). Pin-name text inside symbols is omitted, since port names are user-defined.
 
 The diagram must remain readable without color. Color must not be the only way to communicate meaning.
 

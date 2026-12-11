@@ -71,6 +71,10 @@ export interface ComponentDecl {
   name: string;
   ports: PortDecl[];
   loc: SourceLoc;
+  /** `symbol: amplifier` in a local declaration: borrow a library icon, keep own ports. */
+  symbolRef?: { name: string; loc: SourceLoc };
+  /** Icon resolved from `symbolRef` by the validator. */
+  icon?: SymbolKind;
   /** Set for Standard Component Library entries. */
   builtin?: {
     group: string;

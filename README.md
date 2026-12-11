@@ -55,7 +55,7 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 | Standard Component Library: digital (`gate-*`, `dff`, `mux`), circuit (`amplifier`, `opamp`, `comparator`, `filter-lp/hp/bp`, `summer`, `switch`, `mixer`, `oscillator`, `antenna`, `sensor`, `adc`, `dac`, `battery`, `dcdc`, `regulator`), system/FPGA (`cpu`, `fpga`, `memory`, `axi-dma`, `pll`). See `demo-vault/Component Library.md` | Done |
 | Signal styles: thin / thick + width label / double line with arrowheads at both ends | Done |
 | ELK.js layered layout, orthogonal routing, junction dots, off-diagram terminals | Done |
-| `layout { direction, mode, routing, node X { position, locked } }` | Done (explicit positions override auto layout; simple router) |
+| `layout { direction, mode, routing, X { position, locked } }` | Done (explicit positions override auto layout; simple router) |
 | Profiles `system` / `circuit` / `fpga` styling, light/dark theme | Done |
 | `generic map`, visual editor, export | Not yet (Phase 2–3) |
 
