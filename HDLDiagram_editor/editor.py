@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import os
 import re
 import shutil
 import subprocess
@@ -92,6 +93,12 @@ class RenderWorker:
             raise RuntimeError(f"Render worker did not start (got: {ready.strip()!r}).")
 
     def render(self, source: str) -> dict:
+        return self.call({"source": source})
+
+    def library(self) -> list:
+        return self.call({"op": "library"}).get("library", [])
+
+    def call(self, payload: dict) -> dict:
         with self._lock:
             for attempt in (1, 2):  # restart once if the worker died
                 try:
@@ -100,7 +107,7 @@ class RenderWorker:
                     assert self._proc and self._proc.stdin and self._proc.stdout
                     self._next_id += 1
                     rid = self._next_id
-                    self._proc.stdin.write(json.dumps({"id": rid, "source": source}) + "\n")
+                    self._proc.stdin.write(json.dumps({**payload, "id": rid}) + "\n")
                     self._proc.stdin.flush()
                     while True:
                         line = self._proc.stdout.readline()
@@ -280,6 +287,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, f.read_bytes(), ctype)
         if path == "/api/examples":
             return self._json(examples())
+        if path == "/api/library":
+            try:
+                return self._json(self.worker.library())
+            except Exception as e:
+                return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
         if path == "/api/state":
             state: dict = {"file": None}
             if self.initial_file:
@@ -330,7 +342,16 @@ def main() -> None:
 
     Handler.worker = worker
     Handler.initial_file = str(Path(args.file).resolve()) if args.file else None
-    httpd = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    # On Windows SO_REUSEADDR lets a second server bind a busy port and steal requests;
+    # turn it off so a busy port fails, then fall back to any free port.
+    ThreadingHTTPServer.allow_reuse_address = os.name != "nt"
+    try:
+        httpd = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    except OSError:
+        if args.port == 0:
+            raise
+        print(f"Port {args.port} is in use (another editor running?); using a free port instead.")
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     Handler.port = httpd.server_address[1]
     url = f"http://127.0.0.1:{Handler.port}/"
     print(f"HDLDiagram editor running at {url}  (Ctrl+C to stop)")

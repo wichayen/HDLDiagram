@@ -18,6 +18,16 @@
       <button id="btn-save" title="Save (Ctrl+S)">Save</button>
       <button id="btn-save-as" title="Save to another file (Ctrl+Shift+S)">Save as</button>
     </div>
+    <div class="group">
+      <select id="insert" title="Insert code at the right place (autocomplete: Ctrl+Space)">
+        <option value="">Insert…</option>
+      </select>
+      <select id="format" title="Format the code (Shift+Alt+F repeats the last style)">
+        <option value="">Format…</option>
+        <option value="compact">Compact: one line per port map</option>
+        <option value="expanded">Expanded: one port per line</option>
+      </select>
+    </div>
     <div class="group file">
       <span id="file-name" class="file-name">Untitled</span>
       <span id="dirty" class="dirty" title="Unsaved changes" hidden>●</span>
@@ -68,5 +78,7 @@
   </main>
 
   <script src="/static/app.js"></script>
+  <script src="/static/format.js"></script>
+  <script src="/static/assist.js"></script>
 </body>
 </html>
