@@ -1,6 +1,6 @@
 {
   "name": "hdldiagram",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "HDLDiagram: VHDL-inspired engineering block diagrams for Obsidian",
   "main": "main.js",
   "private": true,
