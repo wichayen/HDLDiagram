@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>HDLDiagram Editor</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/plugin.css">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="toolbar">
+    <span class="brand">HDLDiagram</span>
+    <div class="group">
+      <select id="templates" title="New from template">
+        <option value="">New…</option>
+      </select>
+      <button id="btn-open" title="Open a .md note or a diagram file (Ctrl+O)">Open</button>
+      <button id="btn-save" title="Save (Ctrl+S)">Save</button>
+      <button id="btn-save-as" title="Save to another file (Ctrl+Shift+S)">Save as</button>
+    </div>
+    <div class="group file">
+      <span id="file-name" class="file-name">Untitled</span>
+      <span id="dirty" class="dirty" title="Unsaved changes" hidden>●</span>
+      <select id="block-select" title="hdldiagram blocks in this note" hidden></select>
+    </div>
+    <div class="group right">
+      <button id="btn-export-svg" title="Download the diagram as SVG">Export SVG</button>
+      <button id="btn-export-png" title="Download the diagram as PNG (2×)">Export PNG</button>
+      <button id="btn-theme" title="Toggle light / dark">◐</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="pane editor-pane">
+      <div class="editor" id="editor">
+        <div class="gutter" id="gutter" aria-hidden="true"></div>
+        <div class="code">
+          <pre class="highlight" id="highlight" aria-hidden="true"></pre>
+          <textarea id="source" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"
+                    aria-label="hdldiagram code"></textarea>
+        </div>
+      </div>
+      <div class="caret-pos" id="caret-pos">Ln 1, Col 1</div>
+    </section>
+
+    <div class="splitter" id="splitter" title="Drag to resize"></div>
+
+    <section class="pane preview-pane">
+      <div class="preview-bar">
+        <span id="diagram-title" class="diagram-title"></span>
+        <span id="render-status" class="render-status"></span>
+        <div class="zoom">
+          <button id="zoom-out" title="Zoom out">−</button>
+          <button id="zoom-pct" title="Reset to 100%">100%</button>
+          <button id="zoom-in" title="Zoom in">+</button>
+          <button id="zoom-fit" title="Fit to width">Fit</button>
+        </div>
+      </div>
+      <div class="preview" id="preview">
+        <div class="hdldiagram"><div class="hdldiagram-canvas" id="canvas"></div></div>
+        <div class="empty" id="empty" hidden>Fix the errors below to see the diagram.</div>
+      </div>
+      <div class="problems" id="problems">
+        <div class="problems-head"><span id="problems-count">No problems</span></div>
+        <ul id="problems-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
