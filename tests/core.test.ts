@@ -597,6 +597,17 @@ describe("standalone SVG", () => {
 });
 
 describe("override routing", () => {
+  it("goes around a block in the way instead of through it", () => {
+    // A terminal moved far left, feeding a port behind a block (the 'clk' of the signal chain example).
+    const block = { x: 450, y: 44, w: 150, h: 96 };
+    const w = routeOrthogonal({ x: 170, y: 195 }, "EAST", { x: 653, y: 121 }, "WEST", 0, [block]);
+    for (let i = 1; i < w.length - 2; i++) {
+      const [p, q] = [w[i], w[i + 1]];
+      const hits = Math.max(p.x, q.x) > block.x && Math.min(p.x, q.x) < block.x + block.w && Math.max(p.y, q.y) > block.y && Math.min(p.y, q.y) < block.y + block.h;
+      assert.ok(!hits, `segment ${JSON.stringify([p, q])} crosses the block: ${JSON.stringify(w)}`);
+    }
+  });
+
   it("never doubles back when ports are close, whatever the lane", () => {
     for (const lane of [-54, -18, 0, 18, 54]) {
       const w = routeOrthogonal({ x: 160, y: 225 }, "EAST", { x: 214, y: 99 }, "WEST", lane);
