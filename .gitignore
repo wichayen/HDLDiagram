@@ -9,3 +9,7 @@ demo-vault/.obsidian/plugins/hdldiagram/manifest.json
 # Repo root as an Obsidian vault: track the installed plugin (release build), not per-session state
 !/.obsidian/plugins/hdldiagram/main.js
 /.obsidian/workspace*.json
+
+# Python virtual environments and caches
+.venv/
+__pycache__/

@@ -1,0 +1,4 @@
+# HDLDiagram editor: Python dependencies.
+# The editor uses only the Python standard library (http.server, json, subprocess, tkinter),
+# so there are no third-party packages to install. Rendering needs Node.js and `npm install`
+# in the repo root instead (see README.md).
