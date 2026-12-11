@@ -2,7 +2,7 @@
    Values: fit (scale to the note width) or a percentage of the real size, e.g. 100, 75, 50.
    The toolbar under each diagram (− / % / + / fit) still changes it per diagram while viewing. */
 body {
-    --hdl-zoom: fit;
+    --hdl-zoom: 100;
 }
 
 /* Per note: add `cssclasses: hdl-50` (or hdl-75, hdl-100) to the note's frontmatter. */
