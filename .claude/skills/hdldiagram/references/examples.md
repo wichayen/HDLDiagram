@@ -121,3 +121,49 @@ end layout;
 ```
 
 `clk` is untyped and takes `std_logic` from the ports; the `inout bus` signals get arrowheads at both ends.
+
+## 5. Ports on every side (layout `INST.PORT ( side => ... )`)
+
+```hdldiagram
+diagram "Port sides" is
+    component Clock_Gen is port ( clk : out std_logic ); end component;
+    component Sensor is port ( data : out bus ); end component;
+    component MCU is
+        port (
+            clk, rst_n : in  std_logic;
+            din        : in  bus;
+            dout       : out bus;
+            irq        : out std_logic;
+            vdd        : in  std_logic
+        );
+    end component;
+    component Motor_Driver is port ( cmd : in bus ); end component;
+    component Int_Ctrl is port ( irq : in std_logic ); end component;
+    component Regulator is port ( vout : out std_logic ); end component;
+
+    signal clk, rst_n, irq, vdd : std_logic;
+    signal s_data, s_cmd;
+begin
+    U_CLK  : Clock_Gen    port map ( clk => clk );
+    U_SENS : Sensor       port map ( data => s_data );
+    U_MCU  : MCU          port map ( clk => clk, rst_n => rst_n, din => s_data, dout => s_cmd, irq => irq, vdd => vdd );
+    U_DRV  : Motor_Driver port map ( cmd => s_cmd );
+    U_INT  : Int_Ctrl     port map ( irq => irq );
+    U_REG  : Regulator    port map ( vout => vdd );
+end diagram;
+
+layout is
+    style : classic;
+    U_MCU.clk   ( side => top );       -- clock and reset on top
+    U_MCU.rst_n ( side => top );
+    U_MCU.din   ( side => left );      -- left / right: what in / out get anyway
+    U_MCU.dout  ( side => right );
+    U_MCU.irq   ( side => bottom );    -- interrupt and power at the bottom
+    U_MCU.vdd   ( side => bottom );
+    U_CLK.clk   ( side => bottom );    -- so the clock wire drops straight in
+    U_INT.irq   ( side => top );
+    U_REG.vout  ( side => top );
+end layout;
+```
+
+Ports sit by direction unless the layout block moves them: clock and reset on top of the MCU, interrupt and power at the bottom, and the clock, interrupt and regulator pins turned to face it. `left`/`right` are written here only to show all four values. `rst_n` has one connection, so it is drawn as a terminal.

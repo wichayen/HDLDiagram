@@ -2,7 +2,7 @@
 
 A local editor for `hdldiagram` code with a live preview. It runs the plugin's own parser, validator and renderer, so the picture and the error messages match what Obsidian shows.
 
-The same page also runs inside Obsidian: the plugin's **Edit** button on a diagram opens it in a window, with no Python needed, and **Save** writes the code back into the note (`src/editorFrame.ts` serves the page's `/api/*` calls). Open/Save as, templates, export and the theme button are hidden there; the theme follows Obsidian.
+The same page also runs inside Obsidian: the plugin's **Edit** button on a diagram opens it in a window, with no Python needed, and **Save** writes the code back into the note (`src/editorFrame.ts` serves the page's `/api/*` calls). Open/Save as, export and the theme button are hidden there; the theme follows Obsidian. **New…** loads a blank diagram or an example into the block (written to the note on Save).
 
 - Python 3.9+ (standard library only), run with uv or plain python
 - Node.js 18+ and the repo's `npm install` (the renderer runs through `tsx`)
@@ -53,7 +53,7 @@ Options: `--port 9000` (or `--port 0` for any free port), `--no-browser`. If the
 | Code | Syntax highlighting, line numbers, `Tab`/`Shift+Tab` indent, auto-indent on Enter, `Ctrl+/` toggles `--` comments |
 | Insert menu | Adds code in the right place: a component (plain or with a library icon and its ports) before the signals, a signal before `begin`, an instance of any component or library part with its full port map before `end diagram;` (ports are matched to signals of the same name), the layout block, and a layout hint for an instance |
 | Autocomplete | Pops up while typing, or with `Ctrl+Space`: component names after `U1 :`, unmapped ports inside `port map (` (with direction and type), signals after `=>`, `in`/`out`/`inout` and types in port declarations, library icons after `symbol :`, layout settings and their values. `↑`/`↓` to choose, `Enter`/`Tab` to accept, `Esc` to close |
-| Format | **Expanded** (the default): one association (and one port) per line. **Compact**: one line per port map, instances aligned in columns. Keeps comments and single blank lines, writes keywords in lowercase; The **Format** button formats expanded, Shift+click formats compact; `Shift+Alt+F` repeats the last style used (expanded at first), `Ctrl+Z` undoes it. Code with syntax errors is not formatted |
+| Format | **Expanded** (the default): one association (and one port) per line. **Compact**: one line per port map, instances aligned in columns. Keeps comments and single blank lines, writes keywords in lowercase; The **Format** button (or `Shift+Alt+F`) toggles: code not yet expanded is formatted expanded, expanded code becomes compact; the button shows the style just applied, `Ctrl+Z` undoes it. Code with syntax errors is not formatted |
 | Style | The selector above the preview writes `style : …;` into the layout block (added if missing): `classic`, `simple`, `schematic` (round pins, net names at each end) or `rtl` (module frame, clock marks, bit widths) |
 | Drag to place | Drag a block or a diagram port (the named terminals at the edge) in the preview to move it: the editor writes `NAME ( position => (x, y) );` (the signal name for a terminal; a terminal without a position follows its block) (snapped to 10 px) into the layout block, replacing its `row`/`column`/`region`. Click a block to jump to its instance; double-click it to return it to automatic placement; **Auto layout** removes every position. `Esc` cancels a drag, `Ctrl+Z` undoes it |
 | Add components | **+ Component** (or right-click empty space in the preview → *Add component here…*) declares `component NAME is … end component;` and places one instance `U : NAME port map ( );` (at the click point when added from the menu) |
@@ -64,7 +64,7 @@ Options: `--port 9000` (or `--port 0` for any free port), `--no-browser`. If the
 | Zoom | `−` / `%` / `+` / Fit (fit shrinks wide diagrams, never enlarges past 100%); `Ctrl` + mouse wheel |
 | Files | Open/Save/Save as with the system file dialog; `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S` |
 | Obsidian notes | Opening a `.md` note lists its `hdldiagram` blocks; Save writes back only the selected block and leaves the rest of the note untouched; "New block at end of note" appends one |
-| Templates | "New…" offers a blank diagram and the validated examples from the `hdldiagram` skill |
+| Templates | "New…" offers a blank diagram (`static/blank.hdl`) and the validated examples from the `hdldiagram` skill (`references/examples.md`), including one with ports on every side |
 | Export | SVG (standalone, colours of the current theme) and PNG (2×) |
 | Theme | Light/dark toggle; follows the system setting at first |
 | Drafts | An untitled buffer is kept in the browser's local storage until you save it |

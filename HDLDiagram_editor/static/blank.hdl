@@ -1,0 +1,18 @@
+diagram "New diagram" is
+    component Source is
+        port ( o : out bus );
+    end component;
+
+    component Sink is
+        port ( i : in bus );
+    end component;
+
+    signal link;
+begin
+    U_SRC  : Source port map ( o => link );
+    U_SINK : Sink   port map ( i => link );
+end diagram;
+
+layout is
+    style : classic;     -- classic | simple | schematic | rtl
+end layout;

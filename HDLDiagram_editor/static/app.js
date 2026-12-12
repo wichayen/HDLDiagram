@@ -370,7 +370,8 @@ $("templates").onchange = async (e) => {
   e.target.value = "";
   if (i === "" || !confirmDiscard()) return;
   const ex = examples[Number(i)];
-  state.path = null;
+  // In Obsidian the editor stays on the note's block: Save writes the example there.
+  if (!HOST) state.path = null;
   state.kind = "text";
   state.blocks = [];
   state.block = null;
@@ -562,11 +563,9 @@ let examples = [];
 
 (async () => {
   const st = await api("/api/state");
-  if (!HOST) {
-    examples = await api("/api/examples");
-    const sel = $("templates");
-    examples.forEach((ex, i) => sel.add(new Option(ex.name, String(i))));
-  }
+  examples = await api("/api/examples");
+  const sel = $("templates");
+  examples.forEach((ex, i) => sel.add(new Option(ex.name, String(i))));
   if (st.file) {
     loadFile(st.file);
   } else {
