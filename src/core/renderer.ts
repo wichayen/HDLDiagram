@@ -113,18 +113,33 @@ function arrowHead(from: Point, tip: Point, len = 11, half = 8, cls = "hdl-bus-a
   return `<polygon class="${cls}" points="${pts([tip, p1, p2])}"/>`;
 }
 
-/** Shorten a wire's ends so arrowheads do not overlap the line body. */
+/**
+ * Shorten a wire's ends by `by`, measured along the wire (across bends when the last piece is
+ * shorter), so arrowheads do not overlap the line body.
+ */
 function trimEnds(ps: Point[], by: number, start = true, end = true): Point[] {
   if (ps.length < 2) return ps;
-  const move = (a: Point, b: Point) => {
-    const d = Math.hypot(b.x - a.x, b.y - a.y);
-    if (d <= by) return a;
-    return { x: a.x + ((b.x - a.x) / d) * by, y: a.y + ((b.y - a.y) / d) * by };
+  const cut = (w: Point[]): Point[] => {
+    // Walk from w[0], dropping points until `by` is used up.
+    let left = by;
+    let i = 0;
+    let at = w[0];
+    while (i < w.length - 1) {
+      const d = Math.hypot(w[i + 1].x - at.x, w[i + 1].y - at.y);
+      if (d > left) {
+        const t = left / d;
+        return [{ x: at.x + (w[i + 1].x - at.x) * t, y: at.y + (w[i + 1].y - at.y) * t }, ...w.slice(i + 1)];
+      }
+      left -= d;
+      at = w[i + 1];
+      i++;
+    }
+    return [w[w.length - 1]]; // wire shorter than the trim: nothing left
   };
-  const out = ps.slice();
-  if (start) out[0] = move(ps[0], ps[1]);
-  if (end) out[out.length - 1] = move(ps[ps.length - 1], ps[ps.length - 2]);
-  return out;
+  let out = ps.slice();
+  if (start) out = cut(out);
+  if (end && out.length >= 2) out = cut(out.reverse()).reverse();
+  return out.length >= 2 ? out : [];
 }
 
 /** True when an attachment point receives the signal (arrowheads point into receivers). */
@@ -139,7 +154,9 @@ function renderNet(n: NetGeom, simple: boolean): string {
     // Diagram Bus: hollow block arrow (wide stroke with a background-colored core).
     // Arrowheads follow port direction: one at each receiving end (in / inout), none at out.
     // All outer strokes first so overlapping branches merge cleanly.
-    const trimmed = n.wires.map((w, i) => trimEnds(w, BUS_HEAD_LEN, receives(n.ends[i][0]), receives(n.ends[i][1])));
+    const trimmed = n.wires
+      .map((w, i) => trimEnds(w, BUS_HEAD_LEN, receives(n.ends[i][0]), receives(n.ends[i][1])))
+      .filter((w) => w.length >= 2);
     for (const w of trimmed) o.push(polyline(w, "hdl-bus-outer"));
     for (const w of trimmed) o.push(polyline(w, "hdl-bus-inner"));
     const tips = new Set<string>();

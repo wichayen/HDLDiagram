@@ -707,4 +707,26 @@ end diagram;`);
     assert.ok(g.nets.length > 0);
     assert.ok(Date.now() - t < 3000, `took ${Date.now() - t} ms`);
   });
+
+  it("ends a bus shaft at its arrowhead, also on short routed stubs", async () => {
+    for (const y of [0, 14, 30]) {
+      const { svg } = await render(`diagram "T" is
+  component A is port ( d : inout bus ); end component;
+  component B is port ( d : inout bus ); end component;
+  signal s : bus;
+  layout is U1 ( position => (0, 0) ); U2 ( position => (400, ${y}) ); end layout;
+begin
+  U1 : A port map ( d => s );
+  U2 : B port map ( d => s );
+end diagram;`);
+      // Each head outline runs back, base, wing, tip, ...: shaft points must stay 16+ away from every tip.
+      const heads = [...svg!.matchAll(/class="hdl-bus-arrow" points="([^"]+)"/g)].map((m) => m[1].split(" ").map((p) => p.split(",").map(Number)));
+      assert.equal(heads.length, 2, `y=${y}`);
+      const tipPts = heads.map((h) => h[3]); // outline: back, base, wing, tip, ...
+      const shaft = [...svg!.matchAll(/class="hdl-bus-outer" points="([^"]+)"/g)].flatMap((m) => m[1].split(" ").map((p) => p.split(",").map(Number)));
+      assert.ok(shaft.length >= 2);
+      for (const [tx, ty] of tipPts)
+        for (const [x, y2] of shaft) assert.ok(Math.hypot(x - tx, y2 - ty) >= 16, `y=${y}: shaft point ${x},${y2} at tip ${tx},${ty}`);
+    }
+  });
 });
