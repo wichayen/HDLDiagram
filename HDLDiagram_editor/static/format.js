@@ -344,7 +344,7 @@
   // ------------------------------------------------------------ editor wiring
 
   if (typeof document === "undefined") return;
-  let lastMode = "compact";
+  let lastMode = "expanded";
 
   function formatEditor(mode) {
     lastMode = mode;
