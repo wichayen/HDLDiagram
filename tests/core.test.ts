@@ -729,4 +729,29 @@ end diagram;`);
         for (const [x, y2] of shaft) assert.ok(Math.hypot(x - tx, y2 - ty) >= 16, `y=${y}: shaft point ${x},${y2} at tip ${tx},${ty}`);
     }
   });
+
+  it("draws a wire straight when its ports are only a few pixels off line", async () => {
+    const twoBlocks = (y: number) => `diagram "J" is
+  component A is port ( q : out std_logic ); end component;
+  component B is port ( d : in std_logic; e : in std_logic ); end component;
+  signal s : std_logic;
+  layout is U1 ( position => (0, 0) ); U2 ( position => (300, ${y}) ); end layout;
+begin
+  U1 : A port map ( q => s );
+  U2 : B port map ( d => s );
+end diagram;`;
+    // U2's d port sits a few pixels off U1's q port: the block is nudged and the wire runs straight.
+    for (const y of [-8, -3, 4, 10]) {
+      const g = await layoutOf(twoBlocks(y));
+      const w = g.nets.find((n) => n.signal.name === "s")!.wires[0];
+      assert.equal(w.length, 2, `y=${y}: ${JSON.stringify(w)}`);
+      assert.equal(w[0].y, w[1].y);
+    }
+    // Far off line: a normal bend, and the block stays where it was put.
+    const g = await layoutOf(twoBlocks(60));
+    const u1 = g.nodes.find((n) => n.id === "U1")!;
+    const u2 = g.nodes.find((n) => n.id === "U2")!;
+    assert.equal(u2.y - u1.y, 60);
+    assert.ok(g.nets[0].wires[0].length > 2);
+  });
 });
