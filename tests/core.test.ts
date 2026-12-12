@@ -398,7 +398,7 @@ describe("layout and rendering", () => {
     assert.match(r.svg!, /hdl-style-simple/);
     assert.match(r.svg!, />SENSOR ONE</);
     assert.match(r.svg!, />Arduino Uno</);
-    assert.ok(!r.svg!.includes("hdl-port-label"), "simple style hides port names");
+    for (const name of ["o", "i1", "i2"]) assert.match(r.svg!, new RegExp(`data-port="${name}"[^>]*>${name}</text>`), `port name ${name}`);
     assert.ok(!r.svg!.includes("hdl-net-label"), "simple style hides wire labels");
     // Both arrows should run straight into CTRL.
     for (const m of r.svg!.matchAll(/<polyline class="hdl-bus-outer" points="([^"]+)"/g)) {

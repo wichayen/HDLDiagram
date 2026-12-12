@@ -12,7 +12,7 @@ The language is small and strict. Most mistakes come from writing real VHDL habi
 ## Workflow
 
 1. **Understand the system.** Identify the blocks (components), the connections (signals) and what kind each connection is: one wire (`std_logic`), a multi-bit value (`std_logic_vector(n downto 0)`), or an interface / data flow (`bus`). Ask only if the system itself is unclear; pick sensible names otherwise.
-2. **Pick the look.** `style` sets the look: `classic` (default: instance names, types and port names), `simple` (textbook boxes with centred labels, no port names), `schematic` (round pins, net names at each end; for circuits), `rtl` (module frame, clock marks, bit widths on vector wires; for FPGA). There is no `profile` any more. Textbook "A ⇒ B ⇒ C" flow diagrams are usually `style : simple` with `bus` signals from `out` to `in` ports.
+2. **Pick the look.** `style` sets the look: `classic` (default: instance names, types and port names), `simple` (textbook boxes with centred labels and small port names, no wire names), `schematic` (round pins, net names at each end; for circuits), `rtl` (module frame, clock marks, bit widths on vector wires; for FPGA). There is no `profile` any more. Textbook "A ⇒ B ⇒ C" flow diagrams are usually `style : simple` with `bus` signals from `out` to `in` ports.
 3. **Write the block** following the skeleton below.
 4. **Validate it** with `scripts/check.mts` (see below) and fix every error. Treat warnings as hints: an unconnected `in` port or an unused signal is often a typo.
 5. **Return the code block**, and when editing a note, edit it in place. Briefly say what each part is if the user is learning the syntax.

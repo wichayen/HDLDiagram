@@ -98,9 +98,14 @@ export const SIMPLE_FONT_W = 8.4; // approx. width of a 14px sans-serif characte
  * (min box height + node spacing) so arrows between blocks can run straight; thin lines
  * stay close together so a pair of wires reads as a group.
  */
-function simplePitch(p: PortDecl): number {
-  return p.type.kind === "bus" ? 48 : 22;
+function simplePitch(p: PortDecl, side?: Side): number {
+  const base = p.type.kind === "bus" ? 48 : 22;
+  // Top and bottom ports carry their name side by side: leave room for it.
+  return side === "NORTH" || side === "SOUTH" ? Math.max(base, textWidth(p.name) + 12) : base;
 }
+
+/** Space a port name takes inside a simple block: beside west/east ports, a row under/over north/south. */
+export const SIMPLE_NAME_ROW = 18;
 
 /** The node at the other end of a port's wire, and its extent along this port's side. */
 export interface Neighbour {
@@ -130,7 +135,7 @@ function simpleBlock(
    * Adjacent groups are spaced so their neighbours (centred on them) do not overlap;
    * a side with a single group never grows because of its neighbour.
    */
-  const layoutSide = (ps: PortDecl[]) => {
+  const layoutSide = (ps: PortDecl[], side: Side) => {
     const gs: { ports: PortDecl[]; inner: number; ext: number; centre: number }[] = [];
     let lastId: string | undefined;
     for (const p of ps) {
@@ -140,7 +145,7 @@ function simpleBlock(
       else gs.push({ ports: [p], inner: 0, ext: nb?.extent ?? 0, centre: 0 });
       lastId = nb?.id;
     }
-    for (const g of gs) g.inner = g.ports.reduce((s, p) => s + simplePitch(p), 0);
+    for (const g of gs) g.inner = g.ports.reduce((s, p) => s + simplePitch(p, side), 0);
     gs.forEach((g, i) => {
       if (i === 0) {
         g.centre = g.inner / 2;
@@ -154,28 +159,33 @@ function simpleBlock(
     const length = gs.length ? gs[gs.length - 1].centre + gs[gs.length - 1].inner / 2 : 0;
     return { gs, length };
   };
+  // Port names sit inside the box, beside the label: west/east names widen it on both sides
+  // (the label stays centred), north/south names add a row above or below the label.
+  const nameW = (ps: PortDecl[]) => (ps.length ? Math.max(...ps.map((p) => textWidth(p.name))) + 12 : 0);
+  const sideW = Math.max(nameW(bySide.WEST), nameW(bySide.EAST));
+  const rows = (bySide.NORTH.length ? SIMPLE_NAME_ROW : 0) + (bySide.SOUTH.length ? SIMPLE_NAME_ROW : 0);
   const width = Math.max(
     96,
     minSize?.w ?? 0,
-    textW + 48,
-    layoutSide(bySide.NORTH).length + 24,
-    layoutSide(bySide.SOUTH).length + 24,
+    textW + 48 + 2 * sideW,
+    layoutSide(bySide.NORTH, "NORTH").length + 24,
+    layoutSide(bySide.SOUTH, "SOUTH").length + 24,
   );
   const height = Math.max(
-    60,
-    icon ? icon.h + 44 : 0, // icon above the label
+    60 + rows,
+    icon ? icon.h + 44 + rows : 0, // icon above the label
     minSize?.h ?? 0,
-    layoutSide(bySide.WEST).length + 24,
-    layoutSide(bySide.EAST).length + 24,
+    layoutSide(bySide.WEST, "WEST").length + 24,
+    layoutSide(bySide.EAST, "EAST").length + 24,
   );
   const ports: PlacedPort[] = [];
   const place = (ps: PortDecl[], side: Side, length: number, at: (pos: number) => [number, number]) => {
-    const { gs, length: used } = layoutSide(ps);
+    const { gs, length: used } = layoutSide(ps, side);
     const offset = (length - used) / 2;
     for (const g of gs) {
       let q = offset + g.centre - g.inner / 2;
       for (const p of g.ports) {
-        const pitch = simplePitch(p);
+        const pitch = simplePitch(p, side);
         const [x, y] = at(q + pitch / 2);
         ports.push({ port: p, side, x, y });
         q += pitch;

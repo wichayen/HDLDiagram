@@ -455,7 +455,7 @@ end layout;
 | Style | ใช้กับ | หน้าตา |
 |---|---|---|
 | `classic` (ค่าเริ่มต้น) | System Block Diagram | block พื้นเทาอ่อน มีชื่อ instance ชนิด ชื่อ port, pin สี่เหลี่ยม, ชื่อสัญญาณ 1 จุดกลางสาย |
-| `simple` | ภาพรวม / แบบ textbook | กล่องมีข้อความกลางกล่องอย่างเดียว ไม่มีชื่อ port และชื่อสาย |
+| `simple` | ภาพรวม / แบบ textbook | กล่องมีข้อความกลางกล่อง และชื่อ port ตัวเล็กด้านในขอบกล่อง ไม่มีชื่อสาย |
 | `schematic` | Circuit / Analog Block Diagram | แบบ schematic: block ไม่มีพื้น เส้นบาง, pin เป็นจุดกลม, ชื่อ net ที่ปลายสายทุกจุดที่ต่อ block (ฝั่งต้นทางมีขนาด เช่น `[11:0]`, ฝั่งปลายทางมีแค่ชื่อ) |
 | `rtl` | FPGA / RTL Block Diagram | กรอบเส้นประรอบทั้ง diagram (top-level module) พร้อมชื่อ, port clock (`clk`, `clock`, `*_clk`, `clk_*` ที่เป็น `in`) มีเครื่องหมาย `>`, สาย vector มีขีดเฉียงบอกจำนวนบิต, block พื้นฟ้าอ่อน |
 
