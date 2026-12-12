@@ -82,6 +82,13 @@ describe("editor text edits", () => {
     assert.match(r.text, /b => a\n/);
     r = E.connect(base, "U2", "q", "U1", "a"); // bus vs vector: leave the type to the ports
     assert.match(r.text, /signal q;/);
+    // An any port takes no part in the new signal's type.
+    let u = E.addPort(base, "Empty", { name: "z", dir: "in", type: "any" });
+    u = u.replace("    U3 : adc", "    U9 : Empty port map ( );\n    U3 : adc");
+    r = E.connect(u, "U2", "a", "U9", "z");
+    valid(r.text);
+    assert.match(r.text, /signal a : std_logic_vector\(7 downto 0\);/);
+    assert.deepEqual(E.parseType(""), { kind: "any", width: 8 });
   });
 
   it("adds a component with an instance, and renames both kinds of names", () => {
@@ -97,6 +104,46 @@ describe("editor text edits", () => {
     assert.match(c, /end component Proc;/);
     assert.equal((c.match(/: Proc port map/g) || []).length, 2);
     assert.throws(() => E.renameInstance(base, "U1", "U2"), /already used/);
+  });
+
+  it("sets port sides and keeps them in step with renames and deletes", () => {
+    let t = E.setPortSide(base, "U1", "clk", "top");
+    t = E.setPortSide(t, "U2", "q", "bottom");
+    valid(t);
+    assert.match(t, /U1 \( position => \(0, 0\) \);\n    U1\.clk \( side => top \);\n    U2\.q \( side => bottom \);\nend layout;/);
+    assert.equal(E.getPortSide(t, "U1", "clk"), "top");
+    t = E.setPortSide(t, "U1", "clk", "left");
+    assert.equal(E.getPortSide(t, "U1", "clk"), "left");
+    assert.equal((t.match(/U1\.clk/g) || []).length, 1);
+    t = E.renameInstance(t, "U1", "U_CPU");
+    assert.match(t, /U_CPU\.clk \( side => left \);/);
+    t = E.editPort(t, "CPU", "clk", { name: "clock", dir: "in", type: "std_logic" });
+    assert.match(t, /U_CPU\.clock \( side => left \);/);
+    valid(t);
+    t = E.removePort(t, "CPU", "q");
+    assert.doesNotMatch(t, /U2\.q/);
+    t = E.removeInstance(t, "U_CPU");
+    assert.doesNotMatch(t, /U_CPU\./);
+    valid(t);
+    t = E.setPortSide(t, "U2", "clk", null);
+    assert.equal(E.getPortSide(t, "U2", "clk"), null);
+    // Without a layout block, one is added.
+    const u = E.setPortSide(base.replace(/\n\nlayout is[\s\S]*$/, ""), "U2", "clk", "top");
+    valid(u);
+    assert.match(u, /end diagram;\n\nlayout is\n    U2\.clk \( side => top \);\nend layout;/);
+  });
+
+  it("edits Thai and Japanese names", () => {
+    let t = E.addComponent(base, "ตัวกรอง", "フィルタ1");
+    t = E.addPort(t, "ตัวกรอง", { name: "เข้า", dir: "in", type: "bus" });
+    const r = E.connect(t, "U1", "q", "フィルタ1", "เข้า");
+    valid(r.text);
+    assert.match(r.text, /フィルタ1 : ตัวกรอง port map \( เข้า => x \);/);
+    t = E.renameInstance(r.text, "フィルタ1", "ฟิลเตอร์");
+    t = E.renameComponent(t, "ตัวกรอง", "濾波器");
+    valid(t);
+    assert.match(t, /ฟิลเตอร์ : 濾波器 port map/);
+    assert.equal(E.checkName("ข้อมูล_1", []), null);
   });
 
   it("removes an instance and its layout line", () => {

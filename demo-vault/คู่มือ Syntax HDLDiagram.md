@@ -153,7 +153,7 @@ end diagram;
 
 ### 1.1 แก้ไขด้วย editor (ปุ่ม Edit)
 
-เอาเมาส์ไปชี้ที่ diagram จะเห็นปุ่ม **Edit** ในแถบเครื่องมือมุมขวาบน (ถ้า code มี error และวาดไม่ได้ ปุ่มจะอยู่เหนือรายการ error) กดแล้วจะเปิดหน้าต่าง editor:
+เอาเมาส์ไปชี้ที่ diagram จะเห็นปุ่ม **Edit** ในแถบเครื่องมือมุมซ้ายล่าง (ถ้า code มี error และวาดไม่ได้ ปุ่มจะแสดงอยู่มุมขวาของกรอบ error ตลอด ไม่ต้องชี้) กดแล้วจะเปิดหน้าต่าง editor:
 
 - ซ้าย: code พร้อม highlight, autocomplete (`Ctrl+Space`), Insert และ Format
 - ขวา: preview สด, ปุ่ม **+ Component**, คลิกขวาที่ block หรือ port เพื่อเพิ่ม/แก้/ลบ port และเปลี่ยนชื่อ, ลากจาก pin ไป pin เพื่อต่อสาย, ลาก block เพื่อย้ายตำแหน่ง
@@ -192,7 +192,7 @@ end layout;
 - ปิด scope แบบ VHDL: `end component;`, `end diagram;`, `end layout;` (จะเขียนแค่ `end;` หรือใส่ชื่อต่อท้ายแบบ `end component Foo;` ก็ได้)
 - ทุกประโยคปิดด้วย `;`
 - Comment ได้ 2 แบบ: `-- ...` (แบบ VHDL) และ `// ...`
-- ชื่อใช้ตัวอักษร ตัวเลข `_` และ `-` ได้ (เช่น `axi-dma`, `U_ADC1`)
+- ชื่อใช้ตัวอักษร ตัวเลข `_` และ `-` ได้ (เช่น `axi-dma`, `U_ADC1`) ตัวอักษรเป็นภาษาไทยหรือญี่ปุ่นก็ได้ เช่น `ตัวกรอง`, `センサー1`, `U_เซนเซอร์` (ขึ้นต้นด้วยตัวอักษรหรือ `_`)
 
 ---
 
@@ -239,12 +239,20 @@ end component;
 | `std_logic` | สัญญาณเส้นเดียว | เส้นบาง |
 | `std_logic_vector(a downto b)` | สัญญาณหลายบิต | เส้นหนา + ป้าย `[a:b]` |
 | `bus` | กลุ่มสัญญาณ / interface / การไหลของข้อมูล | ลูกศรกลวงขนาดใหญ่ |
+| `any` (ใช้กับ port เท่านั้น) | ไม่ระบุชนิด ต่อกับ signal ได้ทุกชนิด | วาดตามชนิดของ signal ที่ต่อ |
 
 ```vhdl
 signal clk        : std_logic;
 signal adc_data   : std_logic_vector(11 downto 0);   -- หรือ (0 to 11)
 signal axi_ctrl   : bus;
 signal sensor_out;                                  -- ไม่ใส่ชนิด: ใช้ชนิดจาก port
+```
+
+port ที่ไม่ระบุชนิด เขียน `any` หรือไม่ใส่ชนิดเลยก็ได้:
+
+```vhdl
+port ( ctrl : in any;      -- เขียนชัดว่า any
+       link : inout );     -- ไม่ใส่ชนิด = any
 ```
 
 **หัวลูกศรมาจาก port** ใช้กฎเดียวกันทุกชนิด (`std_logic`, `std_logic_vector`, `bus`) ไม่ต้องกำหนดเพิ่ม: มีหัวลูกศรที่ port `in` / `inout` ไม่มีที่ `out`
@@ -264,8 +272,8 @@ signal sensor_out;                                  -- ไม่ใส่ชน�
 
 ### กฎการต่อชนิด (Type compatibility)
 
-- port กับ signal ต้องเป็น **ชนิดเดียวกัน** (`bus` ต่อกับ `bus` เท่านั้น)
-- signal ที่ไม่ใส่ชนิดจะใช้ชนิดของ **port แรก** ที่ต่อ ถ้า port อื่นชนิดไม่ตรงจะได้ error
+- port กับ signal ต้องเป็น **ชนิดเดียวกัน** (`bus` ต่อกับ `bus` เท่านั้น) ยกเว้น port `any` ที่ต่อได้ทุกชนิด
+- signal ที่ไม่ใส่ชนิดจะใช้ชนิดของ **port แรกที่ระบุชนิด** (port `any` ไม่นับ ถ้าต่อกับ `any` อย่างเดียวจะเป็น `std_logic`) ถ้า port อื่นชนิดไม่ตรงจะได้ error
 - `std_logic_vector` ต้องมีความกว้างเท่ากัน
 - pin อนาล็อกของ library (เช่น `opamp.in_p`) รับ signal ชนิด `std_logic`
 - pin vector ของ library ที่ไม่ระบุความกว้าง (เช่น `adc.dout`) รับได้ทุกความกว้าง
@@ -449,6 +457,23 @@ end layout;
 - `region` คิดตามจอ เช่น `left` จะเป็นด้านซ้ายเสมอ แม้ direction เป็น `right-to-left`
 
 ดูตัวอย่างเปรียบเทียบได้ที่โน้ต **Layout Placement**
+
+### วาง port ด้านบน / ล่าง / ซ้าย / ขวา
+
+ปกติ port วางตามทิศ (`in` ฝั่งรับ, `out` ฝั่งส่ง) ถ้าต้องการย้าย port ใดไปขอบอื่น ให้เขียนใน layout:
+
+```vhdl
+layout is
+    U_MCU.clk ( side => top );      -- clock ไว้ด้านบน
+    U_MCU.rst ( side => top );
+    U_MCU.irq ( side => bottom );   -- interrupt ไว้ด้านล่าง
+end layout;
+```
+
+- ค่าได้แก่ `top`, `bottom`, `left`, `right` ตามที่เห็นบนจอ (ไม่ขึ้นกับ `direction`)
+- กำหนดราย instance: instance อื่นของ component เดียวกันวางต่างกันได้ ใช้ได้กับ component จาก library และทุก style
+- ถ้าชื่อ instance หรือ port ไม่มีอยู่ หรือกำหนด port เดิมซ้ำ (ใช้ค่าสุดท้าย) จะได้ warning
+- ใน editor คลิกขวาที่ port แล้วเลือก *Move to top / bottom / left / right* หรือ *Automatic side* เพื่อลบบรรทัดออก
 
 ### Style `simple` *(Proposed)*
 

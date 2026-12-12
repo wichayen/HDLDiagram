@@ -9,6 +9,8 @@ import {
   LayoutDirection,
   LayoutMode,
   LayoutNodeSpec,
+  PortSide,
+  PortSideSpec,
   PortAssoc,
   PortDecl,
   PortDirection,
@@ -258,7 +260,8 @@ class Parser {
     if (dir !== "in" && dir !== "out" && dir !== "inout") {
       throw new SyntaxError_(`Invalid port direction '${dirTok.value}'. Use in, out or inout.`, dirTok.loc);
     }
-    const type = this.parseType();
+    // No type written (`x : in;` or the last port before ')') means any.
+    const type: TypeRef = this.isPunct(";") || this.isPunct(")") ? { kind: "any" } : this.parseType();
     return names.map((n) => ({ name: n.value, dir: dir as PortDirection, type, loc: n.loc }));
   }
 
@@ -266,6 +269,7 @@ class Parser {
     const t = this.expectIdent("type");
     const v = t.value.toLowerCase();
     if (v === "std_logic") return { kind: "std_logic" };
+    if (v === "any") return { kind: "any" };
     if (v === "flow") {
       throw new SyntaxError_(
         `'flow' was removed. Use bus: its arrowheads follow the port directions (out -> in is a one-way arrow).`,
@@ -288,7 +292,7 @@ class Parser {
       this.expectPunct(")");
       return { kind: "std_logic_vector", range: { left, right, dir } };
     }
-    throw new SyntaxError_(`Unknown type '${t.value}'. Use std_logic, std_logic_vector(...) or bus.`, t.loc);
+    throw new SyntaxError_(`Unknown type '${t.value}'. Use std_logic, std_logic_vector(...), bus or any.`, t.loc);
   }
 
   private parseSignal(): SignalDecl[] {
@@ -303,6 +307,8 @@ class Parser {
     if (!this.isPunct(";")) {
       this.expectPunct(":", "Write signal x : <type>; or signal x; to take the type from the ports.");
       type = this.parseType();
+      // `signal x : any;` is the same as `signal x;`: the ports decide.
+      if (type.kind === "any") type = undefined;
     }
     this.expectPunct(";");
     return names.map((n) => ({ name: n.value, type, loc: n.loc }));
@@ -400,7 +406,10 @@ class Parser {
     while (!this.isKw("end") && this.peek().kind !== "eof") {
       try {
         const key = this.expectIdent("layout setting or instance name");
-        if (this.isPunct("(")) {
+        if (this.isPunct(".")) {
+          this.next();
+          layout.ports.push(this.parsePortSide(key));
+        } else if (this.isPunct("(")) {
           layout.nodes.push(this.parseNodeAssocs(key));
         } else if (this.isPunct(":")) {
           this.next();
@@ -419,6 +428,24 @@ class Parser {
     }
     this.parseEndOf("layout");
     return layout;
+  }
+
+  /** `INST.PORT ( side => top )`, after the dot. */
+  private parsePortSide(inst: Token): PortSideSpec {
+    const port = this.expectIdent("port name");
+    this.expectPunct("(", `Write ${inst.value}.${port.value} ( side => top );`);
+    const key = this.expectIdent("port setting (side)");
+    if (key.value.toLowerCase() !== "side") {
+      throw new SyntaxError_(`Unknown port setting '${key.value}'. Use side => top, bottom, left or right.`, key.loc);
+    }
+    this.expectPunct("=>", "Write side => top, as in a port map.");
+    const v = this.expectIdent("side (top, bottom, left or right)");
+    const side = v.value.toLowerCase();
+    if (side !== "top" && side !== "bottom" && side !== "left" && side !== "right") {
+      throw new SyntaxError_(`Unknown side '${v.value}'. Use top, bottom, left or right.`, v.loc);
+    }
+    this.expectPunct(")");
+    return { instance: inst.value, port: port.value, side: side as PortSide, loc: inst.loc };
   }
 
   /** `NAME ( key => value, ... )` */

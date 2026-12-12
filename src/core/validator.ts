@@ -44,6 +44,7 @@ export interface ValidationResult {
 
 /** Returns an error message, or undefined when the port can connect to the signal. */
 export function checkTypes(port: TypeRef, signal: TypeRef): string | undefined {
+  if (port.kind === "any") return undefined;
   if (port.kind === "analog") {
     // Library analog pins accept a single-wire signal (spec §13: analog typing still open).
     return signal.kind === "std_logic" ? undefined : "analog pins connect to std_logic signals";
@@ -101,8 +102,9 @@ export function validate(d: Diagram): ValidationResult {
   const endpoints = new Map<string, NetEndpoint[]>();
   const referenced = new Set<string>();
 
-  // Untyped signals (`signal x;`) take the type of the first port they connect to.
-  // Analog library pins count as std_logic; unconnected untyped signals default to std_logic.
+  // Untyped signals (`signal x;`) take the type of the first typed port they connect to.
+  // Analog library pins count as std_logic; `any` ports give no type; a signal left without
+  // one (unconnected, or only on `any` ports) is std_logic.
   const typeSource = new Map<string, string>();
   for (const inst of d.instances) {
     const comp = local.get(inst.component) ?? lookupBuiltin(inst.component);
@@ -110,7 +112,7 @@ export function validate(d: Diagram): ValidationResult {
     for (const a of inst.assocs) {
       const sig = signals.get(a.signal);
       const port = comp.ports.find((p) => p.name === a.port);
-      if (!sig || !port || sig.inferred === false || typeSource.has(sig.name)) continue;
+      if (!sig || !port || port.type.kind === "any" || sig.inferred === false || typeSource.has(sig.name)) continue;
       sig.type = port.type.kind === "analog" ? { kind: "std_logic" } : port.type;
       typeSource.set(sig.name, `${inst.name}.${port.name}`);
     }
@@ -223,6 +225,16 @@ export function validate(d: Diagram): ValidationResult {
     if (d.layout.mode !== "auto" && n.position !== "auto" && (n.column !== undefined || n.row !== undefined || n.region)) {
       warn(`'${n.instance}' has a position; column, row and region are ignored for it.`, n.loc);
     }
+  }
+
+  // Port sides
+  const seenSide = new Set<string>();
+  for (const s of d.layout.ports) {
+    const ri = instances.find((i) => i.inst.name === s.instance);
+    if (!ri) warn(`Layout refers to unknown instance '${s.instance}'.`, s.loc);
+    else if (!ri.comp.ports.some((p) => p.name === s.port)) warn(`Instance '${s.instance}' has no port '${s.port}'.`, s.loc);
+    else if (seenSide.has(`${s.instance}.${s.port}`)) warn(`Side of '${s.instance}.${s.port}' is set more than once; the last one applies.`, s.loc);
+    seenSide.add(`${s.instance}.${s.port}`);
   }
 
   return { resolved: { diagram: d, instances, nets }, diagnostics: diags };

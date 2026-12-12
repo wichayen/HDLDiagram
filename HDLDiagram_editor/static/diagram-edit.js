@@ -5,10 +5,14 @@
 "use strict";
 
 (function (root) {
-  const IDENT = /^[A-Za-z_][\w-]*$/;
+  // Letters a name may use: ASCII, Thai and Japanese (as src/core/lexer.ts LETTER).
+  const LETTERS = "A-Za-z_\\u0E00-\\u0E7F\\u3005\\u3040-\\u30FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uFF66-\\uFF9F";
+  const NAME_CH = `${LETTERS}0-9\\-`;
+  const NAME_PAT = `[${LETTERS}][${NAME_CH}]*`;
+  const IDENT = new RegExp(`^${NAME_PAT}$`);
   const RESERVED = new Set([
     "diagram", "is", "begin", "end", "component", "port", "map", "signal", "layout", "in", "out",
-    "inout", "std_logic", "std_logic_vector", "bus", "downto", "to", "open", "symbol", "entity",
+    "inout", "std_logic", "std_logic_vector", "bus", "any", "downto", "to", "open", "symbol", "entity",
   ]);
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
@@ -51,7 +55,7 @@
   /** Identifiers in m[from, to) with offsets. */
   function idents(m, from, to) {
     const out = [];
-    const re = /[A-Za-z_][\w-]*/g;
+    const re = new RegExp(NAME_PAT, "g");
     re.lastIndex = from;
     let x;
     while ((x = re.exec(m)) && x.index < to) out.push({ name: x[0], start: x.index, end: x.index + x[0].length });
@@ -70,13 +74,13 @@
   function components(text) {
     const m = mask(text);
     const out = [];
-    const re = /\bcomponent\s+([A-Za-z_][\w-]*)/gi;
+    const re = new RegExp(`\\bcomponent\\s+(${NAME_PAT})`, "gi");
     let x;
     while ((x = re.exec(m))) {
       const before = m.slice(0, x.index).trimEnd();
       if (before.endsWith(":") || /\bend$/i.test(before)) continue; // instance 'U : component X' or 'end component'
       const nameStart = x.index + x[0].length - x[1].length;
-      const endRe = /\bend\b(\s+component\b)?(\s+([A-Za-z_][\w-]*))?\s*;/gi;
+      const endRe = new RegExp(`\\bend\\b(\\s+component\\b)?(\\s+(${NAME_PAT}))?\\s*;`, "gi");
       endRe.lastIndex = nameStart;
       const e = endRe.exec(m);
       if (!e) continue;
@@ -123,14 +127,14 @@
   function instances(text) {
     const m = mask(text);
     const out = [];
-    const re = /([A-Za-z_][\w-]*)\s*:\s*(?:component\s+)?([A-Za-z_][\w-]*)\s+port\s+map\s*\(/gi;
+    const re = new RegExp(`(${NAME_PAT})\\s*:\\s*(?:component\\s+)?(${NAME_PAT})\\s+port\\s+map\\s*\\(`, "gi");
     let x;
     while ((x = re.exec(m))) {
-      if (x.index > 0 && /[\w-]/.test(m[x.index - 1])) continue;
+      if (x.index > 0 && new RegExp(`[${NAME_CH}]`).test(m[x.index - 1])) continue;
       const open = x.index + x[0].length - 1;
       const close = matchParen(m, open);
       if (close < 0) break;
-      const compStart = x.index + x[0].search(new RegExp(`\\b${x[2].replace(/-/g, "\\-")}\\s+port\\b`, "i"));
+      const compStart = x.index + x[0].search(new RegExp(`(?<![${NAME_CH}])${x[2].replace(/-/g, "\\-")}\\s+port\\b`, "i"));
       const assocs = split(m, open + 1, close, ",").map((a) => {
         const arrow = m.indexOf("=>", a.start);
         if (arrow < 0 || arrow > a.end) return { ...a, formal: null, actual: text.slice(a.start, a.end).trim() };
@@ -265,6 +269,7 @@
       if (!i) break;
       text = removeItem(text, i.assocs, i.assocs.findIndex((a) => a.formal && same(a.formal, port)));
     }
+    for (const i of instances(text).filter((x) => same(x.component, comp))) text = setPortSide(text, i.name, port, null);
     return text;
   }
 
@@ -290,6 +295,9 @@
       for (const i of instances(text).filter((x) => same(x.component, comp)).reverse()) {
         const a = i.assocs.find((x) => x.formal && same(x.formal, port));
         if (a) text = text.slice(0, a.formalStart) + name + text.slice(a.formalEnd);
+      }
+      for (const i of instances(text).filter((x) => same(x.component, comp))) {
+        text = text.replace(sideLineRe(i.name, port), (all, ind, inst, dot) => `${ind}${inst}${dot}${name}${all.slice(ind.length + inst.length + dot.length + port.length)}`);
       }
     }
     return text;
@@ -352,8 +360,12 @@
       const out = a.dir === "out" || !b.dir || b.dir === "in" ? [instA, portA] : [instB, portB];
       signal = freshSignal(text, out[1]);
       // Typed like the ports when they agree; untyped (taken from the ports) when they differ.
+      // An any port (or one without a type) says nothing about the signal's type.
       const norm = (t) => (t ? t.replace(/\s+/g, " ").toLowerCase() : null);
-      const type = a.type && b.type && norm(a.type) !== norm(b.type) ? null : a.type || b.type || null;
+      const typed = (t) => (t && norm(t) !== "any" ? t : null);
+      const ta = typed(a.type);
+      const tb = typed(b.type);
+      const type = ta && tb && norm(ta) !== norm(tb) ? null : ta || tb || null;
       text = addSignal(text, signal, type);
       note = `New signal ${signal}.`;
     }
@@ -405,6 +417,8 @@
     if (!i) throw new Error(`Instance '${old}' not found.`);
     text = text.slice(0, i.nameStart) + name + text.slice(i.nameEnd);
     const esc = old.replace(/[-]/g, "\\-");
+    // Port side lines: 'OLD.port ( side => ... );'
+    text = text.replace(new RegExp(`^([ \\t]*)${esc}(\\s*\\.\\s*${NAME_RE}\\s*\\()`, "gim"), (all, ind, rest) => `${ind}${name}${rest}`);
     return text.replace(new RegExp(`^([ \\t]*)${esc}(\\s*\\()`, "gim"), (all, ind, rest, off) => {
       // Only inside a layout block: a line that is not a port map.
       const tail = text.slice(off, text.indexOf(";", off) + 1);
@@ -437,10 +451,48 @@
     const whole = text.slice(ls, i.nameStart).trim() === "" && text.slice(semi, lineEnd).trim() === "";
     text = whole ? text.slice(0, ls) + text.slice(lineEnd) : text.slice(0, i.nameStart) + text.slice(semi);
     const esc = inst.replace(/[-]/g, "\\-");
+    text = text.replace(new RegExp(`^[ \\t]*${esc}\\s*\\.\\s*${NAME_RE}\\s*\\([^;]*\\);[^\\n]*\\n?`, "gim"), "");
     return text.replace(new RegExp(`^[ \\t]*${esc}\\s*\\([^;]*\\);[^\\n]*\\n?`, "gim"), (all) => (/\bport\s+map\b/i.test(all) ? all : ""));
   }
 
-  /** Type text for a port kind: std_logic, std_logic_vector(W-1 downto 0) or bus. */
+  // ---- port sides: 'INST.PORT ( side => top );' in the layout block
+
+  const NAME_RE = NAME_PAT;
+  const escName = (n) => n.replace(/[-]/g, "\\-");
+  /** The side line of one port; groups: indent, instance, the dot with spaces. */
+  const sideLineRe = (inst, port) => new RegExp(`^([ \\t]*)(${escName(inst)})(\\s*\\.\\s*)${escName(port)}\\s*\\([^;]*\\)\\s*;[^\\n]*\\n?`, "gim");
+
+  /** Side set for a port in the layout block (top, bottom, left, right), or null. */
+  function getPortSide(text, inst, port) {
+    let side = null;
+    for (const m of text.matchAll(sideLineRe(inst, port))) {
+      const v = /\bside\s*=>\s*(top|bottom|left|right)\b/i.exec(m[0]);
+      if (v) side = v[1].toLowerCase(); // the last one applies
+    }
+    return side;
+  }
+
+  /** Put a port on a side (null: back to automatic, which removes the line). */
+  function setPortSide(text, inst, port, side) {
+    text = text.replace(sideLineRe(inst, port), "");
+    if (!side) return text;
+    const line = `    ${inst}.${port} ( side => ${side} );\n`;
+    const m = mask(text);
+    const head = /^[ \t]*layout\b[^;\n]*\bis\b[^\n]*\n?/im.exec(m);
+    if (head) {
+      const end = /^[ \t]*end(\s+layout\b)?[^;\n]*;/im.exec(m.slice(head.index + head[0].length));
+      if (end) {
+        const at = head.index + head[0].length + end.index;
+        return text.slice(0, at) + line + text.slice(at);
+      }
+    }
+    // No layout block yet: add one after 'end diagram;'.
+    const ed = /^[ \t]*end(\s+diagram\b[^;\n]*)?\s*;[^\n]*$/im.exec(m);
+    const at = ed ? ed.index + ed[0].length : text.length;
+    return text.slice(0, at) + `\n\nlayout is\n${line}end layout;` + text.slice(at);
+  }
+
+  /** Type text for a port kind: std_logic, std_logic_vector(W-1 downto 0), bus or any. */
   function typeText(kind, width) {
     if (kind === "std_logic_vector") return `std_logic_vector(${Math.max(1, width | 0) - 1} downto 0)`;
     return kind;
@@ -451,13 +503,15 @@
     const v = /^\s*std_logic_vector\s*\(\s*(\d+)\s+(downto|to)\s+(\d+)\s*\)/i.exec(type || "");
     if (v) return { kind: "std_logic_vector", width: Math.abs(+v[1] - +v[3]) + 1 };
     const k = (type || "").trim().toLowerCase();
-    return { kind: k === "bus" ? "bus" : "std_logic", width: 8 };
+    // No type written means any.
+    return { kind: k === "bus" ? "bus" : k === "" || k === "any" ? "any" : "std_logic", width: 8 };
   }
 
   const api = {
     mask, components, instances, signals, portInfo, portsOf, checkName, usedNames,
     addPort, removePort, editPort, setAssoc, removeAssoc, addSignal, freshSignal, connect,
     addComponent, renameInstance, renameComponent, removeInstance, typeText, parseType,
+    getPortSide, setPortSide,
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.hdlEdit = api;

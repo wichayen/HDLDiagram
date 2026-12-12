@@ -47,12 +47,12 @@ const KEYWORDS = new Set([
   "diagram", "is", "begin", "end", "component", "port", "map", "signal", "layout", "of",
   "symbol", "in", "out", "inout", "generic",
 ]);
-const TYPES = new Set(["std_logic", "std_logic_vector", "bus", "downto", "to"]);
+const TYPES = new Set(["std_logic", "std_logic_vector", "bus", "any", "downto", "to"]);
 const SETTINGS = new Set([
   "style", "mode", "direction", "routing", "row", "column", "region", "size",
-  "label", "position", "locked",
+  "label", "position", "locked", "side",
 ]);
-const TOKEN = /(--.*|\/\/.*)|("(?:[^"\\]|\\.)*"?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_][\w-]*)/g;
+const TOKEN = /(--.*|\/\/.*)|("(?:[^"\\]|\\.)*"?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_\u0E00-\u0E7F\u3005\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uFF66-\uFF9F][\w\u0E00-\u0E7F\u3005\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uFF66-\uFF9F-]*)/g;
 
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
 

@@ -12,7 +12,11 @@
 
 (function () {
   const GRID = 10;
-  const NAME = "[A-Za-z_][\\w-]*";
+  // Letters a name may use: ASCII, Thai and Japanese (as src/core/lexer.ts LETTER).
+  const LETTERS = "A-Za-z_\\u0E00-\\u0E7F\\u3005\\u3040-\\u30FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uFF66-\\uFF9F";
+  const NAME_CH = `${LETTERS}0-9\\-`;
+  const NAME_PAT = `[${LETTERS}][${NAME_CH}]*`;
+  const NAME = NAME_PAT;
 
   // ------------------------------------------------------------ layout block text
 
@@ -233,7 +237,7 @@
       // A click: show the instance (or the signal declaration) in the code.
       const name = d.inst.replace(/-/g, "\\-");
       const m = d.terminal
-        ? new RegExp(`^[ \\t]*signal\\b[^;]*?\\b${name}\\b`, "im").exec(src.value)
+        ? new RegExp(`^[ \\t]*signal\\b[^;]*?(?<![${NAME_CH}])${name}(?![${NAME_CH}])`, "im").exec(src.value)
         : new RegExp(`^[ \\t]*${name}\\s*:`, "m").exec(src.value);
       if (m) {
         const line = src.value.slice(0, m.index).split("\n").length;
@@ -412,7 +416,7 @@
   }
 
   const DIRS = ["in", "out", "inout"];
-  const KINDS = ["std_logic", "std_logic_vector", "bus"];
+  const KINDS = ["std_logic", "std_logic_vector", "bus", "any"];
   /** Width shows only for std_logic_vector. */
   const widthFollowsKind = (v, inputs) => {
     if (inputs.width) inputs.width.row.hidden = v.kind !== "std_logic_vector";
@@ -560,9 +564,18 @@
     if (hit) {
       const p = E.portInfo(code, hit.inst, hit.port);
       const declared = p && p.declared;
+      const current = E.getPortSide(code, hit.inst, hit.port);
       openMenu(e.clientX, e.clientY, `${hit.inst}.${hit.port}${p && p.signal ? `  (${p.signal})` : ""}`, [
         { label: "Edit port…", run: () => editPortOf(hit.inst, hit.port), disabled: !declared, hint: declared ? "" : libHint },
         { label: "Delete port", run: () => edit((t) => E.removePort(t, p.component, hit.port)), disabled: !declared, hint: declared ? "" : libHint },
+        "-",
+        // Side on the block: 'INST.PORT ( side => top );' in the layout block. Works for library parts too.
+        ...["top", "bottom", "left", "right"].map((side) => ({
+          label: `Move to ${side}${current === side ? "  ✓" : ""}`,
+          run: () => edit((t) => E.setPortSide(t, hit.inst, hit.port, side)),
+          disabled: current === side,
+        })),
+        { label: "Automatic side", run: () => edit((t) => E.setPortSide(t, hit.inst, hit.port, null)), disabled: !current, hint: "Back to the side its direction gives (in: input side, out: output side)" },
         "-",
         { label: "Disconnect", run: () => edit((t) => E.removeAssoc(t, hit.inst, hit.port)), disabled: !(p && p.signal) },
       ]);
@@ -578,6 +591,7 @@
         { label: "Add port: std_logic", run: () => addPortTo(inst, "std_logic"), ...lib },
         { label: "Add port: std_logic_vector", run: () => addPortTo(inst, "std_logic_vector"), ...lib },
         { label: "Add port: bus", run: () => addPortTo(inst, "bus"), ...lib },
+        { label: "Add port: any", run: () => addPortTo(inst, "any"), ...lib },
         "-",
         { label: "Rename instance…", run: () => renameInst(inst) },
         { label: "Rename component…", run: () => renameComp(i.component), ...lib },

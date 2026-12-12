@@ -67,15 +67,16 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 | `hdldiagram` code block in Reading View / Live Preview | Done |
 | VHDL architecture-style structure: `diagram ... is` / `begin` / `end diagram;`, `component ... end component;`, `signal`, `port map` | Done |
 | `symbol : <library name>;` in a component: library icon, own ports | Done |
-| Types `std_logic`, `std_logic_vector(a downto/to b)`, `bus`; untyped `signal x;` takes its type from the ports | Done |
+| Types `std_logic`, `std_logic_vector(a downto/to b)`, `bus`; port type `any` (or none written) connects to every type; untyped `signal x;` takes its type from the ports | Done |
 | Validation: unknown component/port/signal, duplicates, type and width mismatch, multiple drivers (bus exempt), unconnected inputs | Done |
 | Diagnostics with line:column, syntax vs. semantic | Done |
 | Standard Component Library: digital (`gate-*`, `dff`, `mux`), circuit (`amplifier`, `opamp`, `comparator`, `filter-lp/hp/bp`, `summer`, `switch`, `mixer`, `oscillator`, `antenna`, `sensor`, `adc`, `dac`, `battery`, `dcdc`, `regulator`), system/FPGA (`cpu`, `fpga`, `memory`, `axi-dma`, `pll`). See `demo-vault/Component Library.md` | Done |
 | Signal styles: thin / thick + width label / hollow block arrow (`bus`); arrowheads at `in`/`inout` ports for every type | Done |
 | ELK.js layered layout, orthogonal routing, junction dots, off-diagram terminals | Done |
-| `layout is ... end layout;`: `style`, `direction`, `mode`, `routing`; per instance `X ( row => 1, column => 2, region => top-left, size => (W, H), label => "...", position => (x, y), locked => true );` | Done |
+| `layout is ... end layout;`: `style`, `direction`, `mode`, `routing`; per instance `X ( row => 1, column => 2, region => top-left, size => (W, H), label => "...", position => (x, y), locked => true );`; per port `X.clk ( side => top );` | Done |
+| Names in ASCII, Thai or Japanese (`ตัวกรอง`, `センサー1`) | Done |
 | Styles `classic` / `simple` / `schematic` / `rtl`, light/dark theme | Done |
-| **Edit** button on each diagram (hover the diagram; above the errors when it does not render): opens the [editor](HDLDiagram_editor/README.md) in a window inside Obsidian (code with highlighting and autocomplete, live preview, add components/ports, drag wires and blocks); **Save** (`Ctrl+S`) writes the code back into the note's block, **Close** asks before dropping unsaved changes. Save refuses if the block was changed elsewhere meanwhile. Needs the note itself (not an embed) | Done |
+| **Edit** button on each diagram (hover the diagram; in the error box, always shown, when it does not render): opens the [editor](HDLDiagram_editor/README.md) in a window inside Obsidian (code with highlighting and autocomplete, live preview, add components/ports, drag wires and blocks); **Save** (`Ctrl+S`) writes the code back into the note's block, **Close** asks before dropping unsaved changes. Save refuses if the block was changed elsewhere meanwhile. Needs the note itself (not an embed) | Done |
 | `generic map`, export | Not yet (Phase 2–3) |
 
 ### Prototype decisions (spec "Proposed" items)
