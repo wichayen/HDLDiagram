@@ -366,11 +366,8 @@
     src.setSelectionRange(target, target);
   }
 
-  document.getElementById("format").addEventListener("change", (e) => {
-    const v = e.target.value;
-    e.target.value = "";
-    if (v) formatEditor(v);
-  });
+  // Click: expanded (the default); Shift+click: compact.
+  document.getElementById("format").addEventListener("click", (e) => formatEditor(e.shiftKey ? "compact" : "expanded"));
   document.addEventListener("keydown", (e) => {
     if (e.shiftKey && e.altKey && e.code === "KeyF") {
       e.preventDefault();

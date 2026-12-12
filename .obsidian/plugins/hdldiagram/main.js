@@ -284,11 +284,7 @@ Consider installing the package or pass your own 'workerFactory' to ELK's constr
       <select id="insert" title="Insert code at the right place (autocomplete: Ctrl+Space)">
         <option value="">Insert\u2026</option>
       </select>
-      <select id="format" title="Format the code (Shift+Alt+F: expanded, or the last style chosen)">
-        <option value="">Format\u2026</option>
-        <option value="expanded">Expanded: one port per line (default)</option>
-        <option value="compact">Compact: one line per port map</option>
-      </select>
+      <button id="format" title="Format the code: one port per line (Shift+Alt+F). Shift+click: compact, one line per port map">Format</button>
     </div>
     <div class="group file">
       <span id="file-name" class="file-name">Untitled</span>
@@ -599,7 +595,7 @@ button.active { background: var(--accent); color: #fff; border-color: var(--acce
 .complete li.active em { color: #e8ecff; }
 
 /* Menus show long option text in the dropdown, not in the toolbar */
-#insert, #format, #templates { max-width: 150px; }
+#insert, #templates { max-width: 150px; }
 .toolbar button { white-space: nowrap; }
 .toolbar { flex-wrap: wrap; row-gap: 6px; }
 body { overflow: hidden; }
@@ -1677,11 +1673,8 @@ let examples = [];
     src.setSelectionRange(target, target);
   }
 
-  document.getElementById("format").addEventListener("change", (e) => {
-    const v = e.target.value;
-    e.target.value = "";
-    if (v) formatEditor(v);
-  });
+  // Click: expanded (the default); Shift+click: compact.
+  document.getElementById("format").addEventListener("click", (e) => formatEditor(e.shiftKey ? "compact" : "expanded"));
   document.addEventListener("keydown", (e) => {
     if (e.shiftKey && e.altKey && e.code === "KeyF") {
       e.preventDefault();
