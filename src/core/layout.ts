@@ -708,7 +708,7 @@ function finish(
   routes.forEach((r, k) => {
     const e = edgeList[k];
     const net = r.net;
-    const pts = r.pts;
+    const pts = tidyRoute(r.pts);
     const list = wiresByNet.get(net) ?? [];
     list.push(pts.map((p) => ({ x: p.x, y: p.y })));
     wiresByNet.set(net, list);
@@ -780,6 +780,25 @@ export function terminalText(s: TypedSignal): string {
   return t.kind === "std_logic_vector" && t.range ? `${s.name} [${t.range.left}:${t.range.right}]` : s.name;
 }
 
+/** Drop repeated points and points in the middle of a straight run. */
+export function tidyRoute(pts: Point[]): Point[] {
+  const out: Point[] = [];
+  for (const p of pts) {
+    const last = out[out.length - 1];
+    if (last && Math.abs(last.x - p.x) < 0.01 && Math.abs(last.y - p.y) < 0.01) continue;
+    const prev = out[out.length - 2];
+    if (prev && last) {
+      const sameX = Math.abs(prev.x - last.x) < 0.01 && Math.abs(last.x - p.x) < 0.01;
+      const sameY = Math.abs(prev.y - last.y) < 0.01 && Math.abs(last.y - p.y) < 0.01;
+      // Collinear and still going the same way (a reversal keeps its corner).
+      const onward = (last.x - prev.x) * (p.x - last.x) + (last.y - prev.y) * (p.y - last.y) > 0;
+      if ((sameX || sameY) && onward) out.pop();
+    }
+    out.push(p);
+  }
+  return out;
+}
+
 /** A wire segment of a net, for keeping other nets off it. */
 export interface Seg {
   net: string;
@@ -812,7 +831,8 @@ export function routeOrthogonal(
   obstacles: Box[] = [],
   occupied: Seg[] = [],
 ): Point[] {
-  const STUB = 16;
+  // Long enough for a bus arrowhead (17) to sit on the straight piece at the port.
+  const STUB = 20;
   const GAP = 14; // distance kept from a block edge by detours
   const out = (p: Point, s: Side, len = STUB): Point => ({
     x: p.x + (s === "EAST" ? len : s === "WEST" ? -len : 0),
