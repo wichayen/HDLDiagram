@@ -5,6 +5,8 @@ demo-vault/.obsidian/workspace*.json
 demo-vault/.obsidian/plugins/hdldiagram/main.js
 demo-vault/.obsidian/plugins/hdldiagram/styles.css
 demo-vault/.obsidian/plugins/hdldiagram/manifest.json
+# Third-party plugin shipped with the demo vault
+!demo-vault/.obsidian/plugins/webpage-html-export/main.js
 
 # Repo root as an Obsidian vault: track the installed plugin (release build), not per-session state
 !/.obsidian/plugins/hdldiagram/main.js
