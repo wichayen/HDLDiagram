@@ -1,7 +1,7 @@
 {
   "id": "hdldiagram",
   "name": "HDLDiagram",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "minAppVersion": "1.4.0",
   "description": "Render VHDL-inspired engineering block diagrams (system, circuit, FPGA) from hdldiagram code blocks.",
   "author": "NDR Solution",
