@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { listBuiltins, parse, renderHdlDiagram, validate } from "../src/core";
-import { findJunctions, layoutDiagram, routeOrthogonal } from "../src/core/layout";
+import { crowdedNets } from "../src/core/labels";
+import { LayoutResult, Point, findJunctions, layoutDiagram, routeOrthogonal } from "../src/core/layout";
 
 /** Render, with the embedded <style> removed so class-name checks see only the drawing. */
 const render = async (src: string) => {
@@ -575,7 +576,8 @@ describe("styles schematic and rtl", () => {
     const svg = (await render(SRC("schematic"))).svg!;
     assert.match(svg, /<circle class="hdl-pin hdl-pin-dot"/);
     assert.doesNotMatch(svg, /<rect class="hdl-pin"/);
-    assert.match(svg, /class="hdl-net-label hdl-net-end"[^>]*>bus8 \[7:0\]</);
+    // Short wire: the range does not fit beside the next block, so the name alone is shown.
+    assert.match(svg, /class="hdl-net-label hdl-net-end"[^>]*>bus8( \[7:0\])?</);
   });
 
   it("rtl adds the module frame, clock marks and width marks", async () => {
@@ -613,5 +615,96 @@ describe("override routing", () => {
       const w = routeOrthogonal({ x: 160, y: 225 }, "EAST", { x: 214, y: 99 }, "WEST", lane);
       for (let i = 0; i < w.length - 1; i++) assert.ok(w[i + 1].x >= w[i].x - 0.01, `lane ${lane}: ${JSON.stringify(w)}`);
     }
+  });
+});
+
+/** Length two axis-parallel segments of different wires share (runs closer than 3px count as one line). */
+const sharedLength = (p: Point, q: Point, r: Point, t: Point): number => {
+  const hor = (u: Point, v: Point) => Math.abs(u.y - v.y) < 0.6;
+  const ver = (u: Point, v: Point) => Math.abs(u.x - v.x) < 0.6;
+  if (hor(p, q) && hor(r, t) && Math.abs(p.y - r.y) < 3)
+    return Math.min(Math.max(p.x, q.x), Math.max(r.x, t.x)) - Math.max(Math.min(p.x, q.x), Math.min(r.x, t.x));
+  if (ver(p, q) && ver(r, t) && Math.abs(p.x - r.x) < 3)
+    return Math.min(Math.max(p.y, q.y), Math.max(r.y, t.y)) - Math.max(Math.min(p.y, q.y), Math.min(r.y, t.y));
+  return 0;
+};
+
+/** Pairs of different nets whose wires run along each other. */
+const overlappingNets = (g: LayoutResult): string[] => {
+  const segs = g.nets.flatMap((n) => n.wires.flatMap((w) => w.slice(1).map((p, i) => ({ net: n.signal.name, a: w[i], b: p }))));
+  const hits = new Set<string>();
+  for (let i = 0; i < segs.length; i++)
+    for (let j = i + 1; j < segs.length; j++)
+      if (segs[i].net !== segs[j].net && sharedLength(segs[i].a, segs[i].b, segs[j].a, segs[j].b) > 4)
+        hits.add([segs[i].net, segs[j].net].sort().join("/"));
+  return [...hits];
+};
+
+const layoutOf = async (src: string) => {
+  const p = parse(src);
+  const v = validate(p.diagram!);
+  assert.ok(v.resolved, JSON.stringify(v.diagnostics));
+  return layoutDiagram(v.resolved!);
+};
+
+describe("layout simulation regressions", () => {
+  it("finds room for long wire names between close blocks", async () => {
+    const src = `diagram "L" is
+  component A is port ( d : out std_logic_vector(11 downto 0) ); end component;
+  component B is port ( d : in std_logic_vector(11 downto 0); q : out std_logic_vector(11 downto 0) ); end component;
+  component C is port ( d : in std_logic_vector(11 downto 0) ); end component;
+  signal echo_samples_long_name : std_logic_vector(11 downto 0);
+  signal filtered_samples_out : std_logic_vector(11 downto 0);
+begin
+  U1 : A port map ( d => echo_samples_long_name );
+  U2 : B port map ( d => echo_samples_long_name, q => filtered_samples_out );
+  U3 : C port map ( d => filtered_samples_out );
+end diagram;`;
+    for (const style of ["classic", "rtl", "schematic"] as const) {
+      const g = await layoutOf(src.replace("begin", `layout is style : ${style}; end layout;\nbegin`));
+      assert.deepEqual([...crowdedNets(g, style)], [], style);
+    }
+  });
+
+  it("keeps two inout buses between locked blocks on separate wires", async () => {
+    const g = await layoutOf(`diagram "B" is
+  component CPU is port ( data : inout bus; addr : inout bus ); end component;
+  component RAM is port ( data : inout bus; addr : inout bus ); end component;
+  signal data_bus, addr_bus : bus;
+  layout is
+    direction : top-to-bottom;
+    U_CPU ( position => (40, 40), locked => true );
+    U_RAM ( position => (380, 160), locked => true );
+  end layout;
+begin
+  U_CPU : CPU port map ( data => data_bus, addr => addr_bus );
+  U_RAM : RAM port map ( data => data_bus, addr => addr_bus );
+end diagram;`);
+    assert.deepEqual(overlappingNets(g), []);
+  });
+
+  it("moves a route off another net's wire at a shared stub", () => {
+    // Another net already turns up at x=1072, right beside the port.
+    const other = { net: "x", a: { x: 1072, y: 216 }, b: { x: 1072, y: 30 } };
+    const w = routeOrthogonal({ x: 1056, y: 168 }, "EAST", { x: 702, y: 276 }, "WEST", 0, [], [other]);
+    for (let i = 0; i < w.length - 1; i++) assert.ok(sharedLength(w[i], w[i + 1], other.a, other.b) <= 4, JSON.stringify(w));
+    for (let i = 0; i < w.length - 1; i++) assert.ok(w[i].x === w[i + 1].x || w[i].y === w[i + 1].y, `diagonal: ${JSON.stringify(w)}`);
+  });
+
+  it("lays out overlapping placed blocks quickly", async () => {
+    const insts = Array.from({ length: 12 }, (_, i) => `  U${i} : M port map ( a => s${i}, b => s${(i + 5) % 12}, x => s${(i + 1) % 12}, y => s${(i + 7) % 12} );`);
+    const pos = Array.from({ length: 12 }, (_, i) => `    U${i} ( position => (${(i % 4) * 90}, ${Math.floor(i / 4) * 60}) );`);
+    const t = Date.now();
+    const g = await layoutOf(`diagram "O" is
+  component M is port ( a, b : in bus; x, y : out bus ); end component;
+  signal ${Array.from({ length: 12 }, (_, i) => `s${i}`).join(", ")} : bus;
+  layout is
+${pos.join("\n")}
+  end layout;
+begin
+${insts.join("\n")}
+end diagram;`);
+    assert.ok(g.nets.length > 0);
+    assert.ok(Date.now() - t < 3000, `took ${Date.now() - t} ms`);
   });
 });

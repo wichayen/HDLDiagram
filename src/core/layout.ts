@@ -2,7 +2,8 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import { NODE_GAP, Neighbour, NodeShape, PlacedPort, Side, shapeFor, sidesFor, textWidth } from "./geometry";
-import { LayoutDirection, LayoutNodeSpec, PortDecl, RoutingMode, TypedSignal } from "./model";
+import { crowdedNets } from "./labels";
+import { DiagramStyle, LayoutDirection, LayoutNodeSpec, PortDecl, RoutingMode, TypedSignal } from "./model";
 import { Net, ResolvedDiagram, ResolvedInstance } from "./validator";
 
 export interface Point {
@@ -274,6 +275,7 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
   let rankOf: Map<string, number> | undefined;
   let nbOf: Map<string, Neighbour> | undefined;
   let pass!: Awaited<ReturnType<typeof runPass>>;
+  let prevOut: ElkNode | undefined;
   for (let i = 0; i < (isSimple ? 3 : 2); i++) {
     const ranks = rankOf;
     const nbs = nbOf;
@@ -290,17 +292,33 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
       const size = sizeOf.get(ri.inst.name);
       shapes.set(ri.inst.name, shapeFor(ri.comp, ri.inst.name, dir, sideOf(ri), rank, simple, size));
     }
-    pass = await runPass(rd, shapes, sides, dir, placement, pass?.out);
+    prevOut = pass?.out;
+    pass = await runPass(rd, shapes, sides, dir, placement, prevOut);
     rankOf = neighbourRanks(pass.out, shapes);
     if (isSimple) nbOf = neighbourNodes(pass.out, shapes);
   }
-  const { out, shapes, terminals, edgeNet } = pass;
+  const { shapes } = pass;
   const routing = diagram.layout.routing;
 
-  // ---- collect node positions ----
-  const pos = new Map<string, Point>();
-  for (const c of out.children ?? []) pos.set(c.id, { x: c.x ?? 0, y: c.y ?? 0 });
-  return finish(rd, out, shapes, terminals, edgeNet, pos, routing);
+  const placed = (p: typeof pass) => {
+    const pos = new Map<string, Point>();
+    for (const c of p.out.children ?? []) pos.set(c.id, { x: c.x ?? 0, y: c.y ?? 0 });
+    return finish(rd, p.out, p.shapes, p.terminals, p.edgeNet, pos, routing);
+  };
+  let result = placed(pass);
+
+  // A wire name with nowhere to go (a long name between close blocks) would cover a block.
+  // Lay out once more, asking ELK for room for just those names, and keep it if it helps.
+  // Not when every block has a position: the person placed them all, so ELK's spacing is moot.
+  const style = diagram.layout.style;
+  const given = new Set(diagram.layout.nodes.filter((n) => n.position !== "auto").map((n) => n.instance));
+  const placedByHand = diagram.layout.mode !== "auto" && rd.instances.every((ri) => given.has(ri.inst.name));
+  const crowded = placedByHand ? new Set<string>() : crowdedNets(result, style);
+  if (crowded.size) {
+    const retry = placed(await runPass(rd, shapes, sides, dir, placement, prevOut, { style, nets: crowded }));
+    if (crowdedNets(retry, style).size < crowded.size) result = retry;
+  }
+  return result;
 }
 
 /**
@@ -372,6 +390,8 @@ async function runPass(
   placement: Placement,
   /** Previous pass result; needed to apply in-layer order hints. */
   prev?: ElkNode,
+  /** Nets whose wire name needs room between the blocks, and the style that draws the names. */
+  labelRoom?: { style: DiagramStyle; nets: Set<string> },
 ) {
   const { diagram } = rd;
   const { partition, order } = placement;
@@ -408,9 +428,21 @@ async function runPass(
   }
 
   let eid = 0;
+  const labelled = new Set<string>();
   const addEdge = (net: Net, src: string, dst: string) => {
     const id = `e${eid++}`;
-    edges.push({ id, sources: [src], targets: [dst] });
+    const name = net.signal.name;
+    // An edge label the size of the wire's name makes ELK leave room for it between the blocks:
+    // once per net, or on every wire in schematic (it names both ends).
+    const schematic = labelRoom?.style === "schematic";
+    if (labelRoom?.nets.has(name) && (schematic || !labelled.has(name))) {
+      labelled.add(name);
+      const full = textWidth(terminalText(net.signal));
+      const width = schematic ? full + textWidth(name) + 24 : full + 16;
+      edges.push({ id, sources: [src], targets: [dst], labels: [{ id: `${id}::label`, text: name, width, height: 14 }] });
+    } else {
+      edges.push({ id, sources: [src], targets: [dst] });
+    }
     edgeNet.set(id, net.signal.name);
   };
   const addTerminal = (net: Net, flow: "in" | "out"): string => {
@@ -493,6 +525,9 @@ async function runPass(
       "elk.layered.spacing.edgeEdgeBetweenLayers": "20",
       "elk.layered.spacing.edgeNodeBetweenLayers": "30",
       "elk.layered.mergeEdges": "true",
+      // Edge labels only reserve room; the renderer places the wire names itself.
+      "elk.edgeLabels.placement": "CENTER",
+      "elk.edgeLabels.inline": "false",
       "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
       "elk.layered.crossingMinimization.semiInteractive": "true",
       // Respect declaration order: earlier instances go upstream when breaking feedback loops.
@@ -619,7 +654,11 @@ function finish(
       ? { x: n.x, y: n.y, w: n.shape.width, h: n.shape.height }
       : { x: n.x, y: n.y, w: n.width, h: n.height },
   );
-  for (const e of out.edges ?? []) {
+  const edgeList = out.edges ?? [];
+  const routes: { net: string; pts: Point[] }[] = [];
+  /** Segments of every wire routed so far, so later wires keep off other nets' runs. */
+  const occupied: Seg[] = [];
+  for (const e of edgeList) {
     const net = edgeNet.get(e.id)!;
     let pts: Point[];
     const a = portAbs.get(e.sources[0])!;
@@ -628,20 +667,55 @@ function finish(
       pts = [a.p, b.p];
     } else if (overridden) {
       // Spread the vertical runs into lanes so parallel wires do not overlap.
-      const total = out.edges?.length ?? 1;
+      const total = edgeList.length || 1;
       const lane = (lanes++ - (total - 1) / 2) * 18;
-      pts = routeOrthogonal(a.p, a.side, b.p, b.side, lane, obstacles);
+      pts = routeOrthogonal(a.p, a.side, b.p, b.side, lane, obstacles, occupied.filter((g) => g.net !== net));
+      for (let i = 0; i < pts.length - 1; i++) occupied.push({ net, a: pts[i], b: pts[i + 1] });
     } else {
       const sec = e.sections?.[0];
       pts = sec ? [sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint] : [a.p, b.p];
     }
+    routes.push({ net, pts });
+  }
+  // Repair pass. ELK occasionally routes a wire through a block or along another net's wire
+  // (e.g. two inout buses between facing ports), and the override router places wires one at a
+  // time, so an early wire can block a later one. Reroute just the faulty wires against all the
+  // others; a few passes let an early wire move out of the way of a later one.
+  if (routing !== "straight") {
+    const segsOf = (skip: number) =>
+      routes.flatMap((r, k) => (k === skip || r.net === routes[skip].net ? [] : r.pts.slice(1).map((p, i) => ({ net: r.net, a: r.pts[i], b: p }))));
+    for (let pass = 0; pass < 3; pass++) {
+      let changed = false;
+      routes.forEach((r, k) => {
+        const others = segsOf(k);
+        const now = routeFaults(r.pts, obstacles, others);
+        if (now < 3000) return;
+        const e = edgeList[k];
+        const a = portAbs.get(e.sources[0])!;
+        const b = portAbs.get(e.targets[0])!;
+        // A port inside another block (blocks placed on top of each other): no route avoids it.
+        const inside = (p: Point) => obstacles.some((o) => p.x > o.x + 1 && p.x < o.x + o.w - 1 && p.y > o.y + 1 && p.y < o.y + o.h - 1);
+        if (inside(a.p) || inside(b.p)) return;
+        const alt = routeOrthogonal(a.p, a.side, b.p, b.side, 0, obstacles, others);
+        if (routeFaults(alt, obstacles, others) < now) {
+          r.pts = alt;
+          changed = true;
+        }
+      });
+      if (!changed) break;
+    }
+  }
+  routes.forEach((r, k) => {
+    const e = edgeList[k];
+    const net = r.net;
+    const pts = r.pts;
     const list = wiresByNet.get(net) ?? [];
     list.push(pts.map((p) => ({ x: p.x, y: p.y })));
     wiresByNet.set(net, list);
     const ends = endsByNet.get(net) ?? [];
     ends.push([roleOf.get(e.sources[0]) ?? "both", roleOf.get(e.targets[0]) ?? "both"]);
     endsByNet.set(net, ends);
-  }
+  });
 
   const nets: NetGeom[] = rd.nets
     .filter((n) => wiresByNet.has(n.signal.name))
@@ -706,6 +780,13 @@ export function terminalText(s: TypedSignal): string {
   return t.kind === "std_logic_vector" && t.range ? `${s.name} [${t.range.left}:${t.range.right}]` : s.name;
 }
 
+/** A wire segment of a net, for keeping other nets off it. */
+export interface Seg {
+  net: string;
+  a: Point;
+  b: Point;
+}
+
 /** Axis-aligned box a wire should not pass through. */
 export interface Box {
   x: number;
@@ -722,12 +803,20 @@ export interface Box {
  * below or beside the blocks. A route through a block (`obstacles`) or one that doubles back on
  * itself costs far more than any detour, so it is only used when nothing else exists.
  */
-export function routeOrthogonal(a: Point, sa: Side, b: Point, sb: Side, lane = 0, obstacles: Box[] = []): Point[] {
+export function routeOrthogonal(
+  a: Point,
+  sa: Side,
+  b: Point,
+  sb: Side,
+  lane = 0,
+  obstacles: Box[] = [],
+  occupied: Seg[] = [],
+): Point[] {
   const STUB = 16;
   const GAP = 14; // distance kept from a block edge by detours
-  const out = (p: Point, s: Side): Point => ({
-    x: p.x + (s === "EAST" ? STUB : s === "WEST" ? -STUB : 0),
-    y: p.y + (s === "SOUTH" ? STUB : s === "NORTH" ? -STUB : 0),
+  const out = (p: Point, s: Side, len = STUB): Point => ({
+    x: p.x + (s === "EAST" ? len : s === "WEST" ? -len : 0),
+    y: p.y + (s === "SOUTH" ? len : s === "NORTH" ? -len : 0),
   });
   const a1 = out(a, sa);
   const b1 = out(b, sb);
@@ -746,6 +835,11 @@ export function routeOrthogonal(a: Point, sa: Side, b: Point, sb: Side, lane = 0
     xs.add(o.x - GAP).add(o.x + o.w + GAP);
     ys.add(o.y - GAP).add(o.y + o.h + GAP);
   }
+  // Side-steps next to the lane and the stubs, so a run can move off another net's wire there.
+  if (occupied.length) {
+    for (const v of [mx, a1.x, b1.x]) for (const d of [-20, -10, 10, 20]) xs.add(v + d);
+    for (const v of [my, a1.y, b1.y]) for (const d of [-20, -10, 10, 20]) ys.add(v + d);
+  }
   const candidates: { pts: Point[]; pref: number }[] = [];
   if (horizontal) {
     for (const x of xs) candidates.push({ pts: [a, a1, { x, y: a1.y }, { x, y: b1.y }, b1, b], pref: Math.abs(x - mx) });
@@ -754,8 +848,9 @@ export function routeOrthogonal(a: Point, sa: Side, b: Point, sb: Side, lane = 0
     for (const y of ys) candidates.push({ pts: [a, a1, { x: a1.x, y }, { x: b1.x, y }, b1, b], pref: Math.abs(y - my) });
     for (const x of xs) candidates.push({ pts: [a, a1, { x, y: a1.y }, { x, y: b1.y }, b1, b], pref: Math.abs(x - mx) });
   }
+  const simpleCount = candidates.length;
   // Detours with one more turn: out to a channel, along it, across, and in (only if needed).
-  const simpleOk = candidates.some((c) => routeCost(c.pts, obstacles) < 100000);
+  const simpleOk = candidates.some((c) => routeCost(c.pts, obstacles, occupied) < 3000);
   if (!simpleOk) {
     for (const x of xs) {
       for (const y of ys) {
@@ -767,20 +862,102 @@ export function routeOrthogonal(a: Point, sa: Side, b: Point, sb: Side, lane = 0
     }
   }
 
+  // Ports side by side on one block share the first turn at the stub; when another net's wire
+  // is there, try longer stubs so the turn moves off it.
+  const clean = (c: { pts: Point[] }) => routeCost(c.pts, obstacles, occupied, true) < 3000;
+  if (occupied.length && !candidates.some(clean)) {
+    // Only the cheapest few routes are worth retrying with longer stubs.
+    const base = candidates
+      .slice(0, simpleCount)
+      .concat(
+        candidates
+          .slice(simpleCount)
+          .map((c) => ({ c, k: routeCost(c.pts, obstacles, occupied) + c.pref * 0.2 }))
+          .sort((p, q) => p.k - q.k)
+          .slice(0, 24)
+          .map((e) => e.c),
+      );
+    for (const [la, lb] of [[28, STUB], [40, STUB], [STUB, 28], [STUB, 40]]) {
+      const a2 = out(a, sa, la);
+      const b2 = out(b, sb, lb);
+      for (let i = 0; i < base.length; i++) {
+        const p = base[i].pts;
+        // Same shape with the stub ends moved, and the next point kept in line with each.
+        const shift = (pt: Point, old: Point, now: Point, side: Side): Point =>
+          side === "EAST" || side === "WEST"
+            ? Math.abs(pt.x - old.x) < 0.01 ? { x: now.x, y: pt.y } : pt
+            : Math.abs(pt.y - old.y) < 0.01 ? { x: pt.x, y: now.y } : pt;
+        const n = p.length;
+        const q = p.map((pt, k) => {
+          if (k === 1) return a2;
+          if (k === n - 2) return b2;
+          if (k === 2) return shift(pt, a1, a2, sa);
+          if (k === n - 3) return shift(pt, b1, b2, sb);
+          return pt;
+        });
+        const straight = q.every((pt, k) => k === 0 || Math.abs(pt.x - q[k - 1].x) < 0.01 || Math.abs(pt.y - q[k - 1].y) < 0.01);
+        if (straight) candidates.push({ pts: q, pref: base[i].pref + la + lb });
+      }
+    }
+  }
+
   let best: Point[] = candidates[0].pts;
   let bestCost = Infinity;
-  for (const c of candidates) {
-    const cost = routeCost(c.pts, obstacles) + c.pref * 0.2;
-    if (cost < bestCost) {
-      bestCost = cost;
-      best = c.pts;
+  const pick = (list: { pts: Point[]; pref: number }[]) => {
+    for (const c of list) {
+      const cost = routeCost(c.pts, obstacles, occupied, false, bestCost - c.pref * 0.2) + c.pref * 0.2;
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = c.pts;
+      }
     }
+  };
+  pick(candidates);
+
+  // Still along another net's wire (e.g. both took the channel beside one block): try runs
+  // just beside the lines it shares.
+  const shared = occupied.filter((g) => best.some((p, i) => i > 0 && collinearOverlap(best[i - 1], p, g.a, g.b) > 4));
+  if (shared.length) {
+    const nx = new Set<number>();
+    const ny = new Set<number>();
+    for (const g of shared) {
+      const vertical = Math.abs(g.a.x - g.b.x) < 0.6;
+      for (const d of [-20, -10, 10, 20]) (vertical ? nx : ny).add((vertical ? g.a.x : g.a.y) + d);
+    }
+    const more: { pts: Point[]; pref: number }[] = [];
+    const run = (x: number, y: number) =>
+      more.push({
+        pts: horizontal
+          ? [a, a1, { x: a1.x, y }, { x, y }, { x, y: b1.y }, b1, b]
+          : [a, a1, { x, y: a1.y }, { x, y }, { x: b1.x, y }, b1, b],
+        pref: Math.abs(x - mx) + Math.abs(y - my),
+      });
+    for (const x of nx) {
+      more.push({ pts: [a, a1, { x, y: a1.y }, { x, y: b1.y }, b1, b], pref: Math.abs(x - mx) });
+      for (const y of ys) run(x, y);
+    }
+    for (const y of ny) {
+      more.push({ pts: [a, a1, { x: a1.x, y }, { x: b1.x, y }, b1, b], pref: Math.abs(y - my) });
+      for (const x of xs) run(x, y);
+    }
+    pick(more);
   }
   return best;
 }
 
-/** Length, plus penalties: per bend, per reversal (doubling back), per block crossed. */
-function routeCost(pts: Point[], obstacles: Box[]): number {
+/**
+ * Penalty for a route's faults alone: passing through a block, running along another net's wire,
+ * doubling back. 0 for a clean route; 3000 or more means at least one fault.
+ */
+export function routeFaults(pts: Point[], obstacles: Box[], occupied: Seg[]): number {
+  return routeCost(pts, obstacles, occupied, true);
+}
+
+/**
+ * Length, plus penalties: per bend, per crossing of another net, per run along another net's wire,
+ * per reversal (doubling back), per block crossed. `faultsOnly` counts only the last three.
+ */
+function routeCost(pts: Point[], obstacles: Box[], occupied: Seg[] = [], faultsOnly = false, limit = Infinity): number {
   let cost = 0;
   let prev: { x: number; y: number } | null = null;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -788,18 +965,51 @@ function routeCost(pts: Point[], obstacles: Box[]): number {
     const q = pts[i + 1];
     const len = Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
     if (len < 0.5) continue;
-    cost += len;
+    if (!faultsOnly) cost += len;
     const dir = { x: Math.sign(q.x - p.x), y: Math.sign(q.y - p.y) };
     if (prev) {
       if (prev.x === -dir.x && prev.y === -dir.y) cost += 5000;
-      else if (prev.x !== dir.x || prev.y !== dir.y) cost += 30;
+      else if (!faultsOnly && (prev.x !== dir.x || prev.y !== dir.y)) cost += 30;
     }
     prev = dir;
     // The first and last segments are the stubs leaving the ports' own blocks.
     if (i === 0 || i === pts.length - 2) continue;
     for (const o of obstacles) if (segmentHitsBox(p, q, o)) cost += 100000;
+    // Already worse than the best route so far: the exact figure no longer matters.
+    if (cost > limit) return cost;
+    for (const g of occupied) {
+      const shared = collinearOverlap(p, q, g.a, g.b);
+      if (shared > 4) cost += 3000;
+      else if (!faultsOnly && segmentsCross(p, q, g.a, g.b)) cost += 40;
+    }
   }
   return cost;
+}
+
+/** Length two axis-parallel segments share on one line (0 if they are not on the same line). */
+function collinearOverlap(p: Point, q: Point, r: Point, t: Point): number {
+  const h1 = Math.abs(p.y - q.y) < 0.6;
+  const h2 = Math.abs(r.y - t.y) < 0.6;
+  const v1 = Math.abs(p.x - q.x) < 0.6;
+  const v2 = Math.abs(r.x - t.x) < 0.6;
+  // Runs closer than this read as one line.
+  const NEAR = 8;
+  if (h1 && h2 && Math.abs(p.y - r.y) < NEAR) {
+    return Math.min(Math.max(p.x, q.x), Math.max(r.x, t.x)) - Math.max(Math.min(p.x, q.x), Math.min(r.x, t.x));
+  }
+  if (v1 && v2 && Math.abs(p.x - r.x) < NEAR) {
+    return Math.min(Math.max(p.y, q.y), Math.max(r.y, t.y)) - Math.max(Math.min(p.y, q.y), Math.min(r.y, t.y));
+  }
+  return 0;
+}
+
+/** True when a horizontal and a vertical segment cross (not at their ends). */
+function segmentsCross(p: Point, q: Point, r: Point, t: Point): boolean {
+  const [h, v] = Math.abs(p.y - q.y) < 0.6 ? [[p, q], [r, t]] : [[r, t], [p, q]];
+  if (Math.abs(h[0].y - h[1].y) >= 0.6 || Math.abs(v[0].x - v[1].x) >= 0.6) return false;
+  const x = v[0].x;
+  const y = h[0].y;
+  return x > Math.min(h[0].x, h[1].x) + 1 && x < Math.max(h[0].x, h[1].x) - 1 && y > Math.min(v[0].y, v[1].y) + 1 && y < Math.max(v[0].y, v[1].y) - 1;
 }
 
 function segmentHitsBox(p: Point, q: Point, o: Box): boolean {
