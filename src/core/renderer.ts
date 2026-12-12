@@ -1,5 +1,5 @@
 // SVG renderer: LayoutResult -> SVG markup string (spec §7).
-import { HEADER, NodeShape, SYMBOL_SIZE, Side, textWidth } from "./geometry";
+import { HEADER, NodeShape, SIMPLE_NAME_ROW, SYMBOL_SIZE, Side, textWidth } from "./geometry";
 import { EndRole, InstanceNodeGeom, LayoutResult, NetGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
 import { DiagramStyle, PortDecl, SymbolKind, TypeRef } from "./model";
 import { placeNetLabels } from "./labels";
@@ -293,10 +293,30 @@ function renderSimpleBlock(n: InstanceNodeGeom): string {
     `<g class="hdl-node hdl-simple-node" data-instance="${esc(n.id)}" transform="translate(${f(n.x)},${f(n.y)})">`,
     `<rect class="hdl-simple-block" x="0" y="0" width="${f(w)}" height="${f(h)}"/>`,
   ];
-  let labelY = h / 2 + 5;
+  // Port names inside the box. data-port lets editors tell which port a click is on; the
+  // invisible pin gives them a point to drag a wire from.
+  let top = 0;
+  let bottom = h;
+  for (const p of n.ports) {
+    const px = p.ax - n.x;
+    const py = p.ay - n.y;
+    const name = esc(p.port.name);
+    const c = `hdl-port-label${p.connected ? "" : " hdl-port-unused"}`;
+    const at =
+      p.side === "WEST" ? `x="${f(px + 6)}" y="${f(py + 4)}" text-anchor="start"`
+      : p.side === "EAST" ? `x="${f(px - 6)}" y="${f(py + 4)}" text-anchor="end"`
+      : p.side === "NORTH" ? `x="${f(px)}" y="${f(py + 14)}" text-anchor="middle"`
+      : `x="${f(px)}" y="${f(py - 6)}" text-anchor="middle"`;
+    o.push(`<text class="${c}" data-port="${name}" ${at}>${name}</text>`);
+    o.push(`<rect class="hdl-pin hdl-simple-pin" data-port="${name}" x="${f(px - 3)}" y="${f(py - 3)}" width="6" height="6"/>`);
+    if (p.side === "NORTH") top = SIMPLE_NAME_ROW;
+    if (p.side === "SOUTH") bottom = h - SIMPLE_NAME_ROW;
+  }
+  const mid = (top + bottom) / 2;
+  let labelY = mid + 5;
   if (icon) {
     // Icon above the label, the pair centred vertically.
-    const top = (h - (icon.h + 8 + 14)) / 2;
+    const top = mid - (icon.h + 8 + 14) / 2;
     o.push(renderIcon(icon, w / 2, top + icon.h / 2));
     labelY = top + icon.h + 8 + 12;
   }

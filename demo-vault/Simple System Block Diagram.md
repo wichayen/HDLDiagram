@@ -6,7 +6,7 @@ It uses two features:
 
 | Feature | Syntax | Effect |
 |---|---|---|
-| Simple style | `layout is style : simple; end layout;` | Boxes show only a centered label (the instance name, `_` shown as a space). No pins or port names. Thin lines get an arrowhead at the receiving end. |
+| Simple style | `layout is style : simple; end layout;` | Boxes show a centered label (the instance name, `_` shown as a space) and the names of connected ports in small text inside the edge. No pins or wire names. Thin lines get an arrowhead at the receiving end. |
 | Block arrow | `bus` ports (`p : out bus;` → `q : in bus;`) and an untyped `signal x;` | Hollow block arrow; arrowheads follow port direction, so `out` → `in` has **one** arrowhead |
 
 Arrows come from the ports: `out` → `in` gives a one-way arrow, `inout` ↔ `inout` gives arrowheads at both ends. The signal is declared without a type (`signal x;`) and takes it from the ports.

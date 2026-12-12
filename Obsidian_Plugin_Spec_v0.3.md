@@ -712,7 +712,7 @@ end layout;
 | Style | Blocks | Wires |
 |---|---|---|
 | `classic` (default) | Instance name, component type, pins and port names | Signal labels; arrowheads at `in`/`inout` ports |
-| `simple` | Plain box with one centred label; unused ports hidden | No signal labels; arrowheads at `in`/`inout` ports |
+| `simple` | Plain box with one centred label and port names inside the edge; unused ports hidden | No signal labels; arrowheads at `in`/`inout` ports |
 
 Rules:
 
