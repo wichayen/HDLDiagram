@@ -677,6 +677,12 @@ function finish(
     }
     routes.push({ net, pts });
   }
+  // Ports a few pixels off line would leave a small step in the wire: nudge a block to line them up.
+  if (routing !== "straight") {
+    const ownerOf = (pid: string) => (pid.startsWith("term::") ? pid.slice(0, -"::p".length) : instanceOfPort.get(pid) ?? "");
+    straightenJogs(nodes, obstacles, portAbs, edgeList.map((e) => [e.sources[0], e.targets[0]]), routes, ownerOf);
+    smoothJogs(routes, obstacles);
+  }
   // Repair pass. ELK occasionally routes a wire through a block or along another net's wire
   // (e.g. two inout buses between facing ports), and the override router places wires one at a
   // time, so an early wire can block a later one. Reroute just the faulty wires against all the
@@ -704,6 +710,8 @@ function finish(
       });
       if (!changed) break;
     }
+    // Rerouted wires can carry small steps of their own.
+    smoothJogs(routes, obstacles);
   }
   routes.forEach((r, k) => {
     const e = edgeList[k];
@@ -778,6 +786,198 @@ export function displayLabel(rd: ResolvedDiagram, ri: ResolvedInstance): string 
 export function terminalText(s: TypedSignal): string {
   const t = s.type;
   return t.kind === "std_logic_vector" && t.range ? `${s.name} [${t.range.left}:${t.range.right}]` : s.name;
+}
+
+/** Largest step (px) between two facing ports that is straightened by nudging a block. */
+const JOG = 12;
+
+/**
+ * Offset between two ports that face each other across a gap (EAST to WEST, or SOUTH to NORTH):
+ * how far the second port must move across the wire for the wire to run straight.
+ * undefined when the ports do not face each other.
+ */
+function facingOffset(a: { p: Point; side: Side }, b: { p: Point; side: Side }): { dx: number; dy: number } | undefined {
+  if ((a.side === "EAST" && b.side === "WEST" && b.p.x > a.p.x) || (a.side === "WEST" && b.side === "EAST" && b.p.x < a.p.x))
+    return { dx: 0, dy: a.p.y - b.p.y };
+  if ((a.side === "SOUTH" && b.side === "NORTH" && b.p.y > a.p.y) || (a.side === "NORTH" && b.side === "SOUTH" && b.p.y < a.p.y))
+    return { dx: a.p.x - b.p.x, dy: 0 };
+  return undefined;
+}
+
+/**
+ * Line up ports that are only a few pixels apart, so their wire runs straight instead of making a
+ * small step. A block (or diagram port) is nudged across the wire when that makes fewer such steps
+ * on its connections and does not push it into another block. The ends of the wires at the nudged
+ * block move with it; other wires keep their route.
+ */
+function straightenJogs(
+  nodes: NodeGeom[],
+  obstacles: Box[],
+  portAbs: Map<string, { p: Point; side: Side }>,
+  edges: [string, string][],
+  routes: { net: string; pts: Point[] }[],
+  ownerOf: (pid: string) => string,
+) {
+  const index = new Map(nodes.map((n, i) => [n.id, i]));
+  const edgesOf = new Map<string, number[]>();
+  edges.forEach(([a, b], k) => {
+    for (const o of [ownerOf(a), ownerOf(b)]) edgesOf.set(o, [...(edgesOf.get(o) ?? []), k]);
+  });
+  /** A small step: facing ports, off line by more than nothing and at most JOG. */
+  const stepOf = (k: number, shift?: { node: string; dx: number; dy: number }) => {
+    const [ia, ib] = edges[k];
+    const move = (pid: string) => {
+      const q = portAbs.get(pid)!;
+      return shift && ownerOf(pid) === shift.node ? { p: { x: q.p.x + shift.dx, y: q.p.y + shift.dy }, side: q.side } : q;
+    };
+    const off = facingOffset(move(ia), move(ib));
+    if (!off) return 0;
+    const d = Math.abs(off.dx) + Math.abs(off.dy);
+    return d > 0.5 && d <= JOG ? 1 : 0;
+  };
+  const steps = (node: string, shift?: { node: string; dx: number; dy: number }) =>
+    (edgesOf.get(node) ?? []).reduce((sum, k) => sum + stepOf(k, shift), 0);
+
+  // Smallest steps first: they are the surest to be unintended.
+  const order = edges
+    .map((_, k) => k)
+    .filter((k) => stepOf(k))
+    .sort((p, q) => {
+      const size = (k: number) => {
+        const o = facingOffset(portAbs.get(edges[k][0])!, portAbs.get(edges[k][1])!)!;
+        return Math.abs(o.dx) + Math.abs(o.dy);
+      };
+      return size(p) - size(q);
+    });
+  for (const k of order) {
+    if (!stepOf(k)) continue; // already lined up by an earlier nudge
+    const [ia, ib] = edges[k];
+    const off = facingOffset(portAbs.get(ia)!, portAbs.get(ib)!)!;
+    // Move the second end onto the first, or the first onto the second.
+    for (const [pid, sign] of [[ib, 1], [ia, -1]] as const) {
+      const node = ownerOf(pid);
+      const i = index.get(node);
+      if (i === undefined) continue;
+      const shift = { node, dx: off.dx * sign, dy: off.dy * sign };
+      if (steps(node, shift) >= steps(node)) continue;
+      const o = obstacles[i];
+      const box = { x: o.x + shift.dx, y: o.y + shift.dy, w: o.w, h: o.h };
+      const M = 6;
+      const clash = obstacles.some(
+        (q, j) =>
+          j !== i &&
+          box.x < q.x + q.w + M && q.x < box.x + box.w + M && box.y < q.y + q.h + M && q.y < box.y + box.h + M &&
+          // Already touching before: not this nudge's fault.
+          !(o.x < q.x + q.w + M && q.x < o.x + o.w + M && o.y < q.y + q.h + M && q.y < o.y + o.h + M),
+      );
+      if (clash) continue;
+      applyShift(nodes[i], obstacles, i, portAbs, edges, routes, ownerOf, shift);
+      break;
+    }
+  }
+}
+
+/**
+ * Remove small steps inside wires: where a short run (at most JOG) joins two parallel runs, move
+ * one of those runs onto the other's line. Ends at ports stay put; a change is kept only if the
+ * wire still avoids blocks and other nets' wires.
+ */
+function smoothJogs(routes: { net: string; pts: Point[] }[], obstacles: Box[]) {
+  const segsOf = (skip: number) =>
+    routes.flatMap((r, k) => (k === skip || r.net === routes[skip].net ? [] : r.pts.slice(1).map((p, i) => ({ net: r.net, a: r.pts[i], b: p }))));
+  routes.forEach((r, k) => {
+    let pts = tidyRoute(r.pts);
+    let others: Seg[] | undefined;
+    for (let guard = 0; guard < 8; guard++) {
+      let changed = false;
+      for (let i = 1; i + 2 < pts.length; i++) {
+        const [a, b, c, d] = [pts[i - 1], pts[i], pts[i + 1], pts[i + 2]];
+        const short = Math.abs(c.x - b.x) + Math.abs(c.y - b.y);
+        const horiz = (p: Point, q: Point) => Math.abs(p.y - q.y) < 0.01;
+        const vert = (p: Point, q: Point) => Math.abs(p.x - q.x) < 0.01;
+        const parallel = (horiz(a, b) && horiz(c, d)) || (vert(a, b) && vert(c, d));
+        if (!parallel || short < 0.5 || short > JOG) continue;
+        const along = horiz(a, b);
+        // Put run a-b on c-d's line (unless a is the port end), or run c-d on a-b's line.
+        const tries: Point[][] = [];
+        if (i - 1 > 0) {
+          const q = pts.map((p) => ({ ...p }));
+          for (const j of [i - 1, i]) q[j] = along ? { x: q[j].x, y: c.y } : { x: c.x, y: q[j].y };
+          tries.push(q);
+        }
+        if (i + 2 < pts.length - 1) {
+          const q = pts.map((p) => ({ ...p }));
+          for (const j of [i + 1, i + 2]) q[j] = along ? { x: q[j].x, y: b.y } : { x: b.x, y: q[j].y };
+          tries.push(q);
+        }
+        others ??= segsOf(k);
+        const before = routeFaults(pts, obstacles, others);
+        for (const q of tries) {
+          const t = tidyRoute(q);
+          const ok = t.every((p, j) => j === 0 || Math.abs(p.x - t[j - 1].x) < 0.01 || Math.abs(p.y - t[j - 1].y) < 0.01);
+          if (ok && routeFaults(t, obstacles, others) <= before) {
+            pts = t;
+            changed = true;
+            break;
+          }
+        }
+        if (changed) break;
+      }
+      if (!changed) break;
+    }
+    r.pts = pts;
+  });
+}
+
+/** Move a node, its ports, and the ends of its wires. */
+function applyShift(
+  n: NodeGeom,
+  obstacles: Box[],
+  i: number,
+  portAbs: Map<string, { p: Point; side: Side }>,
+  edges: [string, string][],
+  routes: { net: string; pts: Point[] }[],
+  ownerOf: (pid: string) => string,
+  shift: { node: string; dx: number; dy: number },
+) {
+  const { dx, dy } = shift;
+  n.x += dx;
+  n.y += dy;
+  if (n.kind === "instance") for (const p of n.ports) (p.ax += dx), (p.ay += dy);
+  obstacles[i] = { ...obstacles[i], x: obstacles[i].x + dx, y: obstacles[i].y + dy };
+  for (const [pid, q] of portAbs) if (ownerOf(pid) === shift.node) portAbs.set(pid, { p: { x: q.p.x + dx, y: q.p.y + dy }, side: q.side });
+  edges.forEach(([ia, ib], k) => {
+    const atStart = ownerOf(ia) === shift.node;
+    const atEnd = ownerOf(ib) === shift.node;
+    if (!atStart && !atEnd) return;
+    const a = portAbs.get(ia)!;
+    const b = portAbs.get(ib)!;
+    const off = facingOffset(a, b);
+    if (off && Math.abs(off.dx) + Math.abs(off.dy) < 0.5) {
+      routes[k].pts = [a.p, b.p]; // lined up: one straight run
+      return;
+    }
+    let pts = routes[k].pts.map((p) => ({ ...p }));
+    if (atEnd) pts.reverse();
+    // Move the end, and the points in line with it along the stub, across by the shift; the
+    // next run (at a right angle) just gets longer or shorter. A wire that is one straight
+    // run gets a bend in its middle instead.
+    const alongX = Math.abs(pts[1].y - pts[0].y) < 0.5; // stub runs along x: shift it in y
+    const inLine = (p: Point) => (alongX ? Math.abs(p.y - pts[0].y) < 0.5 : Math.abs(p.x - pts[0].x) < 0.5);
+    let m = 0;
+    while (m < pts.length && inLine(pts[m])) m++;
+    if (m >= pts.length) {
+      const far = pts[pts.length - 1];
+      const mid = alongX ? { x: (pts[0].x + far.x) / 2, y: 0 } : { x: 0, y: (pts[0].y + far.y) / 2 };
+      pts = alongX
+        ? [pts[0], { x: mid.x, y: pts[0].y }, { x: mid.x, y: far.y }, far]
+        : [pts[0], { x: pts[0].x, y: mid.y }, { x: far.x, y: mid.y }, far];
+      m = 2;
+    }
+    for (let j = 0; j < m; j++) pts[j] = { x: pts[j].x + dx, y: pts[j].y + dy };
+    if (atEnd) pts.reverse();
+    routes[k].pts = pts;
+  });
 }
 
 /** Drop repeated points and points in the middle of a straight run. */
@@ -992,15 +1192,18 @@ function routeCost(pts: Point[], obstacles: Box[], occupied: Seg[] = [], faultsO
       else if (!faultsOnly && (prev.x !== dir.x || prev.y !== dir.y)) cost += 30;
     }
     prev = dir;
-    // The first and last segments are the stubs leaving the ports' own blocks.
-    if (i === 0 || i === pts.length - 2) continue;
-    for (const o of obstacles) if (segmentHitsBox(p, q, o)) cost += 100000;
+    // The first and last segments leave the ports' own blocks: leave out the bit at the port.
+    const END = 6;
+    const s0 = i === 0 ? { x: p.x + dir.x * END, y: p.y + dir.y * END } : p;
+    const s1 = i === pts.length - 2 ? { x: q.x - dir.x * END, y: q.y - dir.y * END } : q;
+    if ((i === 0 || i === pts.length - 2) && len <= END * (i === 0 && i === pts.length - 2 ? 2 : 1)) continue;
+    for (const o of obstacles) if (segmentHitsBox(s0, s1, o)) cost += 100000;
     // Already worse than the best route so far: the exact figure no longer matters.
     if (cost > limit) return cost;
     for (const g of occupied) {
-      const shared = collinearOverlap(p, q, g.a, g.b);
-      if (shared > 4) cost += 3000;
-      else if (!faultsOnly && segmentsCross(p, q, g.a, g.b)) cost += 40;
+      const shared = collinearOverlap(s0, s1, g.a, g.b);
+      if (shared > 1) cost += 3000;
+      else if (!faultsOnly && segmentsCross(s0, s1, g.a, g.b)) cost += 40;
     }
   }
   return cost;
