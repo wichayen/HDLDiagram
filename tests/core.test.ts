@@ -400,6 +400,9 @@ describe("layout and rendering", () => {
     assert.match(r.svg!, />Arduino Uno</);
     for (const name of ["o", "i1", "i2"]) assert.match(r.svg!, new RegExp(`data-port="${name}"[^>]*>${name}</text>`), `port name ${name}`);
     assert.ok(!r.svg!.includes("hdl-net-label"), "simple style hides wire labels");
+    // An unconnected port still shows, greyed (the editor adds ports before wiring them).
+    const u = await render(src.replace("CTRL : B port map ( i1 => f1, i2 => f2 );", "CTRL : B port map ( i1 => f1 ); SENSOR_TWO_B : C port map ( o => f2 );").replace("signal f1, f2;", "signal f1, f2, f3;"));
+    assert.match(u.svg!, /class="hdl-port-label hdl-port-unused" data-port="i2"/);
     // Both arrows should run straight into CTRL.
     for (const m of r.svg!.matchAll(/<polyline class="hdl-bus-outer" points="([^"]+)"/g)) {
       assert.equal(m[1].split(" ").length, 2, `bent arrow: ${m[1]}`);

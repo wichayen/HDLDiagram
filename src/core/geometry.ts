@@ -212,7 +212,6 @@ export function shapeFor(
   rank?: (p: PortDecl) => number,
   simple?: {
     label: string;
-    connected: (p: PortDecl) => boolean;
     neighbour?: (p: PortDecl) => Neighbour | undefined;
   },
   /** Minimum block size from `layout { X { size: ... } }`. */
@@ -222,10 +221,7 @@ export function shapeFor(
   const kind = iconOf(comp);
   const icon = kind ? iconBox(kind) : undefined;
   const bySide: Record<Side, PortDecl[]> = { WEST: [], EAST: [], NORTH: [], SOUTH: [] };
-  for (const p of comp.ports) {
-    if (simple && !simple.connected(p)) continue; // simple style hides unused ports
-    bySide[sideOf(p)].push(p);
-  }
+  for (const p of comp.ports) bySide[sideOf(p)].push(p);
   if (rank) {
     // Stable sort: ports without a meaningful rank keep declaration order.
     for (const s of Object.keys(bySide) as Side[]) {
