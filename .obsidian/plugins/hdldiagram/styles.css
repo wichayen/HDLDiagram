@@ -109,6 +109,11 @@
 .hdldiagram-edit-btn {
   font-weight: 600;
 }
+/* In the error box: top right, always visible. */
+.hdldiagram-edit-in-errors {
+  float: right;
+  margin: -2px -4px 4px 8px;
+}
 .hdldiagram-edit-row {
   display: flex;
   justify-content: flex-end;
