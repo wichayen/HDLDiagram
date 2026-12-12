@@ -1,6 +1,9 @@
-// Obsidian adapter: registers the `hdldiagram` code block processor.
-import { MarkdownPostProcessorContext, MarkdownRenderChild, Plugin } from "obsidian";
+// Obsidian adapter: registers the `hdldiagram` code block processor, and the Edit button that
+// opens the editor page in a modal and writes the code back into the note.
+import { App, MarkdownPostProcessorContext, MarkdownRenderChild, Modal, Notice, Plugin, TFile } from "obsidian";
 import { Diagnostic, renderHdlDiagram } from "./core";
+import { MountedEditor, mountEditor } from "./editorFrame";
+import { BlockRef, findBlock, replaceBlock } from "./noteBlock";
 import { attachZoom } from "./zoom";
 
 export default class HDLDiagramPlugin extends Plugin {
@@ -23,12 +26,49 @@ export default class HDLDiagramPlugin extends Plugin {
         ctx.addChild(child);
       }
       this.renderDiagnostics(root, result.diagnostics, !result.svg);
+      this.addEditButton(root, el, ctx, source);
     } catch (e) {
       // Never let a diagram break the note.
       const box = root.createDiv({ cls: "hdldiagram-errors" });
       box.createEl("strong", { text: "HDLDiagram internal error" });
       box.createEl("pre", { text: e instanceof Error ? e.stack ?? e.message : String(e) });
     }
+  }
+
+  /** Edit: in the zoom toolbar (shown on hover), or above the errors when nothing rendered. */
+  private addEditButton(root: HTMLElement, el: HTMLElement, ctx: MarkdownPostProcessorContext, source: string) {
+    const bar = root.querySelector<HTMLElement>(".hdldiagram-toolbar");
+    const host = bar ?? root.createDiv({ cls: "hdldiagram-edit-row" });
+    const btn = createEl("button", {
+      cls: "hdldiagram-zoom-btn hdldiagram-edit-btn",
+      text: "Edit",
+      attr: { type: "button", title: "Edit this diagram in the HDLDiagram editor", "aria-label": "Edit diagram" },
+    });
+    if (bar) host.prepend(btn);
+    else {
+      host.appendChild(btn);
+      root.prepend(host);
+    }
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation(); // Live Preview: a click on the block would otherwise open its source
+      this.openEditor(el, ctx, source);
+    });
+  }
+
+  private openEditor(el: HTMLElement, ctx: MarkdownPostProcessorContext, source: string) {
+    const file = this.app.vault.getAbstractFileByPath(ctx.sourcePath);
+    const info = ctx.getSectionInfo(el);
+    if (!(file instanceof TFile) || !info) {
+      new Notice("HDLDiagram: cannot tell where this diagram is in its note (for example in an embedded note). Open the note itself to edit it.");
+      return;
+    }
+    const block = findBlock(info.text, info.lineStart, info.lineEnd, source);
+    if (!block) {
+      new Notice("HDLDiagram: cannot find this diagram's code block in the note.");
+      return;
+    }
+    new EditModal(this.app, file, block).open();
   }
 
   private renderDiagnostics(root: HTMLElement, diags: Diagnostic[], failed: boolean) {
@@ -56,5 +96,50 @@ export default class HDLDiagramPlugin extends Plugin {
     const li = ul.createEl("li", { cls: `hdldiagram-${d.severity}` });
     li.createSpan({ cls: "hdldiagram-loc", text: `line ${d.loc.line}:${d.loc.col}` });
     li.createSpan({ text: ` ${d.severity}: ${d.message}` });
+  }
+}
+
+/** The editor page, full size, editing one block of one note. */
+class EditModal extends Modal {
+  private editor?: MountedEditor;
+  private closing = false;
+
+  constructor(
+    app: App,
+    private file: TFile,
+    private block: BlockRef,
+  ) {
+    super(app);
+  }
+
+  onOpen() {
+    this.modalEl.addClass("hdldiagram-edit-modal");
+    this.contentEl.empty();
+    this.editor = mountEditor(this.contentEl, {
+      source: this.block.source,
+      name: this.file.basename,
+      dark: document.body.classList.contains("theme-dark"),
+      save: async (next) => {
+        // Re-read the note at save time, so changes made elsewhere are never overwritten.
+        await this.app.vault.process(this.file, (text) => replaceBlock(text, this.block, next));
+        this.block = { start: this.block.start, source: next };
+      },
+      close: () => {
+        this.closing = true;
+        this.close();
+      },
+    });
+  }
+
+  /** Esc, the backdrop and the editor's Close all come here: ask before dropping changes. */
+  close() {
+    if (!this.closing && this.editor && !this.editor.confirmDiscard()) return;
+    this.closing = true;
+    super.close();
+  }
+
+  onClose() {
+    this.editor?.destroy();
+    this.contentEl.empty();
   }
 }

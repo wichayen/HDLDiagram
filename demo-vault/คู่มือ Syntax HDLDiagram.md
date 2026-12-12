@@ -151,6 +151,16 @@ begin
 end diagram;
 ```
 
+### 1.1 แก้ไขด้วย editor (ปุ่ม Edit)
+
+เอาเมาส์ไปชี้ที่ diagram จะเห็นปุ่ม **Edit** ในแถบเครื่องมือมุมขวาบน (ถ้า code มี error และวาดไม่ได้ ปุ่มจะอยู่เหนือรายการ error) กดแล้วจะเปิดหน้าต่าง editor:
+
+- ซ้าย: code พร้อม highlight, autocomplete (`Ctrl+Space`), Insert และ Format
+- ขวา: preview สด, ปุ่ม **+ Component**, คลิกขวาที่ block หรือ port เพื่อเพิ่ม/แก้/ลบ port และเปลี่ยนชื่อ, ลากจาก pin ไป pin เพื่อต่อสาย, ลาก block เพื่อย้ายตำแหน่ง
+- **Save** (`Ctrl+S`) เขียน code กลับเข้า code block ใน note, **Close** ถามก่อนถ้ายังไม่ได้ save, `Ctrl+Z` ย้อนได้
+
+ถ้า note ถูกแก้ที่ block นี้ระหว่างเปิด editor อยู่ Save จะไม่เขียนทับ ให้ copy code ไว้ ปิดแล้วเปิดใหม่ ปุ่ม Edit ใช้ได้เมื่อเปิด note นั้นเอง (ไม่ใช่ note ที่ embed มา)
+
 ---
 
 ## 2. โครงสร้างไฟล์
