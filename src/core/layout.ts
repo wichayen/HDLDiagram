@@ -285,7 +285,6 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
       const simple = isSimple
         ? {
             label: displayLabel(rd, ri),
-            connected: (p: PortDecl) => ri.connections.has(p.name),
             neighbour: nbs ? (p: PortDecl) => nbs.get(portId(ri.inst.name, p.name)) : undefined,
           }
         : undefined;

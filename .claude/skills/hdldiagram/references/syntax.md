@@ -163,7 +163,7 @@ Diagram ports (the named terminals drawn for signals with one connection, or wit
 
 Rules: `column`/`row` override the matching part of `region`; `position` overrides column/row/region (warning); `region` is screen-based (left stays left even for right-to-left); pairs like `(W, H)` need parentheses.
 
-Simple style: label = `label` or the instance name with `_` → space (`MOTOR_DRIVE` → "MOTOR DRIVE"); port names in small text inside the box, no wire labels; unconnected ports hidden; arrows kept straight where possible; library icons drawn above the label.
+Simple style: label = `label` or the instance name with `_` → space (`MOTOR_DRIVE` → "MOTOR DRIVE"); port names in small text inside the box, no wire labels; unconnected ports shown greyed; arrows kept straight where possible; library icons drawn above the label.
 
 ## 9. Styles
 
