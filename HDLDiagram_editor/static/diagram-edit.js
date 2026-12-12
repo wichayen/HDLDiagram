@@ -1,0 +1,464 @@
+// Text edits on hdldiagram code, used by the preview's context menus and wire dragging:
+// components and their ports, instance port maps, signals. Every function takes the code and
+// returns new code; comments and formatting elsewhere are kept.
+// Plain script (browser) and CommonJS (tests): exposes `hdlEdit`.
+"use strict";
+
+(function (root) {
+  const IDENT = /^[A-Za-z_][\w-]*$/;
+  const RESERVED = new Set([
+    "diagram", "is", "begin", "end", "component", "port", "map", "signal", "layout", "in", "out",
+    "inout", "std_logic", "std_logic_vector", "bus", "downto", "to", "open", "symbol", "entity",
+  ]);
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+  /** Code with comments and strings blanked out (same length), for scanning. */
+  function mask(text) {
+    return text.replace(/--[^\n]*|\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"?/g, (m) => " ".repeat(m.length));
+  }
+
+  /** Index of the ')' matching the '(' at `open`, or -1. */
+  function matchParen(m, open) {
+    let depth = 0;
+    for (let i = open; i < m.length; i++) {
+      if (m[i] === "(") depth++;
+      else if (m[i] === ")" && --depth === 0) return i;
+    }
+    return -1;
+  }
+
+  /** Split m[from, to) at top-level `sep`: trimmed pieces with their offsets. */
+  function split(m, from, to, sep) {
+    const out = [];
+    let depth = 0;
+    let s = from;
+    for (let i = from; i <= to; i++) {
+      const ch = i < to ? m[i] : sep;
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      else if (ch === sep && depth === 0) {
+        let a = s;
+        let b = i;
+        while (a < b && /\s/.test(m[a])) a++;
+        while (b > a && /\s/.test(m[b - 1])) b--;
+        if (b > a) out.push({ start: a, end: b });
+        s = i + 1;
+      }
+    }
+    return out;
+  }
+
+  /** Identifiers in m[from, to) with offsets. */
+  function idents(m, from, to) {
+    const out = [];
+    const re = /[A-Za-z_][\w-]*/g;
+    re.lastIndex = from;
+    let x;
+    while ((x = re.exec(m)) && x.index < to) out.push({ name: x[0], start: x.index, end: x.index + x[0].length });
+    return out;
+  }
+
+  /** Indentation of the line holding offset `at`. */
+  function indentAt(text, at) {
+    const ls = text.lastIndexOf("\n", at - 1) + 1;
+    return /^[ \t]*/.exec(text.slice(ls))[0];
+  }
+
+  // ------------------------------------------------------------ reading
+
+  /** Component declarations: name offsets, port clause and port groups. */
+  function components(text) {
+    const m = mask(text);
+    const out = [];
+    const re = /\bcomponent\s+([A-Za-z_][\w-]*)/gi;
+    let x;
+    while ((x = re.exec(m))) {
+      const before = m.slice(0, x.index).trimEnd();
+      if (before.endsWith(":") || /\bend$/i.test(before)) continue; // instance 'U : component X' or 'end component'
+      const nameStart = x.index + x[0].length - x[1].length;
+      const endRe = /\bend\b(\s+component\b)?(\s+([A-Za-z_][\w-]*))?\s*;/gi;
+      endRe.lastIndex = nameStart;
+      const e = endRe.exec(m);
+      if (!e) continue;
+      // Header ends after the name, or after 'is'.
+      const is = /^\s+is\b/i.exec(m.slice(nameStart + x[1].length));
+      const headerEnd = nameStart + x[1].length + (is ? is[0].length : 0);
+      let port = null;
+      const pr = /\bport\s*\(/gi;
+      pr.lastIndex = headerEnd;
+      const p = pr.exec(m);
+      if (p && p.index < e.index) {
+        const open = p.index + p[0].length - 1;
+        const close = matchParen(m, open);
+        const groups = split(m, open + 1, close, ";").map((g) => {
+          const colon = m.indexOf(":", g.start);
+          const names = idents(m, g.start, colon);
+          const dm = /\s*(inout|in|out)\b\s*/iy;
+          dm.lastIndex = colon + 1;
+          const d = dm.exec(m);
+          const typeStart = d ? colon + 1 + d[0].length : colon + 1;
+          return {
+            ...g,
+            names,
+            dir: d ? d[1].toLowerCase() : "",
+            dirStart: d ? colon + 1 + d[0].indexOf(d[1]) : colon + 1,
+            typeStart,
+            type: text.slice(typeStart, g.end).trim(),
+          };
+        });
+        port = { start: p.index, open, close, groups };
+      }
+      let endName = null;
+      if (e[3]) {
+        const s = e.index + e[0].lastIndexOf(e[3]);
+        endName = { start: s, end: s + e[3].length };
+      }
+      out.push({ name: x[1], nameStart, nameEnd: nameStart + x[1].length, start: x.index, end: e.index + e[0].length, headerEnd, port, endName });
+      re.lastIndex = e.index + e[0].length;
+    }
+    return out;
+  }
+
+  /** Instances 'U : X port map ( ... );' with their associations. */
+  function instances(text) {
+    const m = mask(text);
+    const out = [];
+    const re = /([A-Za-z_][\w-]*)\s*:\s*(?:component\s+)?([A-Za-z_][\w-]*)\s+port\s+map\s*\(/gi;
+    let x;
+    while ((x = re.exec(m))) {
+      if (x.index > 0 && /[\w-]/.test(m[x.index - 1])) continue;
+      const open = x.index + x[0].length - 1;
+      const close = matchParen(m, open);
+      if (close < 0) break;
+      const compStart = x.index + x[0].search(new RegExp(`\\b${x[2].replace(/-/g, "\\-")}\\s+port\\b`, "i"));
+      const assocs = split(m, open + 1, close, ",").map((a) => {
+        const arrow = m.indexOf("=>", a.start);
+        if (arrow < 0 || arrow > a.end) return { ...a, formal: null, actual: text.slice(a.start, a.end).trim() };
+        const f = idents(m, a.start, arrow)[0];
+        let as = arrow + 2;
+        while (as < a.end && /\s/.test(m[as])) as++;
+        return { ...a, formal: f ? f.name : null, formalStart: f?.start, formalEnd: f?.end, actual: text.slice(as, a.end).trim(), actualStart: as, actualEnd: a.end };
+      });
+      out.push({ name: x[1], nameStart: x.index, nameEnd: x.index + x[1].length, component: x[2], compStart, compEnd: compStart + x[2].length, open, close, assocs });
+      re.lastIndex = close;
+    }
+    return out;
+  }
+
+  /** Declared signals: name, type text (null when left to the ports), declaration end. */
+  function signals(text) {
+    const m = mask(text);
+    const out = [];
+    const re = /\bsignal\s+([^;:]+?)\s*(?::\s*([^;]+?))?\s*;/gi;
+    let x;
+    while ((x = re.exec(m))) {
+      const namesStart = x.index + x[0].indexOf(x[1]);
+      for (const n of idents(m, namesStart, namesStart + x[1].length)) {
+        out.push({ name: n.name, type: x[2] ? text.substr(x.index + x[0].indexOf(x[2]), x[2].length).trim() : null, declEnd: x.index + x[0].length });
+      }
+    }
+    return out;
+  }
+
+  const findComp = (text, name) => components(text).find((c) => same(c.name, name));
+  const findInst = (text, name) => instances(text).find((i) => same(i.name, name));
+
+  /** The port's group in a declared component: { comp, group, entry } or null. */
+  function findPort(text, comp, port) {
+    const c = findComp(text, comp);
+    if (!c || !c.port) return null;
+    for (const g of c.port.groups) {
+      const entry = g.names.find((n) => same(n.name, port));
+      if (entry) return { comp: c, group: g, entry };
+    }
+    return null;
+  }
+
+  /** What the code says about an instance's port: its declaration (if any) and connected signal. */
+  function portInfo(text, inst, port) {
+    const i = findInst(text, inst);
+    if (!i) return null;
+    const p = findPort(text, i.component, port);
+    const a = i.assocs.find((x) => x.formal && same(x.formal, port));
+    const actual = a && IDENT.test(a.actual) && !same(a.actual, "open") ? a.actual : null;
+    return { instance: i.name, component: i.component, declared: !!findComp(text, i.component), dir: p?.group.dir ?? null, type: p?.group.type ?? null, signal: actual };
+  }
+
+  /** Ports of a declared component, in order: [{ name, dir, type }]. */
+  function portsOf(text, comp) {
+    const c = findComp(text, comp);
+    if (!c || !c.port) return [];
+    return c.port.groups.flatMap((g) => g.names.map((n) => ({ name: n.name, dir: g.dir, type: g.type })));
+  }
+
+  // ------------------------------------------------------------ checks
+
+  /** Error message for a bad new name, or null. `taken` lists names already in use. */
+  function checkName(name, taken = []) {
+    if (!IDENT.test(name)) return `'${name}' is not a valid name: start with a letter or '_', then letters, digits, '_' or '-'.`;
+    if (RESERVED.has(name.toLowerCase())) return `'${name}' is a reserved word.`;
+    if (taken.some((t) => same(t, name))) return `'${name}' is already used.`;
+    return null;
+  }
+
+  const usedNames = (text) => [
+    ...components(text).map((c) => c.name),
+    ...instances(text).map((i) => i.name),
+    ...signals(text).map((s) => s.name),
+  ];
+
+  // ------------------------------------------------------------ list edits
+
+  /** Remove item k from a separated list of items [{start, end}] (with its separator). */
+  function removeItem(text, items, k) {
+    const it = items[k];
+    if (items.length === 1) return text.slice(0, it.start) + text.slice(it.end);
+    if (k > 0) return text.slice(0, items[k - 1].end) + text.slice(it.end);
+    return text.slice(0, it.start) + text.slice(items[k + 1].start);
+  }
+
+  /** Append `item` to a list that ends at `lastEnd` (multi-line lists get a new line). */
+  function appendItem(text, open, close, items, sep, item) {
+    if (!items.length) return text.slice(0, open + 1) + ` ${item} ` + text.slice(close);
+    const last = items[items.length - 1];
+    const multiline = text.slice(open, close).includes("\n");
+    const glue = multiline ? `${sep}\n${indentAt(text, last.start)}` : `${sep} `;
+    return text.slice(0, last.end) + glue + item + text.slice(last.end);
+  }
+
+  // ------------------------------------------------------------ ports
+
+  function addPort(text, comp, { name, dir, type }) {
+    const c = findComp(text, comp);
+    if (!c) throw new Error(`Component '${comp}' is not declared in this code (library components cannot be changed).`);
+    const err = checkName(name, portsOf(text, comp).map((p) => p.name));
+    if (err) throw new Error(err);
+    const decl = `${name} : ${dir} ${type}`;
+    if (!c.port) {
+      const ind = indentAt(text, c.start);
+      return text.slice(0, c.headerEnd) + `\n${ind}    port ( ${decl} );` + text.slice(c.headerEnd);
+    }
+    return appendItem(text, c.port.open, c.port.close, c.port.groups, ";", decl);
+  }
+
+  /** Take a name out of a port group, leaving the rest of the group. */
+  function dropFromGroup(text, comp, port) {
+    const f = findPort(text, comp, port);
+    if (!f) throw new Error(`Port '${port}' is not declared in component '${comp}'.`);
+    const { group: g, entry } = f;
+    if (g.names.length > 1) {
+      const k = g.names.indexOf(entry);
+      const items = g.names;
+      return k > 0
+        ? text.slice(0, items[k - 1].end) + text.slice(entry.end)
+        : text.slice(0, entry.start) + text.slice(items[1].start);
+    }
+    const groups = f.comp.port.groups;
+    return removeItem(text, groups, groups.indexOf(g));
+  }
+
+  function removePort(text, comp, port) {
+    text = dropFromGroup(text, comp, port);
+    // Every instance of the component loses its association for the port.
+    for (;;) {
+      const i = instances(text).find((x) => same(x.component, comp) && x.assocs.some((a) => a.formal && same(a.formal, port)));
+      if (!i) break;
+      text = removeItem(text, i.assocs, i.assocs.findIndex((a) => a.formal && same(a.formal, port)));
+    }
+    return text;
+  }
+
+  /** Change a port's name, direction and type; port maps follow a rename. */
+  function editPort(text, comp, port, { name, dir, type }) {
+    const f = findPort(text, comp, port);
+    if (!f) throw new Error(`Port '${port}' is not declared in component '${comp}'.`);
+    if (!same(name, port)) {
+      const err = checkName(name, portsOf(text, comp).map((p) => p.name).filter((n) => !same(n, port)));
+      if (err) throw new Error(err);
+    }
+    const g = f.group;
+    if (g.names.length === 1) {
+      // Replace 'name : dir type' in place.
+      text = text.slice(0, g.names[0].start) + name + text.slice(g.names[0].end, g.dirStart) + `${dir} ${type}` + text.slice(g.end);
+    } else if (g.dir === dir && g.type === type) {
+      text = text.slice(0, f.entry.start) + name + text.slice(f.entry.end);
+    } else {
+      // Leave the shared group, and declare the port on its own.
+      text = addPort(dropFromGroup(text, comp, port), comp, { name, dir, type });
+    }
+    if (!same(name, port)) {
+      for (const i of instances(text).filter((x) => same(x.component, comp)).reverse()) {
+        const a = i.assocs.find((x) => x.formal && same(x.formal, port));
+        if (a) text = text.slice(0, a.formalStart) + name + text.slice(a.formalEnd);
+      }
+    }
+    return text;
+  }
+
+  // ------------------------------------------------------------ connections
+
+  /** Connect an instance's port to `signal` (replacing what it had). */
+  function setAssoc(text, inst, port, signal) {
+    const i = findInst(text, inst);
+    if (!i) throw new Error(`Instance '${inst}' not found.`);
+    const a = i.assocs.find((x) => x.formal && same(x.formal, port));
+    if (a) return text.slice(0, a.actualStart) + signal + text.slice(a.actualEnd);
+    return appendItem(text, i.open, i.close, i.assocs, ",", `${port} => ${signal}`);
+  }
+
+  function removeAssoc(text, inst, port) {
+    const i = findInst(text, inst);
+    const k = i ? i.assocs.findIndex((x) => x.formal && same(x.formal, port)) : -1;
+    return k < 0 ? text : removeItem(text, i.assocs, k);
+  }
+
+  /** Declare a signal after the last signal declaration (or before 'begin'). */
+  function addSignal(text, name, type) {
+    const decl = type ? `signal ${name} : ${type};` : `signal ${name};`;
+    const sigs = signals(text);
+    if (sigs.length) {
+      const at = Math.max(...sigs.map((s) => s.declEnd));
+      return text.slice(0, at) + `\n${indentAt(text, at - 1)}${decl}` + text.slice(at);
+    }
+    const b = /^[ \t]*begin\b/im.exec(mask(text));
+    if (!b) throw new Error("No 'begin' found.");
+    return text.slice(0, b.index) + `    ${decl}\n` + text.slice(b.index);
+  }
+
+  /** A signal name not used yet, from `base`. */
+  function freshSignal(text, base) {
+    const taken = usedNames(text);
+    let name = base;
+    for (let k = 2; taken.some((t) => same(t, name)); k++) name = `${base}_${k}`;
+    return name;
+  }
+
+  /**
+   * Connect port (instA, portA) to port (instB, portB): both end up on one signal. An existing
+   * signal is reused (instA's first); otherwise a new one is declared, typed like the ports.
+   * Returns { text, signal, note }.
+   */
+  function connect(text, instA, portA, instB, portB) {
+    if (same(instA, instB) && same(portA, portB)) return { text, signal: null, note: "Same port." };
+    const a = portInfo(text, instA, portA);
+    const b = portInfo(text, instB, portB);
+    if (!a || !b) throw new Error("Instance not found in the code.");
+    if (a.signal && b.signal && same(a.signal, b.signal)) return { text, signal: a.signal, note: `Already connected by ${a.signal}.` };
+    let signal = a.signal || b.signal;
+    let note = "";
+    if (a.signal && b.signal) note = `${instB}.${portB} moved from ${b.signal} to ${a.signal}.`;
+    if (!signal) {
+      // Name it after the driving port; typed like a declared port.
+      const out = a.dir === "out" || !b.dir || b.dir === "in" ? [instA, portA] : [instB, portB];
+      signal = freshSignal(text, out[1]);
+      // Typed like the ports when they agree; untyped (taken from the ports) when they differ.
+      const norm = (t) => (t ? t.replace(/\s+/g, " ").toLowerCase() : null);
+      const type = a.type && b.type && norm(a.type) !== norm(b.type) ? null : a.type || b.type || null;
+      text = addSignal(text, signal, type);
+      note = `New signal ${signal}.`;
+    }
+    if (!same(a.signal || "", signal)) text = setAssoc(text, instA, portA, signal);
+    if (!same(b.signal || "", signal)) text = setAssoc(text, instB, portB, signal);
+    return { text, signal, note };
+  }
+
+  // ------------------------------------------------------------ components and instances
+
+  /** Declare a component with no ports and place one instance of it. */
+  function addComponent(text, comp, inst) {
+    for (const [n, what] of [[comp, "component"], [inst, "instance"]]) {
+      const err = checkName(n, usedNames(text));
+      if (err) throw new Error(`${what}: ${err}`);
+    }
+    const m = mask(text);
+    const comps = components(text);
+    let at;
+    let ind = "    ";
+    if (comps.length) {
+      const last = comps[comps.length - 1];
+      at = last.end;
+      ind = indentAt(text, last.start);
+    } else {
+      const first = /^[ \t]*(signal|begin)\b/im.exec(m);
+      if (!first) throw new Error("No 'begin' found.");
+      at = first.index - 1;
+    }
+    text = text.slice(0, at) + `\n${ind}component ${comp} is\n${ind}end component;` + text.slice(at);
+    const insts = instances(text);
+    if (insts.length) {
+      const last = insts[insts.length - 1];
+      const semi = mask(text).indexOf(";", last.close) + 1;
+      return text.slice(0, semi) + `\n${indentAt(text, last.nameStart)}${inst} : ${comp} port map ( );` + text.slice(semi);
+    }
+    const b = /^[ \t]*begin\b[^\n]*/im.exec(mask(text));
+    if (!b) throw new Error("No 'begin' found.");
+    const at2 = b.index + b[0].length;
+    return text.slice(0, at2) + `\n    ${inst} : ${comp} port map ( );` + text.slice(at2);
+  }
+
+  /** Rename an instance, and its line in the layout block. */
+  function renameInstance(text, old, name) {
+    if (same(old, name)) return text;
+    const err = checkName(name, usedNames(text));
+    if (err) throw new Error(err);
+    const i = findInst(text, old);
+    if (!i) throw new Error(`Instance '${old}' not found.`);
+    text = text.slice(0, i.nameStart) + name + text.slice(i.nameEnd);
+    const esc = old.replace(/[-]/g, "\\-");
+    return text.replace(new RegExp(`^([ \\t]*)${esc}(\\s*\\()`, "gim"), (all, ind, rest, off) => {
+      // Only inside a layout block: a line that is not a port map.
+      const tail = text.slice(off, text.indexOf(";", off) + 1);
+      return /\bport\s+map\b/i.test(tail) ? all : `${ind}${name}${rest}`;
+    });
+  }
+
+  /** Rename a declared component and every instance of it. */
+  function renameComponent(text, old, name) {
+    if (same(old, name)) return text;
+    const err = checkName(name, usedNames(text));
+    if (err) throw new Error(err);
+    const c = findComp(text, old);
+    if (!c) throw new Error(`Component '${old}' is not declared in this code.`);
+    const edits = [{ start: c.nameStart, end: c.nameEnd }];
+    if (c.endName && same(text.slice(c.endName.start, c.endName.end), old)) edits.push(c.endName);
+    for (const i of instances(text)) if (same(i.component, old)) edits.push({ start: i.compStart, end: i.compEnd });
+    for (const e of edits.sort((p, q) => q.start - p.start)) text = text.slice(0, e.start) + name + text.slice(e.end);
+    return text;
+  }
+
+  /** Remove an instance (its declaration line) and its layout line. */
+  function removeInstance(text, inst) {
+    const i = findInst(text, inst);
+    if (!i) return text;
+    const semi = mask(text).indexOf(";", i.close) + 1;
+    const ls = text.lastIndexOf("\n", i.nameStart - 1) + 1;
+    const nl = text.indexOf("\n", semi);
+    const lineEnd = nl < 0 ? text.length : nl + 1;
+    const whole = text.slice(ls, i.nameStart).trim() === "" && text.slice(semi, lineEnd).trim() === "";
+    text = whole ? text.slice(0, ls) + text.slice(lineEnd) : text.slice(0, i.nameStart) + text.slice(semi);
+    const esc = inst.replace(/[-]/g, "\\-");
+    return text.replace(new RegExp(`^[ \\t]*${esc}\\s*\\([^;]*\\);[^\\n]*\\n?`, "gim"), (all) => (/\bport\s+map\b/i.test(all) ? all : ""));
+  }
+
+  /** Type text for a port kind: std_logic, std_logic_vector(W-1 downto 0) or bus. */
+  function typeText(kind, width) {
+    if (kind === "std_logic_vector") return `std_logic_vector(${Math.max(1, width | 0) - 1} downto 0)`;
+    return kind;
+  }
+
+  /** Port kind and width from type text. */
+  function parseType(type) {
+    const v = /^\s*std_logic_vector\s*\(\s*(\d+)\s+(downto|to)\s+(\d+)\s*\)/i.exec(type || "");
+    if (v) return { kind: "std_logic_vector", width: Math.abs(+v[1] - +v[3]) + 1 };
+    const k = (type || "").trim().toLowerCase();
+    return { kind: k === "bus" ? "bus" : "std_logic", width: 8 };
+  }
+
+  const api = {
+    mask, components, instances, signals, portInfo, portsOf, checkName, usedNames,
+    addPort, removePort, editPort, setAssoc, removeAssoc, addSignal, freshSignal, connect,
+    addComponent, renameInstance, renameComponent, removeInstance, typeText, parseType,
+  };
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.hdlEdit = api;
+})(typeof window !== "undefined" ? window : globalThis);

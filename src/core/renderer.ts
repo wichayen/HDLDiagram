@@ -318,11 +318,13 @@ function renderInstance(n: InstanceNodeGeom, style: DiagramStyle): string {
     const px = p.ax - n.x;
     const py = p.ay - n.y;
     const cls = `hdl-pin${p.connected ? "" : " hdl-pin-unused"}`;
+    // data-port lets editors tell which port a click or drag is on.
+    const port = esc(p.port.name);
     o.push(
       style === "schematic"
         ? // Schematic pin: round dot on the block edge.
-          `<circle class="${cls} hdl-pin-dot" cx="${f(px)}" cy="${f(py)}" r="2.6"/>`
-        : `<rect class="${cls}" x="${f(px - 2.5)}" y="${f(py - 2.5)}" width="5" height="5"/>`,
+          `<circle class="${cls} hdl-pin-dot" data-port="${port}" cx="${f(px)}" cy="${f(py)}" r="2.6"/>`
+        : `<rect class="${cls}" data-port="${port}" x="${f(px - 2.5)}" y="${f(py - 2.5)}" width="5" height="5"/>`,
     );
   }
   o.push(`</g>`);
@@ -381,16 +383,16 @@ function renderBlock(n: InstanceNodeGeom, style: DiagramStyle = "classic"): stri
     }
     switch (p.side as Side) {
       case "WEST":
-        o.push(`<text class="${c}" x="${f(px + gap)}" y="${f(py + 4)}" text-anchor="start">${label}</text>`);
+        o.push(`<text class="${c}" data-port="${label}" x="${f(px + gap)}" y="${f(py + 4)}" text-anchor="start">${label}</text>`);
         break;
       case "EAST":
-        o.push(`<text class="${c}" x="${f(px - gap)}" y="${f(py + 4)}" text-anchor="end">${label}</text>`);
+        o.push(`<text class="${c}" data-port="${label}" x="${f(px - gap)}" y="${f(py + 4)}" text-anchor="end">${label}</text>`);
         break;
       case "NORTH":
-        o.push(`<text class="${c}" x="${f(px)}" y="${f(py + 16 + (clock ? 5 : 0))}" text-anchor="middle">${label}</text>`);
+        o.push(`<text class="${c}" data-port="${label}" x="${f(px)}" y="${f(py + 16 + (clock ? 5 : 0))}" text-anchor="middle">${label}</text>`);
         break;
       case "SOUTH":
-        o.push(`<text class="${c}" x="${f(px)}" y="${f(py - 7 - (clock ? 5 : 0))}" text-anchor="middle">${label}</text>`);
+        o.push(`<text class="${c}" data-port="${label}" x="${f(px)}" y="${f(py - 7 - (clock ? 5 : 0))}" text-anchor="middle">${label}</text>`);
         break;
     }
   }
