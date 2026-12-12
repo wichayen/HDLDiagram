@@ -75,7 +75,8 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 | ELK.js layered layout, orthogonal routing, junction dots, off-diagram terminals | Done |
 | `layout is ... end layout;`: `style`, `direction`, `mode`, `routing`; per instance `X ( row => 1, column => 2, region => top-left, size => (W, H), label => "...", position => (x, y), locked => true );` | Done |
 | Styles `classic` / `simple` / `schematic` / `rtl`, light/dark theme | Done |
-| `generic map`, visual editor, export | Not yet (Phase 2–3) |
+| **Edit** button on each diagram (hover the diagram; above the errors when it does not render): opens the [editor](HDLDiagram_editor/README.md) in a window inside Obsidian (code with highlighting and autocomplete, live preview, add components/ports, drag wires and blocks); **Save** (`Ctrl+S`) writes the code back into the note's block, **Close** asks before dropping unsaved changes. Save refuses if the block was changed elsewhere meanwhile. Needs the note itself (not an embed) | Done |
+| `generic map`, export | Not yet (Phase 2–3) |
 
 ### Prototype decisions (spec "Proposed" items)
 

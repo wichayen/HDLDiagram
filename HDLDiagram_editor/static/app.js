@@ -1,6 +1,11 @@
 // HDLDiagram editor front end: code editor with highlighting, live preview, problems list,
 // zoom, open/save through the Python server, SVG/PNG export.
+// Inside Obsidian the same page runs in an iframe: window.HDL_HOST (set by the plugin before
+// this script) answers the /api/* calls instead of the server, and saves into the note.
 "use strict";
+
+const HOST = window.HDL_HOST || null;
+if (HOST) document.documentElement.classList.add("in-obsidian");
 
 const $ = (id) => document.getElementById(id);
 const src = $("source");
@@ -25,6 +30,7 @@ const DRAFT_KEY = "hdldiagram-editor-draft";
 // ---------------------------------------------------------------- server API
 
 async function api(path, body) {
+  if (HOST) return HOST.call(path, body);
   const res = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
     headers: body === undefined ? {} : { "Content-Type": "application/json", "X-HDL-Editor": "1" },
@@ -535,23 +541,32 @@ window.addEventListener("beforeunload", (e) => {
 
 function setTheme(dark) {
   document.documentElement.classList.toggle("dark", dark);
-  localStorage.setItem("hdldiagram-editor-theme", dark ? "dark" : "light");
+  if (!HOST) localStorage.setItem("hdldiagram-editor-theme", dark ? "dark" : "light");
 }
 $("btn-theme").onclick = () => setTheme(!document.documentElement.classList.contains("dark"));
 setTheme(
-  (localStorage.getItem("hdldiagram-editor-theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark",
+  HOST
+    ? HOST.dark // follow Obsidian's theme
+    : (localStorage.getItem("hdldiagram-editor-theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark",
 );
+
+// Obsidian: Close asks before dropping unsaved changes; the plugin asks the same way.
+$("btn-close").onclick = () => {
+  if (confirmDiscard()) HOST.close();
+};
+window.hdlEditor = { isDirty, confirmDiscard };
 
 // ---------------------------------------------------------------- start
 
 let examples = [];
 
 (async () => {
-  examples = await api("/api/examples");
-  const sel = $("templates");
-  examples.forEach((ex, i) => sel.add(new Option(ex.name, String(i))));
-
   const st = await api("/api/state");
+  if (!HOST) {
+    examples = await api("/api/examples");
+    const sel = $("templates");
+    examples.forEach((ex, i) => sel.add(new Option(ex.name, String(i))));
+  }
   if (st.file) {
     loadFile(st.file);
   } else {

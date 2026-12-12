@@ -1,6 +1,25 @@
 // Bundles src/main.ts into main.js for Obsidian.
 import esbuild from "esbuild";
 import { builtinModules } from "node:module";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+// "editor-static:x" imports HDLDiagram_editor/static/x as text: the editor page the plugin
+// opens in an iframe (src/editorFrame.ts).
+const editorStatic = {
+  name: "editor-static",
+  setup(build) {
+    build.onResolve({ filter: /^editor-static:/ }, (a) => ({
+      path: path.resolve("HDLDiagram_editor/static", a.path.slice("editor-static:".length)),
+      namespace: "editor-static",
+    }));
+    build.onLoad({ filter: /.*/, namespace: "editor-static" }, async (a) => ({
+      contents: await readFile(a.path, "utf8"),
+      loader: "text",
+      watchFiles: [a.path],
+    }));
+  },
+};
 
 const prod = process.argv[2] === "production";
 
@@ -22,6 +41,7 @@ const ctx = await esbuild.context({
   treeShaking: true,
   minify: prod,
   outfile: "main.js",
+  plugins: [editorStatic],
 });
 
 if (prod) {

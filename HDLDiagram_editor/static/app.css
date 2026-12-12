@@ -353,3 +353,20 @@ body { overflow: hidden; }
   stroke-dasharray: 5 4;
   pointer-events: none;
 }
+
+/* ---- inside Obsidian (iframe opened by the plugin's Edit button) ---- */
+.host-only {
+  display: none;
+}
+.in-obsidian .host-only {
+  display: inline-block;
+}
+.in-obsidian #templates,
+.in-obsidian #btn-open,
+.in-obsidian #btn-save-as,
+.in-obsidian #block-select,
+.in-obsidian #btn-export-svg,
+.in-obsidian #btn-export-png,
+.in-obsidian #btn-theme {
+  display: none;
+}

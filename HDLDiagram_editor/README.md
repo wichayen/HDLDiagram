@@ -2,6 +2,8 @@
 
 A local editor for `hdldiagram` code with a live preview. It runs the plugin's own parser, validator and renderer, so the picture and the error messages match what Obsidian shows.
 
+The same page also runs inside Obsidian: the plugin's **Edit** button on a diagram opens it in a window, with no Python needed, and **Save** writes the code back into the note (`src/editorFrame.ts` serves the page's `/api/*` calls). Open/Save as, templates, export and the theme button are hidden there; the theme follows Obsidian.
+
 - Python 3.9+ (standard library only), run with uv or plain python
 - Node.js 18+ and the repo's `npm install` (the renderer runs through `tsx`)
 
