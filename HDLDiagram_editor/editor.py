@@ -39,25 +39,8 @@ EXAMPLES_MD = REPO / ".claude" / "skills" / "hdldiagram" / "references" / "examp
 # cannot drive the API (open/save files) through the user's browser.
 API_HEADER = "X-HDL-Editor"
 
-BLANK_TEMPLATE = """diagram "New diagram" is
-    component Source is
-        port ( o : out bus );
-    end component;
-
-    component Sink is
-        port ( i : in bus );
-    end component;
-
-    signal link;
-begin
-    U_SRC  : Source port map ( o => link );
-    U_SINK : Sink   port map ( i => link );
-end diagram;
-
-layout is
-    style : classic;     -- classic | simple | schematic | rtl
-end layout;
-"""
+# Blank diagram for New: shared with the Obsidian plugin (src/editorFrame.ts).
+BLANK_TEMPLATE = (STATIC / "blank.hdl").read_text(encoding="utf-8")
 
 
 # --------------------------------------------------------------------------- render worker

@@ -361,7 +361,6 @@ body { overflow: hidden; }
 .in-obsidian .host-only {
   display: inline-block;
 }
-.in-obsidian #templates,
 .in-obsidian #btn-open,
 .in-obsidian #btn-save-as,
 .in-obsidian #block-select,

@@ -155,7 +155,8 @@ end diagram;
 
 เอาเมาส์ไปชี้ที่ diagram จะเห็นปุ่ม **Edit** ในแถบเครื่องมือมุมซ้ายล่าง (ถ้า code มี error และวาดไม่ได้ ปุ่มจะแสดงอยู่มุมขวาของกรอบ error ตลอด ไม่ต้องชี้) กดแล้วจะเปิดหน้าต่าง editor:
 
-- ซ้าย: code พร้อม highlight, autocomplete (`Ctrl+Space`), Insert และ Format
+- ซ้าย: code พร้อม highlight, autocomplete (`Ctrl+Space`), Insert และปุ่ม Format (กดสลับ expanded ↔ compact)
+- **New…** เลือก diagram เปล่าหรือตัวอย่าง (เช่น *Port sides* ที่วาง port ไว้ครบทั้ง บน ล่าง ซ้าย ขวา) มาแทน code ของ block นี้ กด Save แล้วจึงเขียนลงโน้ต
 - ขวา: preview สด, ปุ่ม **+ Component**, คลิกขวาที่ block หรือ port เพื่อเพิ่ม/แก้/ลบ port และเปลี่ยนชื่อ, ลากจาก pin ไป pin เพื่อต่อสาย, ลาก block เพื่อย้ายตำแหน่ง
 - **Save** (`Ctrl+S`) เขียน code กลับเข้า code block ใน note, **Close** ถามก่อนถ้ายังไม่ได้ save, `Ctrl+Z` ย้อนได้
 

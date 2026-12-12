@@ -344,17 +344,19 @@
   // ------------------------------------------------------------ editor wiring
 
   if (typeof document === "undefined") return;
-  let lastMode = "expanded";
-
-  function formatEditor(mode) {
-    lastMode = mode;
+  // Toggle: code already in the expanded style becomes compact, anything else expanded.
+  function formatEditor() {
     const errors = (state.diagnostics || []).filter((d) => d.severity === "error" && d.phase === "syntax");
     if (errors.length) {
       alert("Fix the syntax errors first; the formatter needs code it can read.");
       return;
     }
     const before = src.value;
-    const after = formatHdl(before, mode);
+    const expanded = formatHdl(before, "expanded");
+    const mode = expanded === before ? "compact" : "expanded";
+    const after = mode === "compact" ? formatHdl(before, "compact") : expanded;
+    const btn = document.getElementById("format");
+    btn.textContent = mode === "compact" ? "Format: compact" : "Format: expanded";
     if (after === before) return;
     // Keep the caret on about the same line.
     const lineNo = before.slice(0, src.selectionStart).split("\n").length;
@@ -366,12 +368,11 @@
     src.setSelectionRange(target, target);
   }
 
-  // Click: expanded (the default); Shift+click: compact.
-  document.getElementById("format").addEventListener("click", (e) => formatEditor(e.shiftKey ? "compact" : "expanded"));
+  document.getElementById("format").addEventListener("click", () => formatEditor());
   document.addEventListener("keydown", (e) => {
     if (e.shiftKey && e.altKey && e.code === "KeyF") {
       e.preventDefault();
-      formatEditor(lastMode);
+      formatEditor();
     }
   });
 })();

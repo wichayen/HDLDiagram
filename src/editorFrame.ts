@@ -10,6 +10,20 @@ import assistJs from "editor-static:assist.js";
 import diagramEditJs from "editor-static:diagram-edit.js";
 import canvasJs from "editor-static:canvas.js";
 import pluginCss from "editor-static:../../styles.css";
+import blankHdl from "editor-static:blank.hdl";
+import examplesMd from "editor-static:../../.claude/skills/hdldiagram/references/examples.md";
+
+/** New… menu: the blank diagram, then each block of the skill's examples (as the Python editor). */
+function examples(): { name: string; source: string }[] {
+  const items = [{ name: "Blank diagram", source: blankHdl }];
+  const re = /^```hdldiagram[^\n]*\n([\s\S]*?)^```\s*$/gm;
+  for (const m of examplesMd.replace(/\r\n/g, "\n").matchAll(re)) {
+    const source = m[1].replace(/\n$/, "");
+    const t = /diagram\s+"([^"]*)"|diagram\s+([\w-]+)/i.exec(source);
+    items.push({ name: (t && (t[1] ?? t[2])) || `Example ${items.length}`, source: source + "\n" });
+  }
+  return items;
+}
 
 export interface EditorHostOptions {
   /** Code of the block, without its fences. */
@@ -79,7 +93,7 @@ export function mountEditor(container: HTMLElement, opts: EditorHostOptions): Mo
           // As a note's block in the Python editor: one trailing newline while editing.
           return { file: { path: opts.name, kind: "text", source: opts.source + "\n" } };
         case "/api/examples":
-          return [];
+          return examples();
         case "/api/open":
           return { cancelled: true };
         case "/api/save":
