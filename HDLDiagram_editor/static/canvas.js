@@ -4,6 +4,9 @@
 //     'NAME ( position => (x, y) );' (NAME is the signal name for a terminal)
 //   - Click a block to jump to its instance in the code; double-click to return it to automatic placement
 //   - "Auto layout" removes every position
+//   - "+ Component" and right-click menus: add components and ports, edit or delete ports,
+//     rename instances and components (text edits in diagram-edit.js)
+//   - Drag from a pin to another pin (or onto a diagram port) to connect them with a signal
 // Uses src, state, canvas, replaceSelection, goTo and currentPct from app.js.
 "use strict";
 
@@ -138,7 +141,17 @@
     const top = src.scrollTop;
     src.focus({ preventScroll: true });
     src.setSelectionRange(a, prev.length - b);
-    replaceSelection(next.slice(a, next.length - b));
+    // A programmatic edit: no autocomplete popup.
+    const assist = window.hdlAssist && window.hdlAssist.assist;
+    if (assist) assist.suppress = true;
+    try {
+      replaceSelection(next.slice(a, next.length - b));
+    } finally {
+      if (assist) {
+        assist.suppress = false;
+        assist.close();
+      }
+    }
     src.scrollTop = top;
   }
 
@@ -166,6 +179,7 @@
 
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
+    if (startWire(e)) return; // on a pin: draw a connection instead of moving the block
     const node = e.target.closest("g.hdl-node[data-instance], g.hdl-terminal[data-signal]");
     const svg = canvas.querySelector("svg");
     if (!node || !svg || document.getElementById("preview").classList.contains("stale")) return;
@@ -242,6 +256,412 @@
     const node = e.target.closest("g.hdl-node[data-instance], g.hdl-terminal[data-signal]");
     if (node) applyText(clearPosition(src.value, node.getAttribute("data-instance") || node.getAttribute("data-signal")));
   });
+
+  // ------------------------------------------------------------ editing from the preview
+  // Right-click menus (components, ports, empty space), the Add component button, and drawing
+  // connections by dragging from one pin to another. All edits go through hdlEdit (diagram-edit.js).
+
+  const E = window.hdlEdit;
+  const statusEl = document.getElementById("render-status");
+
+  /** Short message over the preview; errors stay a little longer. */
+  function toast(text, error = false) {
+    let t = document.getElementById("hdl-toast");
+    if (!t) {
+      t = document.createElement("div");
+      t.id = "hdl-toast";
+      document.body.appendChild(t);
+    }
+    // Centred under the picture.
+    const r = document.getElementById("preview").getBoundingClientRect();
+    t.style.left = `${r.left + r.width / 2}px`;
+    t.textContent = text;
+    t.className = error ? "hdl-toast error" : "hdl-toast";
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => (t.className = "hdl-toast hidden"), error ? 6000 : 2500);
+  }
+
+  /** Apply `fn(code)` (returning code, or { text, note }); report a thrown error instead. */
+  function edit(fn) {
+    try {
+      const r = fn(src.value);
+      const text = typeof r === "string" ? r : r.text;
+      applyText(text);
+      if (r && r.note) toast(r.note);
+      return true;
+    } catch (err) {
+      toast(err.message, true);
+      return false;
+    }
+  }
+
+  const isStale = () => document.getElementById("preview").classList.contains("stale");
+
+  /** Client point -> drawing coordinates of the SVG. */
+  function toSvg(svg, x, y) {
+    const p = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM().inverse());
+    return { x: p.x, y: p.y };
+  }
+
+  /** Centre of an element in drawing coordinates. */
+  function centreOf(svg, el) {
+    const r = el.getBoundingClientRect();
+    return toSvg(svg, r.left + r.width / 2, r.top + r.height / 2);
+  }
+
+  /** The pin nearest to the pointer (within a few pixels), or one whose label is under it. */
+  function portAt(e, { labels = true, except = null } = {}) {
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    if (labels && under) {
+      const lab = under.closest("[data-port]");
+      const node = under.closest("g.hdl-node[data-instance]");
+      if (lab && node) return { node, inst: node.getAttribute("data-instance"), port: lab.getAttribute("data-port") };
+    }
+    let best = null;
+    let bestD = 10;
+    for (const pin of canvas.querySelectorAll("g.hdl-node[data-instance] .hdl-pin[data-port]")) {
+      const r = pin.getBoundingClientRect();
+      const d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+      if (d < bestD && pin !== except) {
+        bestD = d;
+        best = pin;
+      }
+    }
+    if (!best) return null;
+    const node = best.closest("g.hdl-node[data-instance]");
+    return { node, pin: best, inst: node.getAttribute("data-instance"), port: best.getAttribute("data-port") };
+  }
+
+  // ---- dialog
+
+  /**
+   * Small form. fields: [{ key, label, value, options?, type? }]; `check(values)` returns an error
+   * message or null. Resolves to the values, or null when cancelled.
+   */
+  function ask(title, fields, check = () => null, onChange = null) {
+    return new Promise((resolve) => {
+      const back = document.createElement("div");
+      back.className = "hdl-dialog-back";
+      const form = document.createElement("form");
+      form.className = "hdl-dialog";
+      form.innerHTML = `<h3></h3><div class="hdl-dialog-fields"></div><p class="hdl-dialog-error"></p>
+        <div class="hdl-dialog-buttons"><button type="button" data-act="cancel">Cancel</button><button type="submit" class="primary">OK</button></div>`;
+      form.querySelector("h3").textContent = title;
+      const box = form.querySelector(".hdl-dialog-fields");
+      const inputs = {};
+      for (const f of fields) {
+        const row = document.createElement("label");
+        row.textContent = f.label;
+        let input;
+        if (f.options) {
+          input = document.createElement("select");
+          for (const o of f.options) input.add(new Option(o, o));
+        } else {
+          input = document.createElement("input");
+          input.type = f.type || "text";
+          if (f.type === "number") input.min = "1";
+          input.spellcheck = false;
+        }
+        input.value = f.value ?? "";
+        input.name = f.key;
+        row.appendChild(input);
+        box.appendChild(row);
+        inputs[f.key] = { input, row };
+      }
+      const values = () => Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, v.input.value.trim()]));
+      const refresh = () => onChange && onChange(values(), inputs);
+      form.addEventListener("input", refresh);
+      // Enter submits from a drop-down too (browsers only do it from text fields).
+      form.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" && ev.target.tagName === "SELECT") {
+          ev.preventDefault();
+          form.requestSubmit();
+        }
+      });
+      refresh();
+      const close = (v) => {
+        back.remove();
+        document.removeEventListener("keydown", onKey, true);
+        resolve(v);
+      };
+      const onKey = (ev) => {
+        if (ev.key === "Escape") {
+          ev.stopPropagation();
+          close(null);
+        }
+      };
+      document.addEventListener("keydown", onKey, true);
+      form.querySelector('[data-act="cancel"]').onclick = () => close(null);
+      back.addEventListener("pointerdown", (ev) => ev.target === back && close(null));
+      form.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const v = values();
+        const err = check(v);
+        if (err) {
+          form.querySelector(".hdl-dialog-error").textContent = err;
+          return;
+        }
+        close(v);
+      });
+      back.appendChild(form);
+      document.body.appendChild(back);
+      const first = form.querySelector("input, select");
+      first.focus();
+      if (first.select) first.select();
+    });
+  }
+
+  const DIRS = ["in", "out", "inout"];
+  const KINDS = ["std_logic", "std_logic_vector", "bus"];
+  /** Width shows only for std_logic_vector. */
+  const widthFollowsKind = (v, inputs) => {
+    if (inputs.width) inputs.width.row.hidden = v.kind !== "std_logic_vector";
+  };
+  const typeFrom = (v, original) => {
+    const t = E.typeText(v.kind, parseInt(v.width, 10) || 1);
+    // Keep the original text (e.g. '15 downto 0', '0 to 7') when kind and width did not change.
+    if (original) {
+      const o = E.parseType(original);
+      if (o.kind === v.kind && (v.kind !== "std_logic_vector" || o.width === (parseInt(v.width, 10) || 1))) return original;
+    }
+    return t;
+  };
+
+  // ---- actions
+
+  async function addPortTo(inst, kind) {
+    const info = E.instances(src.value).find((i) => i.name === inst);
+    if (!info) return;
+    const taken = E.portsOf(src.value, info.component).map((p) => p.name);
+    const v = await ask(
+      `Add port to ${info.component}`,
+      [
+        { key: "name", label: "Name", value: "" },
+        { key: "dir", label: "Direction", value: kind === "bus" ? "inout" : "in", options: DIRS },
+        { key: "kind", label: "Type", value: kind, options: KINDS },
+        { key: "width", label: "Width (bits)", value: "8", type: "number" },
+      ],
+      (v) => E.checkName(v.name, taken),
+      widthFollowsKind,
+    );
+    if (v) edit((t) => E.addPort(t, info.component, { name: v.name, dir: v.dir, type: typeFrom(v) }));
+  }
+
+  async function editPortOf(inst, port) {
+    const p = E.portInfo(src.value, inst, port);
+    if (!p) return;
+    const t = E.parseType(p.type);
+    const taken = E.portsOf(src.value, p.component).map((x) => x.name).filter((n) => n.toLowerCase() !== port.toLowerCase());
+    const v = await ask(
+      `Port ${port} of ${p.component}`,
+      [
+        { key: "name", label: "Name", value: port },
+        { key: "dir", label: "Direction", value: p.dir, options: DIRS },
+        { key: "kind", label: "Type", value: t.kind, options: KINDS },
+        { key: "width", label: "Width (bits)", value: String(t.width), type: "number" },
+      ],
+      (v) => (v.name.toLowerCase() === port.toLowerCase() ? null : E.checkName(v.name, taken)),
+      widthFollowsKind,
+    );
+    if (v) edit((code) => E.editPort(code, p.component, port, { name: v.name, dir: v.dir, type: typeFrom(v, p.type) }));
+  }
+
+  async function renameInst(inst) {
+    const v = await ask(`Rename instance ${inst}`, [{ key: "name", label: "Instance name", value: inst }], (v) =>
+      v.name === inst ? null : E.checkName(v.name, E.usedNames(src.value)),
+    );
+    if (v && v.name !== inst) edit((t) => E.renameInstance(t, inst, v.name));
+  }
+
+  async function renameComp(comp) {
+    const v = await ask(`Rename component ${comp}`, [{ key: "name", label: "Component name", value: comp }], (v) =>
+      v.name === comp ? null : E.checkName(v.name, E.usedNames(src.value)),
+    );
+    if (v && v.name !== comp) edit((t) => E.renameComponent(t, comp, v.name));
+  }
+
+  /** Add a component and one instance of it; `at` (drawing point) places it there. */
+  async function addComponent(at) {
+    const used = E.usedNames(src.value);
+    let n = 1;
+    while (used.includes(`Block${n}`) || used.includes(`U${n}`)) n++;
+    const v = await ask(
+      "Add component",
+      [
+        { key: "comp", label: "Component name", value: `Block${n}` },
+        { key: "inst", label: "Instance name", value: `U${n}` },
+      ],
+      (v) => E.checkName(v.comp, used) || E.checkName(v.inst, used) || (v.comp.toLowerCase() === v.inst.toLowerCase() ? "Use different names for the component and the instance." : null),
+    );
+    if (!v) return;
+    edit((t) => {
+      let next = E.addComponent(t, v.comp, v.inst);
+      if (at) next = setPosition(next, v.inst, Math.round(at.x / GRID) * GRID, Math.round(at.y / GRID) * GRID);
+      return { text: next, note: `Added ${v.inst} : ${v.comp}. Right-click it to add ports.` };
+    });
+  }
+
+  document.getElementById("btn-add-component").addEventListener("click", () => addComponent(null));
+
+  // ---- context menu
+
+  let menu = null;
+  function closeMenu() {
+    if (menu) menu.remove();
+    menu = null;
+  }
+
+  /** items: [{ label, run, disabled?, hint? } | "-"] */
+  function openMenu(x, y, title, items) {
+    closeMenu();
+    menu = document.createElement("div");
+    menu.className = "hdl-menu";
+    const head = document.createElement("div");
+    head.className = "hdl-menu-title";
+    head.textContent = title;
+    menu.appendChild(head);
+    for (const it of items) {
+      if (it === "-") {
+        menu.appendChild(Object.assign(document.createElement("div"), { className: "hdl-menu-sep" }));
+        continue;
+      }
+      const b = document.createElement("button");
+      b.textContent = it.label;
+      b.disabled = !!it.disabled;
+      if (it.hint) b.title = it.hint;
+      b.addEventListener("click", () => {
+        closeMenu();
+        it.run();
+      });
+      menu.appendChild(b);
+    }
+    document.body.appendChild(menu);
+    // Keep it on screen.
+    const r = menu.getBoundingClientRect();
+    menu.style.left = `${Math.min(x, innerWidth - r.width - 4)}px`;
+    menu.style.top = `${Math.min(y, innerHeight - r.height - 4)}px`;
+  }
+
+  document.addEventListener("pointerdown", (e) => menu && !menu.contains(e.target) && closeMenu(), true);
+  document.addEventListener("keydown", (e) => e.key === "Escape" && closeMenu());
+  window.addEventListener("blur", closeMenu);
+
+  document.getElementById("preview").addEventListener("contextmenu", (e) => {
+    const svg = canvas.querySelector("svg");
+    if (!svg) return;
+    e.preventDefault();
+    if (isStale()) {
+      toast("Fix the errors in the code first: the picture is out of date.", true);
+      return;
+    }
+    const code = src.value;
+    const libHint = "Library component: its ports are fixed. Declare your own component (with symbol : …) to change them.";
+    const hit = portAt(e);
+    if (hit) {
+      const p = E.portInfo(code, hit.inst, hit.port);
+      const declared = p && p.declared;
+      openMenu(e.clientX, e.clientY, `${hit.inst}.${hit.port}${p && p.signal ? `  (${p.signal})` : ""}`, [
+        { label: "Edit port…", run: () => editPortOf(hit.inst, hit.port), disabled: !declared, hint: declared ? "" : libHint },
+        { label: "Delete port", run: () => edit((t) => E.removePort(t, p.component, hit.port)), disabled: !declared, hint: declared ? "" : libHint },
+        "-",
+        { label: "Disconnect", run: () => edit((t) => E.removeAssoc(t, hit.inst, hit.port)), disabled: !(p && p.signal) },
+      ]);
+      return;
+    }
+    const node = e.target.closest("g.hdl-node[data-instance]");
+    if (node) {
+      const inst = node.getAttribute("data-instance");
+      const i = E.instances(code).find((x) => x.name === inst);
+      const declared = i && E.components(code).some((c) => c.name.toLowerCase() === i.component.toLowerCase());
+      const lib = declared ? {} : { disabled: true, hint: libHint };
+      openMenu(e.clientX, e.clientY, `${inst} : ${i ? i.component : "?"}`, [
+        { label: "Add port: std_logic", run: () => addPortTo(inst, "std_logic"), ...lib },
+        { label: "Add port: std_logic_vector", run: () => addPortTo(inst, "std_logic_vector"), ...lib },
+        { label: "Add port: bus", run: () => addPortTo(inst, "bus"), ...lib },
+        "-",
+        { label: "Rename instance…", run: () => renameInst(inst) },
+        { label: "Rename component…", run: () => renameComp(i.component), ...lib },
+        "-",
+        { label: "Delete instance", run: () => edit((t) => E.removeInstance(t, inst)) },
+      ]);
+      return;
+    }
+    if (e.target.closest("g.hdl-terminal")) return;
+    // Empty space: add a component where the click was.
+    const [ox, oy] = (svg.getAttribute("data-offset") || "0,0").split(",").map(Number);
+    const p = toSvg(svg, e.clientX, e.clientY);
+    openMenu(e.clientX, e.clientY, "Diagram", [{ label: "Add component here…", run: () => addComponent({ x: p.x - ox, y: p.y - oy }) }]);
+  });
+
+  // ---- drawing connections
+
+  let wire = null;
+
+  /** Pointer down on a pin: start a connection. Returns true when it did. */
+  function startWire(e) {
+    const svg = canvas.querySelector("svg");
+    if (!svg || isStale()) return false;
+    const hit = portAt(e, { labels: false });
+    if (!hit) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    const from = centreOf(svg, hit.pin);
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("class", "hdl-ghost-wire");
+    for (const [k, v] of [["x1", from.x], ["y1", from.y], ["x2", from.x], ["y2", from.y]]) line.setAttribute(k, v);
+    svg.appendChild(line);
+    svg.setPointerCapture(e.pointerId);
+    hit.pin.classList.add("hdl-pin-source");
+    wire = { svg, from: hit, line, target: null };
+    statusEl.textContent = `${hit.inst}.${hit.port} → drop on another pin or a diagram port`;
+    return true;
+  }
+
+  function wireTarget(e) {
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const term = under && under.closest("g.hdl-terminal[data-signal]");
+    if (term) return { terminal: term, signal: term.getAttribute("data-signal") };
+    const hit = portAt(e, { labels: false, except: wire.from.pin });
+    return hit && !(hit.inst === wire.from.inst && hit.port === wire.from.port) ? hit : null;
+  }
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (!wire) return;
+    const p = toSvg(wire.svg, e.clientX, e.clientY);
+    const t = wireTarget(e);
+    canvas.querySelectorAll(".hdl-pin-target").forEach((el) => el.classList.remove("hdl-pin-target"));
+    let end = p;
+    if (t && t.pin) {
+      t.pin.classList.add("hdl-pin-target");
+      end = centreOf(wire.svg, t.pin);
+    } else if (t && t.terminal) t.terminal.classList.add("hdl-pin-target");
+    wire.line.setAttribute("x2", end.x);
+    wire.line.setAttribute("y2", end.y);
+    wire.target = t;
+  });
+
+  function endWire(commit) {
+    if (!wire) return;
+    const w = wire;
+    wire = null;
+    w.line.remove();
+    canvas.querySelectorAll(".hdl-pin-target, .hdl-pin-source").forEach((el) => el.classList.remove("hdl-pin-target", "hdl-pin-source"));
+    statusEl.textContent = "";
+    const t = w.target;
+    if (!commit || !t) return;
+    if (t.terminal) {
+      edit((code) => ({ text: E.setAssoc(code, w.from.inst, w.from.port, t.signal), note: `${w.from.inst}.${w.from.port} → ${t.signal}` }));
+    } else {
+      edit((code) => {
+        const r = E.connect(code, w.from.inst, w.from.port, t.inst, t.port);
+        return { text: r.text, note: r.note || `Connected by ${r.signal}.` };
+      });
+    }
+  }
+
+  canvas.addEventListener("pointerup", () => endWire(true));
+  canvas.addEventListener("pointercancel", () => endWire(false));
+  document.addEventListener("keydown", (e) => e.key === "Escape" && endWire(false));
 
   // Selectors follow the code when a file or template is loaded.
   new MutationObserver(syncSelectors).observe(canvas, { childList: true });
