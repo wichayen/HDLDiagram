@@ -2,6 +2,7 @@
 import { HEADER, NodeShape, SYMBOL_SIZE, Side, textWidth } from "./geometry";
 import { EndRole, InstanceNodeGeom, LayoutResult, NetGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
 import { DiagramStyle, PortDecl, SymbolKind, TypeRef } from "./model";
+import { placeNetLabels } from "./labels";
 import { SVG_CSS } from "./svgStyle";
 
 const esc = (s: string) =>
@@ -46,7 +47,10 @@ export function renderSvg(title: string, g: LayoutResult, style: DiagramStyle = 
   // Simple style mirrors hand-drawn block diagrams: no signal names on the wires.
   if (!simple) {
     parts.push(`<g class="hdl-labels">`);
-    for (const n of g.nets) parts.push(style === "schematic" ? renderNetEndLabels(n) : renderNetLabel(n));
+    for (const l of placeNetLabels(g, style)) {
+      const cls = l.end ? "hdl-net-label hdl-net-end" : "hdl-net-label";
+      parts.push(`<text class="${cls}" x="${f(l.x)}" y="${f(l.y)}" text-anchor="${l.anchor}">${esc(l.text)}</text>`);
+    }
     // rtl: width mark (slash + bit count) on every vector wire.
     if (style === "rtl") for (const n of g.nets) parts.push(renderWidthMarks(n));
     parts.push(`</g>`);
@@ -163,81 +167,6 @@ function renderNet(n: NetGeom, simple: boolean): string {
     }
   }
   o.push(`</g>`);
-  return o.join("");
-}
-
-/** One label per net, on the longest segment of its first wire (horizontal segments preferred). */
-function renderNetLabel(n: NetGeom): string {
-  if (n.hasTerminal) return ""; // the terminal already names the signal
-  const w = n.wires[0];
-  if (!w || w.length < 2) return "";
-  let best = 0;
-  let bestLen = -1;
-  for (let i = 0; i < w.length - 1; i++) {
-    const dx = Math.abs(w[i + 1].x - w[i].x);
-    const dy = Math.abs(w[i + 1].y - w[i].y);
-    const len = dx >= dy ? dx * 1.5 : dy; // favour horizontal runs for readability
-    if (len > bestLen) {
-      bestLen = len;
-      best = i;
-    }
-  }
-  const a = w[best];
-  const b = w[best + 1];
-  const horizontal = Math.abs(b.y - a.y) < Math.abs(b.x - a.x);
-  const text = n.signal.name + (n.signal.type.kind === "std_logic_vector" ? " " + widthLabel(n.signal.type) : "");
-  const off = n.signal.type.kind === "bus" ? 9 : n.signal.type.kind === "std_logic_vector" ? 7 : 5;
-  if (horizontal) {
-    const x = (a.x + b.x) / 2;
-    const y = a.y - off;
-    return `<text class="hdl-net-label" x="${f(x)}" y="${f(y)}" text-anchor="middle">${esc(text)}</text>`;
-  }
-  const x = a.x + off;
-  const y = (a.y + b.y) / 2 + 4;
-  return `<text class="hdl-net-label" x="${f(x)}" y="${f(y)}" text-anchor="start">${esc(text)}</text>`;
-}
-
-/**
- * schematic: name the net at every block connection, like net labels on a schematic,
- * instead of once in the middle. Each label sits just off the port, above the wire.
- */
-function renderNetEndLabels(n: NetGeom): string {
-  if (n.hasTerminal) return "";
-  // Full text (with the range) where the wire starts at the driver; the name alone at the other ends.
-  const fullText = n.signal.name + (n.signal.type.kind === "std_logic_vector" ? " " + widthLabel(n.signal.type) : "");
-  const seen = new Set<string>();
-  const o: string[] = [];
-  /** Boxes of labels already placed for this net: a label that would overlap one is left out. */
-  const boxes: { x1: number; x2: number; y1: number; y2: number }[] = [];
-  const at = (end: Point, next: Point, raw: string) => {
-    const k = `${Math.round(end.x)},${Math.round(end.y)}`;
-    if (seen.has(k)) return;
-    seen.add(k);
-    const w = textWidth(raw) * (10 / 11); // .hdl-net-end is 10px; textWidth measures 11px
-    const horizontal = Math.abs(next.y - end.y) < Math.abs(next.x - end.x);
-    let x: number;
-    let y: number;
-    let anchor: "start" | "end";
-    if (horizontal) {
-      const right = next.x > end.x;
-      x = end.x + (right ? 6 : -6);
-      y = end.y - 4;
-      anchor = right ? "start" : "end";
-    } else {
-      x = end.x + 4;
-      y = end.y + (next.y > end.y ? 14 : -6);
-      anchor = "start";
-    }
-    const box = { x1: anchor === "start" ? x : x - w, x2: anchor === "start" ? x + w : x, y1: y - 9, y2: y + 2 };
-    if (boxes.some((b) => box.x1 < b.x2 + 4 && b.x1 < box.x2 + 4 && box.y1 < b.y2 && b.y1 < box.y2)) return;
-    boxes.push(box);
-    o.push(`<text class="hdl-net-label hdl-net-end" x="${f(x)}" y="${f(y)}" text-anchor="${anchor}">${esc(raw)}</text>`);
-  };
-  for (const w of n.wires) {
-    if (w.length < 2) continue;
-    at(w[0], w[1], fullText);
-    at(w[w.length - 1], w[w.length - 2], n.signal.name);
-  }
   return o.join("");
 }
 
