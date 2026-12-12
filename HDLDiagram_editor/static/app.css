@@ -238,7 +238,7 @@ button.active { background: var(--accent); color: #fff; border-color: var(--acce
 .complete li.active em { color: #e8ecff; }
 
 /* Menus show long option text in the dropdown, not in the toolbar */
-#insert, #format, #templates { max-width: 150px; }
+#insert, #templates { max-width: 150px; }
 .toolbar button { white-space: nowrap; }
 .toolbar { flex-wrap: wrap; row-gap: 6px; }
 body { overflow: hidden; }
