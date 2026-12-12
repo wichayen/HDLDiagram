@@ -24,6 +24,8 @@ export type TypeRef =
       range?: { left: number; right: number; dir: "downto" | "to" };
     }
   | { kind: "bus" }
+  /** Port type left open (`any`, or no type written): connects to every signal type. */
+  | { kind: "any" }
   /** Analog pin of a library part; connects to std_logic signals. */
   | { kind: "analog" };
 
@@ -154,12 +156,25 @@ export const SIZE_PRESETS: Record<string, { w: number; h: number }> = {
 export type DiagramStyle = "classic" | "simple" | "schematic" | "rtl";
 export const STYLES: DiagramStyle[] = ["classic", "simple", "schematic", "rtl"];
 
+/** Side of the block a port sits on, as seen on screen (not relative to the flow direction). */
+export type PortSide = "top" | "bottom" | "left" | "right";
+
+/** `INST.PORT ( side => top );` in the layout block. */
+export interface PortSideSpec {
+  instance: string;
+  port: string;
+  side: PortSide;
+  loc: SourceLoc;
+}
+
 export interface LayoutSpec {
   style: DiagramStyle;
   mode: LayoutMode;
   direction: LayoutDirection;
   routing: RoutingMode;
   nodes: LayoutNodeSpec[];
+  /** Ports moved to a chosen side; the others follow their direction. */
+  ports: PortSideSpec[];
 }
 
 export interface Diagram {
@@ -172,7 +187,7 @@ export interface Diagram {
 }
 
 export function defaultLayout(): LayoutSpec {
-  return { style: "classic", mode: "hybrid", direction: "left-to-right", routing: "orthogonal", nodes: [] };
+  return { style: "classic", mode: "hybrid", direction: "left-to-right", routing: "orthogonal", nodes: [], ports: [] };
 }
 
 /** Human-readable type text, e.g. `std_logic_vector(11 downto 0)`. */

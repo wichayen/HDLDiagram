@@ -250,7 +250,12 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
   const netBySignal = new Map(rd.nets.map((n) => [n.signal.name, n]));
 
   // ---- choose a side for every port ----
+  // `U.port ( side => top );` wins; the last entry for a port applies.
+  const SCREEN: Record<string, Side> = { top: "NORTH", bottom: "SOUTH", left: "WEST", right: "EAST" };
+  const chosen = new Map(diagram.layout.ports.map((s) => [`${s.instance}.${s.port}`, SCREEN[s.side]]));
   const sideOf = (ri: ResolvedInstance) => (p: PortDecl): Side => {
+    const pick = chosen.get(`${ri.inst.name}.${p.name}`);
+    if (pick) return pick;
     if (p.dir === "in") return sides.input;
     if (p.dir === "out") return sides.output;
     // inout: face the rest of the net.
@@ -286,6 +291,7 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
         ? {
             label: displayLabel(rd, ri),
             neighbour: nbs ? (p: PortDecl) => nbs.get(portId(ri.inst.name, p.name)) : undefined,
+            isBus: (p: PortDecl) => netBySignal.get(ri.connections.get(p.name) ?? "")?.signal.type.kind === "bus",
           }
         : undefined;
       const size = sizeOf.get(ri.inst.name);

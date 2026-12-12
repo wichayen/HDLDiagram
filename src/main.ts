@@ -32,23 +32,36 @@ export default class HDLDiagramPlugin extends Plugin {
       const box = root.createDiv({ cls: "hdldiagram-errors" });
       box.createEl("strong", { text: "HDLDiagram internal error" });
       box.createEl("pre", { text: e instanceof Error ? e.stack ?? e.message : String(e) });
+      this.addEditButton(root, el, ctx, source);
     }
   }
 
-  /** Edit: in the zoom toolbar (shown on hover), or above the errors when nothing rendered. */
+  /**
+   * Edit: in the zoom toolbar (shown on hover); when nothing rendered, in the error box
+   * (or above the warnings), always visible, since fixing errors is what it is for.
+   */
   private addEditButton(root: HTMLElement, el: HTMLElement, ctx: MarkdownPostProcessorContext, source: string) {
     const bar = root.querySelector<HTMLElement>(".hdldiagram-toolbar");
-    const host = bar ?? root.createDiv({ cls: "hdldiagram-edit-row" });
     const btn = createEl("button", {
       cls: "hdldiagram-zoom-btn hdldiagram-edit-btn",
       text: "Edit",
       attr: { type: "button", title: "Edit this diagram in the HDLDiagram editor", "aria-label": "Edit diagram" },
     });
-    if (bar) host.prepend(btn);
+    if (bar) bar.prepend(btn);
     else {
-      host.appendChild(btn);
-      root.prepend(host);
+      const box = root.querySelector<HTMLElement>(".hdldiagram-errors");
+      if (box) {
+        btn.addClass("hdldiagram-edit-in-errors");
+        box.prepend(btn);
+      } else {
+        const row = root.createDiv({ cls: "hdldiagram-edit-row" });
+        row.appendChild(btn);
+        root.prepend(row);
+      }
     }
+    // Live Preview turns a click on a rendered block into editing its source, on mousedown:
+    // keep the button's own presses to itself.
+    for (const type of ["mousedown", "pointerdown"]) btn.addEventListener(type, (e) => e.stopPropagation());
     btn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation(); // Live Preview: a click on the block would otherwise open its source

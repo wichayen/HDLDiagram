@@ -19,11 +19,11 @@
 
   // Keywords are case-insensitive in the language; the formatter writes them in lowercase.
   const KEYWORDS = new Set(["diagram", "is", "begin", "end", "component", "port", "map", "signal", "layout", "of",
-    "symbol", "in", "out", "inout", "std_logic", "std_logic_vector", "bus", "downto", "to", "generic"]);
+    "symbol", "in", "out", "inout", "std_logic", "std_logic_vector", "bus", "any", "downto", "to", "generic"]);
 
   function tokenize(text) {
     const toks = [];
-    const re = /(--[^\n]*|\/\/[^\n]*)|("(?:[^"\\\n]|\\.)*"?)|(=>)|([(),;:])|([A-Za-z_][\w-]*)|(-?\d+(?:\.\d+)?)|(\n)|([ \t\r]+)|(.)/g;
+    const re = /(--[^\n]*|\/\/[^\n]*)|("(?:[^"\\\n]|\\.)*"?)|(=>)|([(),;:])|([A-Za-z_\u0E00-\u0E7F\u3005\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uFF66-\uFF9F][\w\u0E00-\u0E7F\u3005\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uFF66-\uFF9F-]*)|(-?\d+(?:\.\d+)?)|(\n)|([ \t\r]+)|(.)/g;
     let nl = 0;
     for (const m of text.matchAll(re)) {
       if (m[7]) { nl++; continue; }

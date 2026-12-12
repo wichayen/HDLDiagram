@@ -51,13 +51,15 @@ end layout;
 ## Rules that matter most
 
 - Structure is `diagram <"string" | name> is <declarations> begin <instances> end diagram;` then an optional single `layout is ... end layout;`. `end;` alone is also accepted for every block.
-- Keywords are case-insensitive; names are case-sensitive. Comments: `--` or `//`. Names may contain `-` (e.g. `axi-dma`).
+- Keywords are case-insensitive; names are case-sensitive. Comments: `--` or `//`. Names may contain `-` (e.g. `axi-dma`) and may use Thai or Japanese letters (`ตัวกรอง`, `センサー1`); keep the user's language for names when they write in it.
 - Port list: `name : in|out|inout type;` with **no `;` after the last port**. Several names may share a line: `a, b : in std_logic`.
 - Port map pairs use `=>` and are separated by `,`. Not every port must be mapped.
-- Types: `std_logic`, `std_logic_vector(a downto b)` or `(a to b)`, `bus`. There is no `flow` type any more. A port and its signal must have the same type (and the same vector width).
+- Types: `std_logic`, `std_logic_vector(a downto b)` or `(a to b)`, `bus`, and for ports `any` (or no type: `x : in;`), which connects to every signal type and is drawn as the signal's type. There is no `flow` type any more. Otherwise a port and its signal must have the same type (and the same vector width).
 - Arrowheads come from port directions, for every type: a head at each `in`/`inout` end, none at `out`. So `out → in` is a one-way arrow, `inout ↔ inout` has heads at both ends. Never try to "set" an arrow some other way.
 - A signal connected to only one instance is drawn as a pentagon terminal at the diagram edge; use this for external inputs/outputs like `clk`, `reset_n`.
 - `style`, `mode`, `direction`, `routing` live **only** in the layout block.
+- Ports sit by direction (`in` input side, `out` output side). To put one elsewhere: `U_MCU.clk ( side => top );` in the layout block (`top`, `bottom`, `left`, `right`, as on screen). Good for clocks/resets on top and power or interrupts at the bottom.
+- In Obsidian every diagram has an **Edit** button (on hover; in the error box when the code does not render) that opens the visual editor and saves back into the note. Mention it when a user wants to drag blocks or wire things by hand.
 - Library blocks: either borrow an icon with `symbol : <name>;` inside your own component (recommended, your own port names), or instantiate the library name directly with its fixed port names (`U1 : amplifier port map ( in => a, out => b );`). System & FPGA entries (`cpu`, `fpga`, `memory`, `axi-dma`, `pll`) have no icon, so they cannot be used as `symbol`. Names and ports: `references/library.md`.
 - Not supported: `generic map`, `entity`/`architecture` keywords, braces `{}`, `for ... use` in layout.
 

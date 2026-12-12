@@ -356,9 +356,13 @@ function renderBlock(n: InstanceNodeGeom, style: DiagramStyle = "classic"): stri
   const o: string[] = [];
   const builtin = n.ri.comp.builtin;
   o.push(`<rect class="hdl-block" x="0" y="0" width="${f(w)}" height="${f(h)}" rx="2"/>`);
-  const hasNorth = n.ports.some((p) => p.side === "NORTH");
+  // Title in the middle only on blocks whose ports are mainly top and bottom.
+  const ht = n.shape.headerTop;
+  const hasNorth = ht === undefined && n.ports.some((p) => p.side === "NORTH");
   const icon = n.shape.icon;
-  const titleY = hasNorth ? h / 2 - 6 - (icon ? icon.h / 2 + 4 : 0) : 18;
+  const top = ht ?? 0;
+  const bottom = ht !== undefined && n.ports.some((p) => p.side === "SOUTH") ? 18 : 0;
+  const titleY = hasNorth ? h / 2 - 6 - (icon ? icon.h / 2 + 4 : 0) : top + 18;
   if (icon) {
     if (hasNorth) {
       o.push(renderIcon(icon, w / 2, titleY + 23 + icon.h / 2));
@@ -368,10 +372,10 @@ function renderBlock(n: InstanceNodeGeom, style: DiagramStyle = "classic"): stri
         Math.max(0, ...n.ports.filter((p) => p.side === s).map((p) => textWidth(p.port.name) + 12));
       const left = labelW("WEST");
       const right = w - labelW("EAST");
-      o.push(renderIcon(icon, (left + right) / 2, (HEADER - 6 + h) / 2));
+      o.push(renderIcon(icon, (left + right) / 2, (top + HEADER - 6 + h - bottom) / 2));
     }
   }
-  if (!hasNorth) o.push(`<line class="hdl-block-sep" x1="0" y1="${HEADER - 6}" x2="${f(w)}" y2="${HEADER - 6}"/>`);
+  if (!hasNorth) o.push(`<line class="hdl-block-sep" x1="0" y1="${f(top + HEADER - 6)}" x2="${f(w)}" y2="${f(top + HEADER - 6)}"/>`);
   if (builtin) {
     // Library blocks get a corner tag so they read differently from custom blocks without color.
     o.push(`<path class="hdl-lib-tag" d="M ${f(w - 12)} 0 L ${f(w)} 0 L ${f(w)} 12 Z"/>`);

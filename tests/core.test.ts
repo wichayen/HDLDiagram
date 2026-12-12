@@ -409,6 +409,78 @@ describe("layout and rendering", () => {
     }
   });
 
+  it("any ports (or no type) connect to every signal type and leave it to the other ports", async () => {
+    const src = `diagram "A" is
+      component Src is port ( o : out bus; v : out std_logic_vector(7 downto 0) ); end component;
+      component Hub is port ( a : in any; b : inout; c : in ); end component;
+      signal s1, s2, s3; signal s4 : any;
+    begin
+      U1 : Src port map ( o => s1, v => s2 );
+      U2 : Hub port map ( a => s1, b => s2, c => s3 );
+      U3 : Hub port map ( a => s4 );
+    end diagram;`;
+    const { diagram, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
+    assert.deepEqual(diagram!.components[1].ports.map((p) => p.type.kind), ["any", "any", "any"]);
+    assert.equal(diagram!.signals[3].type, undefined); // signal x : any; = signal x;
+    const v = validate(diagram!);
+    assert.deepEqual(v.diagnostics.filter((d) => d.severity === "error"), []);
+    const kinds = Object.fromEntries(v.resolved.nets.map((n) => [n.signal.name, n.signal.type.kind]));
+    assert.deepEqual(kinds, { s1: "bus", s2: "std_logic_vector", s3: "std_logic", s4: "std_logic" });
+    const r = await render(src);
+    assert.match(r.svg!, /hdl-bus-outer/);
+    assert.match(r.svg!, /hdl-wire-vector/);
+  });
+
+  it("puts ports on the side set in the layout block", async () => {
+    const src = `diagram "S" is
+      component C is port ( clk, rst : in std_logic; d : in bus; q : out bus; irq : out std_logic ); end component;
+      component D is port ( o : out std_logic ); end component;
+      signal clk, rst, irq, x, y;
+    begin
+      U1 : C port map ( clk => clk, rst => rst, d => x, q => y, irq => irq );
+      U2 : D port map ( o => clk );
+    end diagram;
+    layout is
+      U1.clk ( side => top );
+      U1.irq ( side => bottom );
+      U1.rst ( side => right );
+      U1.rst ( side => top );
+      U1.nope ( side => top );
+      U9.clk ( side => top );
+    end layout;`;
+    const { diagram, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
+    assert.equal(diagram!.layout.ports.length, 6);
+    const v = validate(diagram!);
+    const msgs = v.diagnostics.map((d) => d.message).join("\n");
+    assert.match(msgs, /no port 'nope'/);
+    assert.match(msgs, /unknown instance 'U9'/);
+    assert.match(msgs, /'U1.rst' is set more than once/);
+    const lay = await layoutDiagram(v.resolved);
+    const u1 = lay.nodes.find((n: any) => n.id === "U1") as any;
+    const side = (p: string) => u1.ports.find((x: any) => x.port.name === p).side;
+    assert.deepEqual([side("clk"), side("rst"), side("irq"), side("d"), side("q")], ["NORTH", "NORTH", "SOUTH", "WEST", "EAST"]);
+    assert.throws(() => { const r = parse(src.replace("side => top );\n      U1.irq", "side => up );\n      U1.irq")); if (r.diagnostics.length) throw new Error(r.diagnostics[0].message); }, /Unknown side 'up'/);
+  });
+
+  it("accepts Thai and Japanese names", async () => {
+    const src = `diagram "ทดสอบ" is
+      component ตัวกรอง is port ( เข้า : in bus; 出力 : out bus ); end component;
+      component センサー is port ( 出力 : out bus ); end component;
+      signal สัญญาณ, データ;
+    begin
+      U_เซนเซอร์ : センサー port map ( 出力 => สัญญาณ );
+      フィルタ1 : ตัวกรอง port map ( เข้า => สัญญาณ, 出力 => データ );
+    end diagram;
+    layout is フィルタ1.เข้า ( side => top ); end layout;`;
+    const r = await render(src);
+    assert.ok(r.svg, JSON.stringify(r.diagnostics));
+    assert.deepEqual(r.diagnostics.filter((d) => d.severity === "error"), []);
+    assert.match(r.svg!, />フィルタ1</);
+    assert.match(r.svg!, /data-port="เข้า"/);
+  });
+
   it("parses column, row, size and region", () => {
     const { diagram, diagnostics } = parse(
       placed(`C ( column => 2, row => 1, size => (200, 120) ); X ( region => top-right ); Y ( size => large );`),

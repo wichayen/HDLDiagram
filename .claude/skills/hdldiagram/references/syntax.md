@@ -33,7 +33,7 @@ Header form `layout of <name> is` is also accepted.
 - Close scopes VHDL-style: `end component;`, `end diagram;`, `end layout;`. Plain `end;` and `end component Foo;` also work.
 - Every statement ends with `;`.
 - Comments: `-- ...` and `// ...`.
-- Names: letters, digits, `_` and `-` (`axi-dma`, `U_ADC1`).
+- Names: letters, digits, `_` and `-` (`axi-dma`, `U_ADC1`). Letters may be ASCII, Thai or Japanese (kana, kanji): `ตัวกรอง`, `センサー1`, `U_เซนเซอร์`. Start with a letter or `_`.
 
 ## 3. Component
 
@@ -52,7 +52,8 @@ end component;
 - `is` after the name is optional.
 - A component without ports is fine: `component Logo is end component;`.
 - One-line form: `component Fan is port ( p, n : in std_logic ); end component;`
-- Placement on the box (left-to-right): `in` on the left, `out` on the right, `inout` on the side nearer its peer.
+- Placement on the box (left-to-right): `in` on the left, `out` on the right, `inout` on the side nearer its peer. Move single ports with `INST.PORT ( side => top );` in the layout block (§8).
+- The type may be left out: `x : in;` (or `x : inout )` for the last port) means `any` (§4).
 
 ## 4. Types and arrowheads
 
@@ -61,6 +62,7 @@ end component;
 | `std_logic` | single wire | thin line |
 | `std_logic_vector(a downto b)` / `(a to b)` | multi-bit value | thick line with `[a:b]` label |
 | `bus` | interface / group of signals / data flow | large hollow block arrow |
+| `any` (ports only; or no type: `x : in;`) | type left open, connects to every signal type | drawn as the connected signal's type |
 
 Arrowheads follow port direction for every type, with nothing to configure:
 
@@ -77,7 +79,8 @@ Choosing a type:
 - textbook flow arrows (Sensor ⇒ MCU ⇒ Display) → `bus` from `out` to `in`
 
 Compatibility:
-- Port and signal must be the same type (`bus` only with `bus`).
+- Port and signal must be the same type (`bus` only with `bus`), except `any` ports, which take every type.
+- An untyped signal takes the first typed port's type (`any` ports give none; only `any` ports → `std_logic`). `signal x : any;` = `signal x;`.
 - An untyped signal takes the type of the first connected port; another port of a different type is an error.
 - Vector widths must match.
 - Library analog pins (e.g. `opamp.in_p`) take `std_logic`.
@@ -123,6 +126,7 @@ See `library.md` for names and ports.
 Two kinds of entry in one block:
 - diagram settings: `name : value;`
 - per instance: `INSTANCE ( key => value, ... );`
+- per port: `INSTANCE.PORT ( side => top );`
 
 ```vhdl
 layout is
@@ -137,6 +141,8 @@ layout is
     USB      ( column => 3 );
     MCU      ( size => (200, 260) );
     LCD      ( size => large );
+    MCU.clk  ( side => top );    -- this port on the top edge
+    MCU.irq  ( side => bottom );
 end layout;
 ```
 
@@ -158,6 +164,8 @@ Per-instance keys:
 | `size` | `(W, H)` or `small`/`medium`/`large` | minimum size; grows for many ports |
 | `position` | `(x, y)` or `auto` | absolute position (hybrid/manual) |
 | `locked` | `true`/`false` | keep the position |
+
+Port sides: `INST.PORT ( side => top | bottom | left | right );` puts one port of one instance on that edge, as seen on screen (not relative to `direction`). Other ports follow their direction. Works in every style and for library parts. Unknown instance or port, or a port set twice (last wins), gives a warning. Typical use: clock/reset on top, interrupts or power at the bottom.
 
 Diagram ports (the named terminals drawn for signals with one connection, or with consumers only) take a `position` by signal name: `filtered ( position => (500, 120) );`. No other key applies to them. Without one, a terminal follows its block when that block has a `position`.
 
@@ -202,7 +210,7 @@ Styles only change presentation, never the language rules. `profile` was removed
 
 ```vhdl
 diagram "T" is
-    component C is port ( a : in T; b : out T ); end component;
+    component C is port ( a : in T; b : out T; c : in any; d : inout ); end component;   -- any / no type: any
     component D is
         symbol : amplifier;
         port ( x : in T; y : out T );
@@ -220,5 +228,6 @@ layout is
     routing   : orthogonal;               -- orthogonal | straight | polyline
     U1 ( position => (100, 50), locked => true, label => "Text" );
     U2 ( column => 2, row => 1, region => top-left, size => (160, 120) );
+    U1.a ( side => top );                 -- top | bottom | left | right
 end layout;
 ```

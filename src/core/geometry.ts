@@ -8,8 +8,17 @@ export const TITLE_W = 8.0; // approx. width of a 13px bold monospace character
 export const ROW = 22; // vertical pitch between ports on a block
 export const HEADER = 42; // block header height (instance + component name)
 
+/**
+ * Approximate drawn width: Thai vowel and tone marks above or below take no room;
+ * Japanese and other full-width characters take about two.
+ */
 export function textWidth(s: string, charW = FONT_W): number {
-  return s.length * charW;
+  let n = 0;
+  for (const c of s) {
+    if (/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/.test(c)) continue;
+    n += /[\u2E80-\u9FFF\uF900-\uFAFF\uFF01-\uFF60\uFFE0-\uFFE6]/.test(c) ? 1.8 : 1;
+  }
+  return n * charW;
 }
 
 export function sidesFor(dir: LayoutDirection): { input: Side; output: Side } {
@@ -40,6 +49,11 @@ export interface NodeShape {
   ports: PlacedPort[];
   /** Library icon drawn inside the block, with its size in the block. */
   icon?: { kind: SymbolKind; w: number; h: number };
+  /**
+   * Blocks with ports mainly left and right: y of the header (below a band for top port
+   * names, 0 without). Unset when ports are mainly top and bottom (title in the middle).
+   */
+  headerTop?: number;
 }
 
 const ICON_MAX_W = 56;
@@ -91,6 +105,9 @@ export const SYMBOL_SIZE: Partial<Record<SymbolKind, { w: number; h: number }>> 
   antenna: { w: 44, h: 60 },
 };
 
+/** Band for the names of top or bottom ports on a block whose ports are mainly left and right. */
+const SIDE_BAND = 18;
+
 export const SIMPLE_FONT_W = 8.4; // approx. width of a 14px sans-serif character
 
 /**
@@ -98,8 +115,9 @@ export const SIMPLE_FONT_W = 8.4; // approx. width of a 14px sans-serif characte
  * (min box height + node spacing) so arrows between blocks can run straight; thin lines
  * stay close together so a pair of wires reads as a group.
  */
-function simplePitch(p: PortDecl, side?: Side): number {
-  const base = p.type.kind === "bus" ? 48 : 22;
+function simplePitch(p: PortDecl, side?: Side, isBus?: (p: PortDecl) => boolean): number {
+  // An `any` port is as wide as the signal on it.
+  const base = (p.type.kind === "any" ? isBus?.(p) : p.type.kind === "bus") ? 48 : 22;
   // Top and bottom ports carry their name side by side: leave room for it.
   return side === "NORTH" || side === "SOUTH" ? Math.max(base, textWidth(p.name) + 12) : base;
 }
@@ -127,8 +145,9 @@ function simpleBlock(
   neighbourOf?: (p: PortDecl) => Neighbour | undefined,
   minSize?: { w: number; h: number },
   icon?: { w: number; h: number },
+  isBus?: (p: PortDecl) => boolean,
 ): NodeShape {
-  const textW = Math.max(label.length * SIMPLE_FONT_W, icon?.w ?? 0);
+  const textW = Math.max(textWidth(label, SIMPLE_FONT_W), icon?.w ?? 0);
 
   /**
    * Group consecutive ports by neighbour and compute each group's centre along the side.
@@ -145,7 +164,7 @@ function simpleBlock(
       else gs.push({ ports: [p], inner: 0, ext: nb?.extent ?? 0, centre: 0 });
       lastId = nb?.id;
     }
-    for (const g of gs) g.inner = g.ports.reduce((s, p) => s + simplePitch(p, side), 0);
+    for (const g of gs) g.inner = g.ports.reduce((s, p) => s + simplePitch(p, side, isBus), 0);
     gs.forEach((g, i) => {
       if (i === 0) {
         g.centre = g.inner / 2;
@@ -185,7 +204,7 @@ function simpleBlock(
     for (const g of gs) {
       let q = offset + g.centre - g.inner / 2;
       for (const p of g.ports) {
-        const pitch = simplePitch(p, side);
+        const pitch = simplePitch(p, side, isBus);
         const [x, y] = at(q + pitch / 2);
         ports.push({ port: p, side, x, y });
         q += pitch;
@@ -213,6 +232,8 @@ export function shapeFor(
   simple?: {
     label: string;
     neighbour?: (p: PortDecl) => Neighbour | undefined;
+    /** Whether the signal on an `any` port is a bus (sets its pitch). */
+    isBus?: (p: PortDecl) => boolean;
   },
   /** Minimum block size from `layout { X { size: ... } }`. */
   minSize?: { w: number; h: number },
@@ -232,7 +253,7 @@ export function shapeFor(
     }
   }
 
-  if (simple) return { ...simpleBlock(bySide, simple.label, simple.neighbour, minSize, icon), icon };
+  if (simple) return { ...simpleBlock(bySide, simple.label, simple.neighbour, minSize, icon, simple.isBus), icon };
 
   const titleW = Math.max(textWidth(instanceName, TITLE_W), textWidth(comp.name)) + 24;
   const maxLabel = (ps: PortDecl[]) => Math.max(0, ...ps.map((p) => textWidth(p.name)));
@@ -240,12 +261,15 @@ export function shapeFor(
 
   let width: number;
   let height: number;
+  // Mainly left/right ports: names of top and bottom ports get a band above and below.
+  const top = bySide.NORTH.length ? SIDE_BAND : 0;
+  const bottom = bySide.SOUTH.length ? SIDE_BAND : 0;
   if (horizontal || bySide.NORTH.length + bySide.SOUTH.length === 0) {
     // The icon sits between the west and east port labels, below the header.
     const iconW = icon ? icon.w + 20 : 0;
     width = Math.max(120, titleW, maxLabel(bySide.WEST) + maxLabel(bySide.EAST) + 40 + iconW);
     const rows = Math.max(bySide.WEST.length, bySide.EAST.length, 1);
-    height = Math.max(HEADER + rows * ROW + 8, icon ? HEADER + icon.h + 14 : 0);
+    height = top + bottom + Math.max(HEADER + rows * ROW + 8, icon ? HEADER + icon.h + 14 : 0);
   } else {
     const cols = Math.max(bySide.NORTH.length, bySide.SOUTH.length, 1);
     const colW = Math.max(56, maxLabel([...bySide.NORTH, ...bySide.SOUTH]) + 16);
@@ -262,12 +286,14 @@ export function shapeFor(
   }
 
   const ports: PlacedPort[] = [];
+  const vertical = bySide.NORTH.length + bySide.SOUTH.length > 0 && !horizontal;
+  const below = vertical ? 0 : top;
   const placeV = (ps: PortDecl[], side: Side, x: number) =>
-    ps.forEach((p, i) => ports.push({ port: p, side, x, y: HEADER + i * ROW + ROW / 2 + 2 }));
+    ps.forEach((p, i) => ports.push({ port: p, side, x, y: below + HEADER + i * ROW + ROW / 2 + 2 }));
   const placeH = (ps: PortDecl[], side: Side, y: number) =>
     ps.forEach((p, i) => ports.push({ port: p, side, x: ((i + 1) * width) / (ps.length + 1), y }));
 
-  if (bySide.NORTH.length + bySide.SOUTH.length > 0 && !horizontal) {
+  if (vertical) {
     // Vertical flow: ports on top/bottom; header sits in the middle.
     placeH(bySide.NORTH, "NORTH", 0);
     placeH(bySide.SOUTH, "SOUTH", height);
@@ -279,5 +305,5 @@ export function shapeFor(
     placeH(bySide.NORTH, "NORTH", 0);
     placeH(bySide.SOUTH, "SOUTH", height);
   }
-  return { symbol: "block", width, height, ports, icon };
+  return { symbol: "block", width, height, ports, icon, headerTop: vertical ? undefined : top };
 }

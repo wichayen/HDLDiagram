@@ -70,6 +70,8 @@ export function attachZoom(canvas: HTMLElement): () => void {
   const inn = button("in", "Zoom in", "+");
   const fit = button("fit", "Fit to width", fitIcon());
   frame.appendChild(bar);
+  // Obsidian's Live Preview opens a block's source on mousedown inside it: not from the toolbar.
+  for (const type of ["mousedown", "pointerdown"]) bar.addEventListener(type, (e) => e.stopPropagation());
 
   let zoom: Zoom = parseZoom(getComputedStyle(canvas).getPropertyValue("--hdl-zoom"));
 

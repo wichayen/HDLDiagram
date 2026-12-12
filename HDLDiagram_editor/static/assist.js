@@ -10,8 +10,12 @@ let LIBRARY = [];
 
 // ---------------------------------------------------------------- reading the current code
 
-const NAME = "[A-Za-z_][\\w-]*";
-const TYPE_RE = "std_logic_vector\\s*\\([^)]*\\)|std_logic|bus";
+// Letters a name may use: ASCII, Thai and Japanese (as src/core/lexer.ts LETTER).
+const LETTERS = "A-Za-z_\\u0E00-\\u0E7F\\u3005\\u3040-\\u30FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uFF66-\\uFF9F";
+const NAME_CH = `${LETTERS}0-9\\-`;
+const NAME_PAT = `[${LETTERS}][${NAME_CH}]*`;
+const NAME = NAME_PAT;
+const TYPE_RE = "std_logic_vector\\s*\\([^)]*\\)|std_logic|bus|any";
 
 /** Components, signals, instances and section positions, read with tolerant regexes. */
 function scan(text) {
@@ -21,9 +25,9 @@ function scan(text) {
   for (const m of text.matchAll(compRe)) {
     const body = m[2];
     const ports = [];
-    const portRe = new RegExp(`(${NAME}(?:\\s*,\\s*${NAME})*)\\s*:\\s*(inout|in|out)\\s+(${TYPE_RE})`, "gi");
+    const portRe = new RegExp(`(${NAME}(?:\\s*,\\s*${NAME})*)\\s*:\\s*(inout|in|out)\\b(?:\\s+(${TYPE_RE}))?`, "gi");
     for (const p of body.matchAll(portRe)) {
-      for (const n of p[1].split(",")) ports.push({ name: n.trim(), dir: p[2].toLowerCase(), type: p[3].replace(/\s+/g, " ") });
+      for (const n of p[1].split(",")) ports.push({ name: n.trim(), dir: p[2].toLowerCase(), type: p[3] ? p[3].replace(/\s+/g, " ") : "any" });
     }
     const sym = new RegExp(`\\bsymbol\\s*:\\s*(${NAME})`, "i").exec(body);
     doc.components.push({ name: m[1], ports, symbol: sym ? sym[1] : null });
@@ -254,6 +258,7 @@ const TYPES = [
   ["std_logic", "std_logic", "single wire"],
   ["std_logic_vector", "std_logic_vector(7 downto 0)", "multi-bit"],
   ["bus", "bus", "interface / data flow"],
+  ["any", "any", "type left open (takes the signal's)"],
 ];
 const LAYOUT_SETTINGS = {
   style: ["classic", "simple", "schematic", "rtl"],
@@ -278,7 +283,7 @@ function suggestions() {
   const pos = src.selectionStart;
   const before = text.slice(0, pos);
   const line = before.slice(lineStartAt(text, pos));
-  const prefix = /[\w-]*$/.exec(line)[0];
+  const prefix = new RegExp(`[${NAME_CH}]*$`).exec(line)[0];
   const head = line.slice(0, line.length - prefix.length);
   const doc = scan(text);
   const s = sections(text);
@@ -287,6 +292,18 @@ function suggestions() {
   if (s.layout >= 0 && pos > s.layout && (s.endLayout < 0 || pos <= s.endLayout + 1)) {
     let m = /^\s*(\w+)\s*:\s*$/.exec(head);
     if (m && LAYOUT_SETTINGS[m[1].toLowerCase()]) return { prefix, strong: true, items: LAYOUT_SETTINGS[m[1].toLowerCase()].map((v) => item(v, v + ";")) };
+    // Port sides: 'U1.' lists the instance's ports, 'U1.clk ( side => ' the sides.
+    m = new RegExp(`^\\s*(${NAME})\\s*\\.\\s*$`).exec(head);
+    if (m) {
+      const inst = doc.instances.find((i) => i.name.toLowerCase() === m[1].toLowerCase());
+      const comp = inst && (doc.components.find((c) => c.name.toLowerCase() === inst.comp.toLowerCase()) || LIBRARY.find((c) => c.name === inst.comp.toLowerCase()));
+      return { prefix, strong: true, items: (comp ? comp.ports : []).map((p) => item(p.name, `${p.name} ( side => `, "side on the block")) };
+    }
+    m = new RegExp(`^\\s*${NAME}\\s*\\.\\s*${NAME}\\s*\\(([^)]*)$`).exec(head);
+    if (m) {
+      if (/\bside\s*=>\s*$/i.test(m[1])) return { prefix, strong: true, items: ["top", "bottom", "left", "right"].map((v) => item(v, `${v} );`)) };
+      return { prefix, strong: !m[1].trim(), items: m[1].trim() ? [] : [item("side", "side => ")] };
+    }
     m = new RegExp(`^\\s*(${NAME})\\s*\\(([^)]*)$`).exec(head);
     if (m) {
       const inner = m[2];
@@ -321,7 +338,7 @@ function suggestions() {
       const last = inner.slice(inner.lastIndexOf(",") + 1);
       if (/=>\s*[\w-]*$/.test(last)) {
         const comp = header && lookup(doc, header[2]);
-        const portName = /([\w-]+)\s*=>/.exec(last)?.[1];
+        const portName = new RegExp(`([${NAME_CH}]+)\\s*=>`).exec(last)?.[1];
         const port = comp?.ports.find((p) => p.name === portName);
         // Signals whose declared type matches the port first.
         const sigs = [...doc.signals].sort((a, b) => Number(!!b.type && port && b.type.startsWith(port.type)) - Number(!!a.type && port && a.type.startsWith(port.type)));
@@ -329,7 +346,7 @@ function suggestions() {
       }
       const comp = header && lookup(doc, header[2]);
       if (comp) {
-        const used = new Set([...inner.matchAll(/([\w-]+)\s*=>/g)].map((x) => x[1]));
+        const used = new Set([...inner.matchAll(new RegExp(`([${NAME_CH}]+)\\s*=>`, "g"))].map((x) => x[1]));
         return { prefix, strong: true, items: comp.ports.filter((p) => !used.has(p.name)).map((p) => item(p.name, `${p.name} => `, `${p.dir} ${p.type}`)) };
       }
       return { prefix, items: [] };
@@ -450,7 +467,7 @@ const assist = {
     if (!it) return this.close();
     const end = src.selectionStart;
     // Replace the typed prefix, and the rest of the word to the right of the caret.
-    const after = /^[\w-]*/.exec(src.value.slice(end))[0];
+    const after = new RegExp(`^[${NAME_CH}]*`).exec(src.value.slice(end))[0];
     src.setSelectionRange(end - this.prefix.length, end + after.length);
     this.close();
     this.suppress = true;
@@ -502,7 +519,7 @@ src.addEventListener("input", (e) => {
   if (assist.suppress) return;
   const typed = e.data ?? "";
   // Open on word characters, and after ' ', '(' or ',' where a strong context may follow.
-  if (/[\w-]$/.test(typed) || /[ (,]$/.test(typed)) assist.open();
+  if (new RegExp(`[${NAME_CH}]$`).test(typed) || /[ (,]$/.test(typed)) assist.open();
   else assist.close();
 });
 src.addEventListener("blur", () => setTimeout(() => assist.close(), 100));

@@ -243,6 +243,7 @@ HDLDiagram supports three types for ports and signals:
 | `std_logic` | Single-bit digital signal | 1 | Normal line |
 | `std_logic_vector(range)` | Multi-bit digital signal | From range | Thick line with width label |
 | `bus` | **Diagram Bus** — a visual connection representing a group of signals | Not specified | Hollow block arrow |
+| `any` | **(Proposed, implemented)** Port type left open (also written by omitting the type: `x : in;`). Connects to every signal type; gives no type to untyped signals. Ports only (`signal x : any;` = `signal x;`) | Any | As the connected signal |
 
 #### `std_logic_vector`
 
@@ -584,7 +585,7 @@ When an instance references a component name:
 Naming conventions:
 
 - Built-in names are lowercase and may contain hyphens (`gate-and`, `axi-dma`). The lexer must accept hyphens inside component reference identifiers.
-- Custom component names follow VHDL-style identifiers (letters, digits, underscores), e.g. `ADC_Interface`. Recommended style is PascalCase or Upper_Snake.
+- Custom component names follow VHDL-style identifiers (letters, digits, underscores, hyphens), e.g. `ADC_Interface`. Recommended style is PascalCase or Upper_Snake. Letters may also be Thai (U+0E00–0E7F) or Japanese (kana, kanji, half-width katakana), for component, instance, port and signal names alike: `ตัวกรอง`, `センサー1`.
 - **(Proposed)** Component names are case-sensitive, so `CPU` (custom) and `cpu` (built-in) do not conflict. Confirm before implementation, because VHDL itself is case-insensitive.
 
 ### 5.6 Port configuration
@@ -658,6 +659,7 @@ The block holds two kinds of statement:
 
 - Diagram settings: `name : value;` (`profile`, `style`, `mode`, `direction`, `routing`). `profile` lives here because it changes presentation only (§2.4).
 - Instance settings: `INSTANCE ( key => value, ... );`, written like a port map. Pairs use parentheses: `(x, y)`, `(W, H)`.
+- Port settings: `INSTANCE.PORT ( side => top | bottom | left | right );` puts that port of that instance on the given screen edge, overriding the side its direction would choose. Unknown instance or port, or a port set twice (last wins), is a warning.
 
 The `:` versus `(` after the first name tells the two apart, so an instance may share a name with a setting.
 
