@@ -19,7 +19,7 @@ export default class HDLDiagramPlugin extends Plugin {
         const doc = new DOMParser().parseFromString(result.svg, "image/svg+xml");
         const svg = doc.documentElement;
         const wrap = root.createDiv({ cls: "hdldiagram-canvas" });
-        wrap.appendChild(document.importNode(svg, true));
+        wrap.appendChild(activeDocument.importNode(svg, true));
         // Zoom toolbar (−, %, +, fit); its resize observer stops when the block is unloaded.
         const child = new MarkdownRenderChild(el);
         child.register(attachZoom(wrap));
@@ -131,7 +131,7 @@ class EditModal extends Modal {
     this.editor = mountEditor(this.contentEl, {
       source: this.block.source,
       name: this.file.basename,
-      dark: document.body.classList.contains("theme-dark"),
+      dark: activeDocument.body.classList.contains("theme-dark"),
       save: async (next) => {
         // Re-read the note at save time, so changes made elsewhere are never overwritten.
         await this.app.vault.process(this.file, (text) => replaceBlock(text, this.block, next));

@@ -550,7 +550,7 @@ async function runPass(
   let kids = graph.children!;
   const forceOrder = order.size > 0 && prev !== undefined;
   if (forceOrder) {
-    const rankById = new Map(orderChildren(prev!, order, dir).map((id, i) => [id, i]));
+    const rankById = new Map(orderChildren(prev, order, dir).map((id, i) => [id, i]));
     kids = kids
       .map((k, i) => ({ k, i, r: rankById.get(k.id) ?? Infinity }))
       .sort((a, b) => a.r - b.r || a.i - b.i)
@@ -768,11 +768,22 @@ function finish(
     for (const n of nodes) {
       n.x += dx;
       n.y += dy;
-      if (n.kind === "instance") for (const p of n.ports) (p.ax += dx), (p.ay += dy);
+      if (n.kind === "instance") {
+        for (const p of n.ports) {
+          p.ax += dx;
+          p.ay += dy;
+        }
+      }
     }
     for (const n of nets) {
-      for (const w of n.wires) for (const p of w) (p.x += dx), (p.y += dy);
-      for (const j of n.junctions) (j.x += dx), (j.y += dy);
+      for (const p of n.wires.flat()) {
+        p.x += dx;
+        p.y += dy;
+      }
+      for (const j of n.junctions) {
+        j.x += dx;
+        j.y += dy;
+      }
     }
     maxX += dx;
     maxY += dy;
@@ -948,7 +959,12 @@ function applyShift(
   const { dx, dy } = shift;
   n.x += dx;
   n.y += dy;
-  if (n.kind === "instance") for (const p of n.ports) (p.ax += dx), (p.ay += dy);
+  if (n.kind === "instance") {
+    for (const p of n.ports) {
+      p.ax += dx;
+      p.ay += dy;
+    }
+  }
   obstacles[i] = { ...obstacles[i], x: obstacles[i].x + dx, y: obstacles[i].y + dy };
   for (const [pid, q] of portAbs) if (ownerOf(pid) === shift.node) portAbs.set(pid, { p: { x: q.p.x + dx, y: q.p.y + dy }, side: q.side });
   edges.forEach(([ia, ib], k) => {

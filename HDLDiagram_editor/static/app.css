@@ -148,7 +148,10 @@ button.active { background: var(--accent); color: #fff; border-color: var(--acce
 .tok-str { color: var(--str); }
 .tok-num { color: var(--num); }
 .tok-comment { color: var(--comment); font-style: italic; }
-.line-error { text-decoration: underline wavy var(--error); text-underline-offset: 3px; }
+.line-error {
+  /* Wavy underline drawn as a background (text-decoration styles are not in older Obsidian). */
+  background: repeating-linear-gradient(135deg, var(--error) 0 1px, transparent 1px 3px) left bottom / 100% 2px no-repeat;
+}
 
 .caret-pos {
   padding: 2px 10px;

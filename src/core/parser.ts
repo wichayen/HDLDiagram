@@ -9,11 +9,9 @@ import {
   LayoutDirection,
   LayoutMode,
   LayoutNodeSpec,
-  PortSide,
   PortSideSpec,
   PortAssoc,
   PortDecl,
-  PortDirection,
   Region,
   RoutingMode,
   LayoutSpec,
@@ -262,7 +260,7 @@ class Parser {
     }
     // No type written (`x : in;` or the last port before ')') means any.
     const type: TypeRef = this.isPunct(";") || this.isPunct(")") ? { kind: "any" } : this.parseType();
-    return names.map((n) => ({ name: n.value, dir: dir as PortDirection, type, loc: n.loc }));
+    return names.map((n) => ({ name: n.value, dir, type, loc: n.loc }));
   }
 
   private parseType(): TypeRef {
@@ -445,7 +443,7 @@ class Parser {
       throw new SyntaxError_(`Unknown side '${v.value}'. Use top, bottom, left or right.`, v.loc);
     }
     this.expectPunct(")");
-    return { instance: inst.value, port: port.value, side: side as PortSide, loc: inst.loc };
+    return { instance: inst.value, port: port.value, side, loc: inst.loc };
   }
 
   /** `NAME ( key => value, ... )` */

@@ -6,7 +6,6 @@ import {
   Diagram,
   Instance,
   PortDecl,
-  SignalDecl,
   SourceLoc,
   TypedSignal,
   TypeRef,

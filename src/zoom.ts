@@ -10,13 +10,13 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** Small icon: two bars with a double arrow between them (fit to width). */
 function fitIcon(): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, "svg");
+  const svg = activeDocument.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", "0 0 16 16");
   svg.setAttribute("width", "14");
   svg.setAttribute("height", "14");
   svg.setAttribute("aria-hidden", "true");
   for (const d of ["M2 3v10", "M14 3v10", "M4.5 8h7", "M6.5 6l-2 2 2 2", "M9.5 6l2 2-2 2"]) {
-    const p = document.createElementNS(SVG_NS, "path");
+    const p = activeDocument.createElementNS(SVG_NS, "path");
     p.setAttribute("d", d);
     p.setAttribute("fill", "none");
     p.setAttribute("stroke", "currentColor");
@@ -45,19 +45,13 @@ export function attachZoom(canvas: HTMLElement): () => void {
   const naturalH = parseFloat(svg.getAttribute("height") ?? "") || svg.viewBox.baseVal.height;
   if (!naturalW || !naturalH) return () => undefined;
 
-  const frame = document.createElement("div");
-  frame.className = "hdldiagram-frame";
+  const frame = createDiv({ cls: "hdldiagram-frame" });
   canvas.parentNode!.insertBefore(frame, canvas);
   frame.appendChild(canvas);
 
-  const bar = document.createElement("div");
-  bar.className = "hdldiagram-toolbar";
+  const bar = createDiv({ cls: "hdldiagram-toolbar" });
   const button = (label: string, title: string, content: string | Node) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "hdldiagram-zoom-btn";
-    b.title = title;
-    b.setAttribute("aria-label", title);
+    const b = createEl("button", { cls: "hdldiagram-zoom-btn", attr: { type: "button", title, "aria-label": title } });
     if (typeof content === "string") b.textContent = content;
     else b.appendChild(content);
     b.dataset.action = label;
@@ -84,9 +78,9 @@ export function attachZoom(canvas: HTMLElement): () => void {
 
   const apply = () => {
     const p = current();
-    svg.style.width = `${(naturalW * p) / 100}px`;
-    svg.style.height = `${(naturalH * p) / 100}px`;
-    svg.style.maxWidth = "none";
+    // Sized by zoom; .hdldiagram-zoomed lifts the max-width the note sets on images.
+    svg.addClass("hdldiagram-zoomed");
+    svg.setCssStyles({ width: `${(naturalW * p) / 100}px`, height: `${(naturalH * p) / 100}px` });
     pct.textContent = `${Math.round(p)}%`;
     fit.classList.toggle("is-active", zoom.mode === "fit");
     canvas.dataset.zoom = zoom.mode === "fit" ? "fit" : String(Math.round(p));

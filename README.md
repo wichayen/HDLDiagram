@@ -99,3 +99,7 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 | `npm run preview` | Render the showcase note to `preview.html` |
 
 Source layout: `src/core/` is Obsidian-independent (lexer, parser, model, library, validator, geometry, layout, renderer); `src/main.ts` is the Obsidian adapter.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

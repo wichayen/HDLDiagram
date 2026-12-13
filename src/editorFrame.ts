@@ -104,13 +104,14 @@ export function mountEditor(container: HTMLElement, opts: EditorHostOptions): Mo
     },
   };
 
-  const iframe = document.createElement("iframe");
-  iframe.className = "hdldiagram-editor-frame";
-  iframe.setAttribute("title", "HDLDiagram editor");
+  const iframe = createEl("iframe", { cls: "hdldiagram-editor-frame", attr: { title: "HDLDiagram editor" } });
   iframe.srcdoc = editorDocument(key);
   container.appendChild(iframe);
 
-  const page = () => (iframe.contentWindow as PageWindow | null)?.hdlEditor;
+  const page = () => {
+    const w: PageWindow | null = iframe.contentWindow;
+    return w?.hdlEditor;
+  };
   return {
     iframe,
     isDirty: () => page()?.isDirty() ?? false,

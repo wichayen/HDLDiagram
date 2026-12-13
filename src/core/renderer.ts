@@ -203,7 +203,10 @@ function renderWidthMarks(n: NetGeom): string {
     let bestLen = 0;
     for (let i = 0; i < w.length - 1; i++) {
       const len = Math.abs(w[i + 1].x - w[i].x) + Math.abs(w[i + 1].y - w[i].y);
-      if (len > bestLen) (bestLen = len), (best = i);
+      if (len > bestLen) {
+        bestLen = len;
+        best = i;
+      }
     }
     if (best < 0 || bestLen < 40) continue;
     const a = w[best];
@@ -405,7 +408,7 @@ function renderBlock(n: InstanceNodeGeom, style: DiagramStyle = "classic"): stri
         : [{ x: px - m, y: py }, { x: px, y: py - m - 2 }, { x: px + m, y: py }];
       o.push(`<polyline class="hdl-clock-mark" points="${pts(tri)}"/>`);
     }
-    switch (p.side as Side) {
+    switch (p.side) {
       case "WEST":
         o.push(`<text class="${c}" data-port="${label}" x="${f(px + gap)}" y="${f(py + 4)}" text-anchor="start">${label}</text>`);
         break;
