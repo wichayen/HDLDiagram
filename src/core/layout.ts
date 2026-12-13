@@ -638,8 +638,19 @@ function finish(
     let at = pos.get(t.id)!;
     const given = termPos.get(t.signal.name);
     const others = termEdges.get(t.id) ?? [];
-    if (given) at = given;
-    else if (others.length === 1 && moved.has(instanceOfPort.get(others[0]) ?? "")) {
+    if (given) {
+      at = given;
+      // Placed by hand: attach on the side facing the ports it connects to, so the wire leaves
+      // from the inner side (a terminal moved to the right of its blocks points back at them).
+      const ps = others.map((o) => portAbs.get(o)?.p).filter((p): p is Point => p !== undefined);
+      if (ps.length) {
+        const mx = ps.reduce((s, p) => s + p.x, 0) / ps.length;
+        const my = ps.reduce((s, p) => s + p.y, 0) / ps.length;
+        if (mx < at.x) t.side = "WEST";
+        else if (mx > at.x + t.width) t.side = "EAST";
+        else t.side = my < at.y ? "NORTH" : "SOUTH";
+      }
+    } else if (others.length === 1 && moved.has(instanceOfPort.get(others[0]) ?? "")) {
       // Its block was moved: keep the terminal beside the port it connects to.
       const port = portAbs.get(others[0])!;
       const dx = port.side === "EAST" ? TERM_GAP : port.side === "WEST" ? -TERM_GAP - t.width : -t.width / 2;

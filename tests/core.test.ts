@@ -483,6 +483,27 @@ describe("layout and rendering", () => {
     }
   });
 
+  it("turns a hand-placed terminal toward the ports it connects to", async () => {
+    const src = `diagram "T" is
+      component C is port ( a : in std_logic; q : out std_logic ); end component;
+      signal a, q : std_logic;
+    begin
+      U : C port map ( a => a, q => q );
+    end diagram;
+    layout is
+      U ( position => (100, 100) );
+      a ( position => (400, 300) );
+      q ( position => (-100, 300) );
+    end layout;`;
+    const { diagram, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0);
+    const lay = await layoutDiagram(validate(diagram!).resolved);
+    const side = (s: string) => (lay.nodes.find((n: any) => n.kind === "terminal" && n.signal.name === s) as any).side;
+    // a sits right of the block: its wire leaves from its left side; q, left of it, from its right.
+    assert.equal(side("a"), "WEST");
+    assert.equal(side("q"), "EAST");
+  });
+
   it("accepts Thai and Japanese names", async () => {
     const src = `diagram "ทดสอบ" is
       component ตัวกรอง is port ( เข้า : in bus; 出力 : out bus ); end component;
