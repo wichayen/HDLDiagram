@@ -450,16 +450,21 @@ async function runPass(
     }
     edgeNet.set(id, net.signal.name);
   };
-  const addTerminal = (net: Net, flow: "in" | "out"): string => {
+  /**
+   * place: where the terminal goes ("in": before the blocks, "out": after them);
+   * flow: which way the signal runs (drawn arrowheads and pentagon), the same unless a port
+   * was moved to the other side (an 'in' port on the right still receives).
+   */
+  const addTerminal = (net: Net, place: "in" | "out", flow: "in" | "out" = place): string => {
     const id = `term::${net.signal.name}::${terminals.length}`;
     const width = Math.max(48, textWidth(terminalText(net.signal)) + 26);
     // Inbound terminals feed the input side of instances, so their wire leaves from the output side.
-    const side = flow === "in" ? sides.output : sides.input;
+    const side = place === "in" ? sides.output : sides.input;
     terminals.push({ kind: "terminal", id, x: 0, y: 0, width, height: TERM_H, signal: net.signal, side, flow });
     const px = side === "EAST" ? width : side === "WEST" ? 0 : width / 2;
     const py = side === "SOUTH" ? TERM_H : side === "NORTH" ? 0 : TERM_H / 2;
     // Model order matters (cycle breaking): inbound connectors first, outbound connectors last.
-    (flow === "in" ? inTerms : children).push({
+    (place === "in" ? inTerms : children).push({
       id,
       width,
       height: TERM_H,
@@ -477,8 +482,12 @@ async function runPass(
     if (eps.length === 1) {
       // Dangling signal: show it as an off-diagram terminal.
       const side = sideOfEndpoint(eps[0].instance, eps[0].port.name);
-      if (side === sides.output) addEdge(net, ids[0], addTerminal(net, "out"));
-      else addEdge(net, addTerminal(net, "in"), ids[0]);
+      const dir = eps[0].port.dir;
+      const place = side === sides.output ? "out" : "in";
+      // The signal enters at an 'in' port and leaves at an 'out' one, wherever they sit; inout by side.
+      const flow = dir === "in" ? "in" : dir === "out" ? "out" : place;
+      if (place === "out") addEdge(net, ids[0], addTerminal(net, place, flow));
+      else addEdge(net, addTerminal(net, place, flow), ids[0]);
       continue;
     }
 

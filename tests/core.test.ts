@@ -464,6 +464,25 @@ describe("layout and rendering", () => {
     assert.throws(() => { const r = parse(src.replace("side => top );\n      U1.irq", "side => up );\n      U1.irq")); if (r.diagnostics.length) throw new Error(r.diagnostics[0].message); }, /Unknown side 'up'/);
   });
 
+  it("keeps a terminal's direction when its port is moved to another side", async () => {
+    const src = `diagram "T" is
+      component C is port ( a, b, c : in std_logic; x, y : out std_logic ); end component;
+      signal a, b, c, x, y : std_logic;
+    begin
+      U : C port map ( a => a, b => b, c => c, x => x, y => y );
+    end diagram;
+    layout is U.a ( side => right ); U.b ( side => top ); U.x ( side => left ); U.y ( side => bottom ); end layout;`;
+    const r = await render(src);
+    assert.ok(r.svg, JSON.stringify(r.diagnostics));
+    const flow = (s: string) => new RegExp(`hdl-terminal-(in|out)" data-signal="${s}"`).exec(r.svg!)?.[1];
+    assert.deepEqual(["a", "b", "c", "x", "y"].map(flow), ["in", "in", "in", "out", "out"]);
+    // One arrowhead per wire: at the receiving port for inputs, at the terminal for outputs.
+    for (const s of ["a", "b", "c", "x", "y"]) {
+      const g: string = new RegExp(`<g class="hdl-net[^"]*" data-signal="${s}">[\\s\\S]*?</g>`).exec(r.svg!)![0];
+      assert.equal((g.match(/hdl-wire-arrow/g) ?? []).length, 1, s);
+    }
+  });
+
   it("accepts Thai and Japanese names", async () => {
     const src = `diagram "ทดสอบ" is
       component ตัวกรอง is port ( เข้า : in bus; 出力 : out bus ); end component;
