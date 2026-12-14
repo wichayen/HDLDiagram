@@ -504,6 +504,26 @@ describe("layout and rendering", () => {
     assert.equal(side("q"), "EAST");
   });
 
+  it("fits the drawing to blocks placed by position (no empty band)", async () => {
+    const src = `diagram "T" is
+      component A is port ( o : out std_logic ); end component;
+      component B is port ( i : in std_logic ); end component;
+      signal s : std_logic;
+    begin
+      U1 : A port map ( o => s );
+      U2 : B port map ( i => s );
+    end diagram;
+    layout is U1 ( position => (400, 600) ); U2 ( position => (800, 600) ); end layout;`;
+    const { diagram } = parse(src);
+    const lay = await layoutDiagram(validate(diagram!).resolved);
+    const top = Math.min(...lay.nodes.map((n: any) => n.y));
+    const left = Math.min(...lay.nodes.map((n: any) => n.x));
+    assert.ok(top <= 60 && left <= 40, `top ${top}, left ${left}`);
+    assert.ok(lay.height < 200, `height ${lay.height}`);
+    // drawing = layout position + offset, as the editor's drag expects.
+    assert.equal(lay.nodes.find((n: any) => n.id === "U1")!.x - lay.offset.x, 400);
+  });
+
   it("accepts Thai and Japanese names", async () => {
     const src = `diagram "ทดสอบ" is
       component ตัวกรอง is port ( เข้า : in bus; 出力 : out bus ); end component;

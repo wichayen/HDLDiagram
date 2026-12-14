@@ -759,11 +759,13 @@ function finish(
       return { signal: n.signal, wires, ends, junctions: findJunctions(wires), hasTerminal };
     });
 
-  // ---- bounds (explicit positions may move nodes anywhere) ----
-  let maxX = out.width ?? 0;
-  let maxY = out.height ?? 0;
-  let minX = 0;
-  let minY = 0;
+  // ---- bounds ----
+  // Automatic layout: ELK's extent. With explicit positions nodes may be anywhere, and ELK's
+  // extent no longer says where they are: fit what is drawn (no empty band above or below).
+  let maxX = overridden ? -Infinity : out.width ?? 0;
+  let maxY = overridden ? -Infinity : out.height ?? 0;
+  let minX = overridden ? Infinity : 0;
+  let minY = overridden ? Infinity : 0;
   const grow = (x: number, y: number) => {
     maxX = Math.max(maxX, x + PAD);
     maxY = Math.max(maxY, y + PAD);
@@ -778,9 +780,11 @@ function finish(
   }
   for (const n of nets) for (const w of n.wires) for (const p of w) grow(p.x, p.y);
 
+  if (!Number.isFinite(minX)) minX = minY = maxX = maxY = 0;
+
   // Shift everything so the top-left is at (0,0).
   const offset = { x: 0, y: 0 };
-  if (minX < 0 || minY < 0) {
+  if (minX !== 0 || minY !== 0) {
     const dx = -minX;
     const dy = -minY;
     offset.x = dx;
