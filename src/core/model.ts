@@ -177,6 +177,18 @@ export interface LayoutSpec {
   nodes: LayoutNodeSpec[];
   /** Ports moved to a chosen side; the others follow their direction. */
   ports: PortSideSpec[];
+  /** `group NAME is A, B, C;`: instances laid out together inside a titled frame. */
+  groups: GroupSpec[];
+}
+
+/**
+ * A group of instances. Settings for the group itself use its name like an instance
+ * (`NAME ( label => "...", position => (x, y) );`); member positions are relative to the group.
+ */
+export interface GroupSpec {
+  name: string;
+  members: string[];
+  loc: SourceLoc;
 }
 
 export interface Diagram {
@@ -189,7 +201,7 @@ export interface Diagram {
 }
 
 export function defaultLayout(): LayoutSpec {
-  return { style: "classic", mode: "hybrid", direction: "left-to-right", routing: "orthogonal", nodes: [], ports: [] };
+  return { style: "classic", mode: "hybrid", direction: "left-to-right", routing: "orthogonal", nodes: [], ports: [], groups: [] };
 }
 
 /** Human-readable type text, e.g. `std_logic_vector(11 downto 0)`. */

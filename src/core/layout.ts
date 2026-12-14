@@ -31,6 +31,8 @@ export interface InstanceNodeGeom {
   title: string;
   /** Layout comment shown inside the block ('Note: ...' in simple style). */
   comment?: string;
+  /** The group this instance belongs to, if any. */
+  group?: string;
 }
 
 /** What an attachment point does on its net: drives it, consumes it, or both (inout). */
@@ -64,9 +66,24 @@ export interface NetGeom {
   hasTerminal: boolean;
 }
 
+/** A group frame as drawn. */
+export interface GroupGeom {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Where member positions are counted from (the group's `position`). */
+  origin: Point;
+  label: string;
+  comment?: string;
+}
+
 export interface LayoutResult {
   width: number;
   height: number;
+  /** Group frames, drawn behind the blocks. */
+  groups: GroupGeom[];
   /** Shift added to every coordinate so the drawing starts at (0,0): drawing = layout position + offset. */
   offset: Point;
   nodes: NodeGeom[];
@@ -97,6 +114,30 @@ interface Placement {
   order: Map<string, OrderHint>;
 }
 
+/** Constraints for the main graph (groups as single nodes) and for the inside of each group. */
+interface Placements {
+  main: Placement;
+  groups: Map<string, Placement>;
+}
+
+function placementsFor(rd: ResolvedDiagram): Placements {
+  const groupOf = new Map<string, string>();
+  for (const g of rd.diagram.layout.groups) for (const m of g.members) groupOf.set(m, g.name);
+  const mainNames: string[] = [];
+  for (const ri of rd.instances) {
+    const n = groupOf.get(ri.inst.name) ?? ri.inst.name;
+    if (!mainNames.includes(n)) mainNames.push(n);
+  }
+  const main = placementFor(rd, mainNames, (i) => groupOf.get(i) ?? i);
+  const groups = new Map<string, Placement>();
+  for (const g of rd.diagram.layout.groups) {
+    const set = new Set(g.members);
+    const names = rd.instances.map((ri) => ri.inst.name).filter((n) => set.has(n));
+    groups.set(g.name, placementFor(rd, names, (i) => (set.has(i) ? i : undefined)));
+  }
+  return { main, groups };
+}
+
 /**
  * Turn coarse placement hints into ELK constraints.
  *
@@ -106,13 +147,12 @@ interface Placement {
  * Across the flow, ELK 0.9 ignores position ids, so the wanted order is applied by reordering
  * the model and forcing model order (see `orderChildren`).
  */
-function placementFor(rd: ResolvedDiagram): Placement {
+function placementFor(rd: ResolvedDiagram, names: string[], nodeOf: (inst: string) => string | undefined): Placement {
   const { layout } = rd.diagram;
   const dir = layout.direction;
   const vertical = dir === "top-to-bottom" || dir === "bottom-to-top";
   const reversed = dir === "right-to-left" || dir === "bottom-to-top";
   const specs = new Map(layout.nodes.map((n) => [n.instance, n]));
-  const names = rd.instances.map((ri) => ri.inst.name);
 
   const flowPart = (n: LayoutNodeSpec): "start" | "mid" | "end" | undefined => {
     const v = vertical ? n.region?.v : n.region?.h;
@@ -143,8 +183,8 @@ function placementFor(rd: ResolvedDiagram): Placement {
   });
   if (!anyFlowHint) return { order };
 
-  const layer = naturalLayers(rd);
-  const maxCol = Math.max(1, ...layer.values(), ...layout.nodes.map((n) => n.column ?? 0));
+  const layer = naturalLayers(rd, names, nodeOf);
+  const maxCol = Math.max(1, ...layer.values(), ...names.map((n) => specs.get(n)?.column ?? 0));
   const partition = new Map<string, number>();
   for (const name of names) {
     const n = specs.get(name);
@@ -160,16 +200,22 @@ function placementFor(rd: ResolvedDiagram): Placement {
   return { partition, order };
 }
 
-/** Longest-path layer (1 = sources) per instance; feedback edges found by DFS in model order are ignored. */
-function naturalLayers(rd: ResolvedDiagram): Map<string, number> {
-  const names = rd.instances.map((ri) => ri.inst.name);
+/**
+ * Longest-path layer (1 = sources) per node of one layout graph; feedback edges found by DFS in
+ * model order are ignored. nodeOf maps an instance to its node in that graph (its group in the
+ * main graph), or undefined when the instance is not in the graph.
+ */
+function naturalLayers(rd: ResolvedDiagram, names: string[], nodeOf: (inst: string) => string | undefined): Map<string, number> {
   const succs = new Map<string, Set<string>>(names.map((n) => [n, new Set<string>()]));
   for (const net of rd.nets) {
     let drivers = net.endpoints.filter((e) => e.port.dir === "out");
     if (drivers.length === 0) drivers = net.endpoints.filter((e) => e.port.dir === "inout").slice(0, 1);
     for (const d of drivers) {
+      const a = nodeOf(d.instance);
+      if (a === undefined) continue;
       for (const e of net.endpoints) {
-        if (e.instance !== d.instance && !drivers.includes(e)) succs.get(d.instance)!.add(e.instance);
+        const b = nodeOf(e.instance);
+        if (b !== undefined && b !== a && !drivers.includes(e)) succs.get(a)?.add(b);
       }
     }
   }
@@ -234,7 +280,8 @@ function orderChildren(prev: ElkNode, order: Map<string, OrderHint>, dir: Layout
     const keyed = l.map((n, i) => {
       const h = order.get(n.id);
       let key = i;
-      if (typeof h === "number") key = h - 1.5; // before whatever currently sits in that slot
+      // Into slot h: before whatever sits there now when moving up, after it when moving down.
+      if (typeof h === "number") key = h - 1 < i ? h - 1.5 : h - 0.5;
       else if (h === "first") key = -1;
       else if (h === "last") key = l.length;
       else if (h === "mid") key = (l.length - 1) / 2 - 0.25;
@@ -279,12 +326,12 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
   // reorders ports on each side to follow them, which removes most wire crossings.
   // Simple style takes a third pass: block heights depend on neighbour sizes, which settle after pass 2.
   const isSimple = diagram.layout.style === "simple";
-  const placement = placementFor(rd);
+  const placement = placementsFor(rd);
   const sizeOf = new Map(diagram.layout.nodes.filter((n) => n.size).map((n) => [n.instance, n.size!]));
   let rankOf: Map<string, number> | undefined;
   let nbOf: Map<string, Neighbour> | undefined;
   let pass!: Awaited<ReturnType<typeof runPass>>;
-  let prevOut: ElkNode | undefined;
+  let prevOut: RawPass | undefined;
   for (let i = 0; i < (isSimple ? 3 : 2); i++) {
     const ranks = rankOf;
     const nbs = nbOf;
@@ -302,7 +349,7 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
       const size = sizeOf.get(ri.inst.name);
       shapes.set(ri.inst.name, shapeFor(ri.comp, ri.inst.name, dir, sideOf(ri), rank, simple, size, displayTitle(diagram, ri.inst.name), displayComment(diagram, ri.inst.name)));
     }
-    prevOut = pass?.out;
+    prevOut = pass?.raw;
     pass = await runPass(rd, shapes, sides, dir, placement, prevOut);
     rankOf = neighbourRanks(pass.out, shapes);
     if (isSimple) nbOf = neighbourNodes(pass.out, shapes);
@@ -313,7 +360,7 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
   const placed = (p: typeof pass) => {
     const pos = new Map<string, Point>();
     for (const c of p.out.children ?? []) pos.set(c.id, { x: c.x ?? 0, y: c.y ?? 0 });
-    return finish(rd, p.out, p.shapes, p.terminals, p.edgeNet, pos, routing);
+    return finish(rd, p.out, p.shapes, p.terminals, p.edgeNet, pos, routing, p.groups);
   };
   let result = placed(pass);
 
@@ -392,24 +439,43 @@ function neighbourRanks(out: ElkNode, shapes: Map<string, NodeShape>): Map<strin
   return new Map([...acc].map(([k, a]) => [k, a.sum / a.n]));
 }
 
+/** ELK results of one pass: the main graph and each group's own layout. */
+interface RawPass {
+  main: ElkNode;
+  subs: Map<string, ElkNode>;
+}
+
+/** A group's frame as laid out (before hand positions): `origin` is where member positions count from. */
+export interface GroupBox {
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Padding inside a group frame, and the height of its title band. */
+const GROUP_PAD = 16;
+export function groupTitleH(comment: string | undefined): number {
+  return 20 + (comment ? comment.split("\n").length * 13 : 0);
+}
+
 async function runPass(
   rd: ResolvedDiagram,
   shapes: Map<string, NodeShape>,
   sides: { input: Side; output: Side },
   dir: LayoutDirection,
-  placement: Placement,
+  placement: Placements,
   /** Previous pass result; needed to apply in-layer order hints. */
-  prev?: ElkNode,
+  prev?: RawPass,
   /** Nets whose wire name needs room between the blocks, and the style that draws the names. */
   labelRoom?: { style: DiagramStyle; nets: Set<string> },
 ) {
   const { diagram } = rd;
-  const { partition, order } = placement;
-  const PART = "elk.partitioning.partition";
   const sideOfEndpoint = (inst: string, port: string): Side =>
     shapes.get(inst)!.ports.find((pp) => pp.port.name === port)!.side;
 
-  // ---- build ELK graph ----
+  // ---- build the flat graph: every instance, terminal and wire ----
   const children: ElkNode[] = [];
   const inTerms: ElkNode[] = [];
   const edges: ElkExtendedEdge[] = [];
@@ -418,14 +484,11 @@ async function runPass(
 
   for (const ri of rd.instances) {
     const s = shapes.get(ri.inst.name)!;
-    const opts: Record<string, string> = { "elk.portConstraints": "FIXED_POS" };
-    const part = partition?.get(ri.inst.name);
-    if (part !== undefined) opts[PART] = String(part);
     children.push({
       id: ri.inst.name,
       width: s.width,
       height: s.height,
-      layoutOptions: opts,
+      layoutOptions: { "elk.portConstraints": "FIXED_POS" },
       ports: s.ports.map((pp) => ({
         id: portId(ri.inst.name, pp.port.name),
         x: pp.x,
@@ -513,30 +576,218 @@ async function runPass(
     });
   }
 
-  // Partitioning needs every node in a partition: terminals join the band of the instance they touch.
+  const routing = diagram.layout.routing;
+  const groups = diagram.layout.groups;
+  if (!groups.length) {
+    const out = await layoutGraph([...inTerms, ...children], edges, placement.main, prev?.main, dir, routing);
+    return { out, shapes, terminals, edgeNet, raw: { main: out, subs: new Map<string, ElkNode>() }, groups: [] as GroupBox[] };
+  }
+
+  // ---- groups ----
+  // Each group is laid out on its own first, with a stand-in node for every wire that leaves it.
+  // In the main graph the group is one node, with a port where each of those wires crosses its
+  // frame. Then the two are put together again: members at the group's place, and each wire that
+  // leaves a group made of its route inside the group and its route outside.
+  const groupOf = new Map<string, string>();
+  for (const g of groups) for (const m of g.members) groupOf.set(m, g.name);
+  const groupOfPort = (pid: string) => (pid.startsWith("term::") ? undefined : groupOf.get(pid.split("::")[0]));
+  const internal = new Map<string, ElkExtendedEdge[]>(groups.map((g) => [g.name, []]));
+  const external: ElkExtendedEdge[] = [];
+  /** Per group: member ports with a wire leaving the group, and the frame side it leaves by. */
+  const exits = new Map<string, Map<string, "in" | "out">>(groups.map((g) => [g.name, new Map()]));
+  for (const e of edges) {
+    const gs = groupOfPort(e.sources[0]);
+    const gt = groupOfPort(e.targets[0]);
+    if (gs !== undefined && gs === gt) {
+      internal.get(gs)!.push(e);
+      continue;
+    }
+    external.push(e);
+    for (const [pid, g, isSource] of [[e.sources[0], gs, true], [e.targets[0], gt, false]] as const) {
+      if (g === undefined || exits.get(g)!.has(pid)) continue;
+      const [inst, port] = pid.split("::");
+      const side = sideOfEndpoint(inst, port);
+      exits.get(g)!.set(pid, side === sides.output ? "out" : side === sides.input ? "in" : isSource ? "out" : "in");
+    }
+  }
+  const nodeById = new Map(children.map((c) => [c.id, c]));
+  const specOf = (name: string) => diagram.layout.nodes.find((n) => n.instance === name);
+  const exitId = (g: string, pid: string) => `term::${g}>${pid}`;
+
+  const subs = new Map<string, ElkNode>();
+  const groupNodes = new Map<string, ElkNode>();
+  for (const g of groups) {
+    const ins: ElkNode[] = [];
+    const outs: ElkNode[] = [];
+    const subEdges = [...internal.get(g.name)!];
+    for (const [pid, place] of exits.get(g.name)!) {
+      const id = exitId(g.name, pid);
+      // A 1px stand-in at the frame: before the members for wires coming in, after them for wires going out.
+      const side = place === "in" ? sides.output : sides.input;
+      const px = side === "EAST" ? 1 : side === "WEST" ? 0 : 0.5;
+      const py = side === "SOUTH" ? 1 : side === "NORTH" ? 0 : 0.5;
+      (place === "in" ? ins : outs).push({
+        id,
+        width: 1,
+        height: 1,
+        layoutOptions: { "elk.portConstraints": "FIXED_POS" },
+        ports: [{ id: `${id}::p`, x: px, y: py, width: 0, height: 0, layoutOptions: { "elk.port.side": side } }],
+      });
+      subEdges.push(
+        place === "in"
+          ? { id: `${id}::e`, sources: [`${id}::p`], targets: [pid] }
+          : { id: `${id}::e`, sources: [pid], targets: [`${id}::p`] },
+      );
+    }
+    const members = rd.instances.filter((ri) => groupOf.get(ri.inst.name) === g.name).map((ri) => nodeById.get(ri.inst.name)!);
+    const top = GROUP_PAD + groupTitleH(specOf(g.name)?.comment);
+    const sub = await layoutGraph([...ins, ...members, ...outs], subEdges, placement.groups.get(g.name)!, prev?.subs.get(g.name), dir, routing, {
+      top,
+      side: GROUP_PAD,
+    }, true);
+    subs.set(g.name, sub);
+    const size = specOf(g.name)?.size;
+    const width = Math.max(sub.width ?? 0, size?.w ?? 0);
+    const height = Math.max(sub.height ?? 0, size?.h ?? 0);
+    // Frame ports: where each stand-in sits, moved out to the frame.
+    const ports = (sub.children ?? [])
+      .filter((c) => c.id.startsWith(`term::${g.name}>`))
+      .map((c) => {
+        const pid = c.id.slice(`term::${g.name}>`.length);
+        const fside = exits.get(g.name)!.get(pid) === "in" ? sides.input : sides.output;
+        const p = c.ports![0];
+        const ax = (c.x ?? 0) + (p.x ?? 0);
+        const ay = (c.y ?? 0) + (p.y ?? 0);
+        const x = fside === "WEST" ? 0 : fside === "EAST" ? width : ax;
+        const y = fside === "NORTH" ? 0 : fside === "SOUTH" ? height : ay;
+        return { id: `${g.name}::${pid}`, x, y, width: 0, height: 0, layoutOptions: { "elk.port.side": fside } };
+      });
+    groupNodes.set(g.name, { id: g.name, width, height, layoutOptions: { "elk.portConstraints": "FIXED_POS" }, ports });
+  }
+
+  // Main graph: groups in place of their members (at the first member's place in model order).
+  const mainKids: ElkNode[] = [...inTerms];
+  const added = new Set<string>();
+  for (const c of children) {
+    const g = groupOf.get(c.id);
+    if (g === undefined) mainKids.push(c);
+    else if (!added.has(g)) {
+      added.add(g);
+      mainKids.push(groupNodes.get(g)!);
+    }
+  }
+  const toFrame = (pid: string) => {
+    const g = groupOfPort(pid);
+    return g === undefined ? pid : `${g}::${pid}`;
+  };
+  const mainEdges: ElkExtendedEdge[] = external.map((e) => ({ ...e, sources: [toFrame(e.sources[0])], targets: [toFrame(e.targets[0])] }));
+  const main = await layoutGraph(mainKids, mainEdges, placement.main, prev?.main, dir, routing);
+
+  // ---- put it together ----
+  const flatKids: ElkNode[] = [];
+  const boxes: GroupBox[] = [];
+  const origin = new Map<string, Point>();
+  for (const c of main.children ?? []) {
+    const sub = subs.get(c.id);
+    if (!sub) {
+      flatKids.push(c);
+      continue;
+    }
+    const o = { x: c.x ?? 0, y: c.y ?? 0 };
+    origin.set(c.id, o);
+    boxes.push({ name: c.id, x: o.x, y: o.y, width: c.width ?? 0, height: c.height ?? 0 });
+    for (const m of sub.children ?? []) {
+      if (!m.id.startsWith("term::")) flatKids.push({ ...m, x: o.x + (m.x ?? 0), y: o.y + (m.y ?? 0) });
+    }
+  }
+  const path = (e: ElkExtendedEdge | undefined, o: Point = { x: 0, y: 0 }): Point[] | undefined => {
+    const s = e?.sections?.[0];
+    return s ? [s.startPoint, ...(s.bendPoints ?? []), s.endPoint].map((p) => ({ x: p.x + o.x, y: p.y + o.y })) : undefined;
+  };
+  const subEdge = new Map<string, ElkExtendedEdge>();
+  const subEdgeGroup = new Map<string, string>();
+  for (const [g, sub] of subs) {
+    for (const e of sub.edges ?? []) {
+      subEdge.set(e.id, e);
+      subEdgeGroup.set(e.id, g);
+    }
+  }
+  const mainEdge = new Map((main.edges ?? []).map((e) => [e.id, e]));
+  /** Route inside group g between member port pid and the frame, from the member outwards. */
+  const inside = (g: string, pid: string): Point[] | undefined => {
+    const p = path(subEdge.get(`${exitId(g, pid)}::e`), origin.get(g));
+    return p && exits.get(g)!.get(pid) === "in" ? p.reverse() : p;
+  };
+  const flatEdges: ElkExtendedEdge[] = edges.map((e) => {
+    let pts: Point[] | undefined;
+    const ie = subEdge.get(e.id);
+    if (ie) pts = path(ie, origin.get(subEdgeGroup.get(e.id)!));
+    else {
+      pts = path(mainEdge.get(e.id));
+      const gs = groupOfPort(e.sources[0]);
+      const gt = groupOfPort(e.targets[0]);
+      if (pts && gs !== undefined) {
+        const a = inside(gs, e.sources[0]);
+        pts = a ? [...a, ...pts] : undefined;
+      }
+      if (pts && gt !== undefined) {
+        const b = inside(gt, e.targets[0]);
+        pts = b ? [...pts, ...b.reverse()] : undefined;
+      }
+    }
+    const sections = pts
+      ? [{ id: `${e.id}::s`, startPoint: pts[0], endPoint: pts[pts.length - 1], bendPoints: pts.slice(1, -1) }]
+      : undefined;
+    return { id: e.id, sources: e.sources, targets: e.targets, sections };
+  });
+  const out: ElkNode = { ...main, children: flatKids, edges: flatEdges };
+  return { out, shapes, terminals, edgeNet, raw: { main, subs }, groups: boxes };
+}
+
+/**
+ * ELK layered layout of one graph (the whole diagram, the main graph around groups, or one group),
+ * with the `column` / `row` / `region` constraints of its nodes.
+ */
+async function layoutGraph(
+  kids: ElkNode[],
+  edges: ElkExtendedEdge[],
+  placement: Placement,
+  prev: ElkNode | undefined,
+  dir: LayoutDirection,
+  routing: RoutingMode,
+  pad: { top: number; side: number } = { top: PAD, side: PAD },
+  /** Inside a group: keep unconnected members in one layout, so model order (and `row`) still applies. */
+  oneComponent = false,
+): Promise<ElkNode> {
+  const { partition, order } = placement;
+  const PART = "elk.partitioning.partition";
+  for (const k of kids) {
+    const part = partition?.get(k.id);
+    if (part !== undefined) k.layoutOptions = { ...k.layoutOptions, [PART]: String(part) };
+  }
+  // Partitioning needs every node in a partition: terminals join the band of the node they touch.
   if (partition) {
-    const instOfPort = (pid: string) => pid.split("::")[0];
-    for (const t of [...inTerms, ...children]) {
+    const nodeOfPort = (pid: string) => pid.split("::")[0];
+    for (const t of kids) {
       if (!t.id.startsWith("term::")) continue;
       const pid = `${t.id}::p`;
       const parts = edges
         .filter((e) => e.sources[0] === pid || e.targets[0] === pid)
-        .map((e) => partition.get(instOfPort(e.sources[0] === pid ? e.targets[0] : e.sources[0])))
+        .map((e) => partition.get(nodeOfPort(e.sources[0] === pid ? e.targets[0] : e.sources[0])))
         .filter((v): v is number => v !== undefined);
-      const inbound = inTerms.includes(t);
+      const inbound = edges.some((e) => e.sources[0] === pid);
       const v = parts.length ? (inbound ? Math.min(...parts) : Math.max(...parts)) : 0;
       t.layoutOptions = { ...t.layoutOptions, [PART]: String(v) };
     }
   }
 
-  const routing = diagram.layout.routing;
   const graph: ElkNode = {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": ELK_DIR[dir],
       "elk.edgeRouting": routing === "polyline" ? "POLYLINE" : "ORTHOGONAL",
-      "elk.padding": `[top=${PAD},left=${PAD},bottom=${PAD},right=${PAD}]`,
+      "elk.padding": `[top=${pad.top},left=${pad.side},bottom=${pad.side},right=${pad.side}]`,
       "elk.spacing.nodeNode": String(NODE_GAP),
       "elk.layered.spacing.nodeNodeBetweenLayers": "70",
       "elk.spacing.edgeNode": "24",
@@ -553,19 +804,27 @@ async function runPass(
       "elk.layered.cycleBreaking.strategy": "MODEL_ORDER",
       "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
       // Partitions only order nodes within one connected component; lay out all as one.
-      ...(partition ? { "elk.partitioning.activate": "true", "elk.separateConnectedComponents": "false" } : {}),
+      ...(partition ? { "elk.partitioning.activate": "true" } : {}),
+      ...(partition || oneComponent ? { "elk.separateConnectedComponents": "false" } : {}),
     },
-    children: [...inTerms, ...children],
+    children: kids,
     edges,
   };
 
   // Model order drives in-layer order (forced when rows/regions ask for it) and, with partitioning,
   // must follow the partitions or ELK 0.9 fails on edges that run against them.
-  let kids = graph.children!;
+  let ordered = kids;
   const forceOrder = order.size > 0 && prev !== undefined;
   if (forceOrder) {
     const rankById = new Map(orderChildren(prev, order, dir).map((id, i) => [id, i]));
-    kids = kids
+    // A group's exit stand-ins follow the member they lead to, or their old order would fight the new one.
+    for (const k of ordered) {
+      const at = k.id.indexOf(">");
+      if (!k.id.startsWith("term::") || at < 0) continue;
+      const r = rankById.get(k.id.slice(at + 1).split("::")[0]);
+      if (r !== undefined) rankById.set(k.id, r - 0.5);
+    }
+    ordered = ordered
       .map((k, i) => ({ k, i, r: rankById.get(k.id) ?? Infinity }))
       .sort((a, b) => a.r - b.r || a.i - b.i)
       .map((x) => x.k);
@@ -573,15 +832,13 @@ async function runPass(
   }
   if (partition) {
     const partOf = (k: ElkNode) => Number(k.layoutOptions?.[PART] ?? 0);
-    kids = kids
+    ordered = ordered
       .map((k, i) => ({ k, i }))
       .sort((a, b) => partOf(a.k) - partOf(b.k) || a.i - b.i)
       .map((x) => x.k);
   }
-  graph.children = kids;
-
-  const out = await elk.layout(graph);
-  return { out, shapes, terminals, edgeNet };
+  graph.children = ordered;
+  return elk.layout(graph);
 }
 
 function finish(
@@ -592,8 +849,16 @@ function finish(
   edgeNet: Map<string, string>,
   pos: Map<string, Point>,
   routing: RoutingMode,
+  boxes: GroupBox[] = [],
 ): LayoutResult {
   const { diagram } = rd;
+  const groupSpecs = diagram.layout.groups;
+  const groupOf = new Map<string, string>();
+  for (const g of groupSpecs) for (const m of g.members) groupOf.set(m, g.name);
+  /** Group origins: the laid-out frame corner, or the group's own position. */
+  const origin = new Map(boxes.map((b) => [b.name, { x: b.x, y: b.y }]));
+  /** Groups whose members were placed one by one: their frame fits the members again. */
+  const refit = new Set<string>();
 
   // Hybrid / manual layout: explicit positions override the automatic result (spec §6.2).
   let overridden = false;
@@ -601,10 +866,28 @@ function finish(
   /** Terminal positions given in the layout block, keyed by signal name. */
   const termPos = new Map<string, Point>();
   if (diagram.layout.mode !== "auto") {
+    // A group's position moves the group and its members together.
     for (const n of diagram.layout.nodes) {
-      if (n.position === "auto") continue;
+      const o = origin.get(n.instance);
+      if (n.position === "auto" || !o) continue;
+      const dx = n.position.x - o.x;
+      const dy = n.position.y - o.y;
+      origin.set(n.instance, { x: n.position.x, y: n.position.y });
+      for (const m of groupSpecs.find((g) => g.name === n.instance)!.members) {
+        const p = pos.get(m)!;
+        pos.set(m, { x: p.x + dx, y: p.y + dy });
+        moved.add(m);
+      }
+      overridden = true;
+    }
+    for (const n of diagram.layout.nodes) {
+      if (n.position === "auto" || origin.has(n.instance)) continue;
       if (pos.has(n.instance)) {
-        pos.set(n.instance, { x: n.position.x, y: n.position.y });
+        // A member's position counts from its group's origin.
+        const g = groupOf.get(n.instance);
+        const o = g !== undefined ? origin.get(g) ?? { x: 0, y: 0 } : { x: 0, y: 0 };
+        if (g !== undefined) refit.add(g);
+        pos.set(n.instance, { x: o.x + n.position.x, y: o.y + n.position.y });
         moved.add(n.instance);
         overridden = true;
       } else if (terminals.some((t) => t.signal.name === n.instance)) {
@@ -625,7 +908,7 @@ function finish(
       portAbs.set(portId(ri.inst.name, pp.port.name), { p: abs, side: pp.side });
       return { ...pp, ax: abs.x, ay: abs.y, connected: ri.connections.has(pp.port.name) };
     });
-    nodes.push({ kind: "instance", id: ri.inst.name, x: at.x, y: at.y, shape: s, ri, ports, label: displayLabel(rd, ri), title: displayTitle(diagram, ri.inst.name), comment: displayComment(diagram, ri.inst.name) });
+    nodes.push({ kind: "instance", id: ri.inst.name, x: at.x, y: at.y, shape: s, ri, ports, label: displayLabel(rd, ri), title: displayTitle(diagram, ri.inst.name), comment: displayComment(diagram, ri.inst.name), group: groupOf.get(ri.inst.name) });
   }
   // Wires of each terminal (ELK edges), to place terminals next to the block they connect to.
   const termEdges = new Map<string, string[]>();
@@ -764,6 +1047,30 @@ function finish(
       return { signal: n.signal, wires, ends, junctions: findJunctions(wires), hasTerminal };
     });
 
+  // ---- group frames ----
+  const groups: GroupGeom[] = groupSpecs.flatMap((g) => {
+    const box = boxes.find((b) => b.name === g.name);
+    if (!box) return [];
+    const spec = diagram.layout.nodes.find((n) => n.instance === g.name);
+    const o = origin.get(g.name)!;
+    let x = box.x + (o.x - box.x);
+    let y = box.y + (o.y - box.y);
+    let width = box.width;
+    let height = box.height;
+    if (refit.has(g.name)) {
+      // Fit the members as placed, with the same padding and title band as the automatic frame.
+      const ms = nodes.filter((n): n is InstanceNodeGeom => n.kind === "instance" && groupOf.get(n.id) === g.name);
+      const top = GROUP_PAD + groupTitleH(spec?.comment);
+      const x0 = Math.min(...ms.map((n) => n.x)) - GROUP_PAD;
+      const y0 = Math.min(...ms.map((n) => n.y)) - top;
+      x = x0;
+      y = y0;
+      width = Math.max(Math.max(...ms.map((n) => n.x + n.shape.width)) + GROUP_PAD - x0, spec?.size?.w ?? 0);
+      height = Math.max(Math.max(...ms.map((n) => n.y + n.shape.height)) + GROUP_PAD - y0, spec?.size?.h ?? 0);
+    }
+    return [{ id: g.name, x, y, width, height, origin: { ...o }, label: spec?.label ?? g.name, comment: spec?.comment }];
+  });
+
   // ---- bounds ----
   // Automatic layout: ELK's extent. With explicit positions nodes may be anywhere, and ELK's
   // extent no longer says where they are: fit what is drawn (no empty band above or below).
@@ -784,6 +1091,10 @@ function finish(
     grow(n.x + w, n.y + h);
   }
   for (const n of nets) for (const w of n.wires) for (const p of w) grow(p.x, p.y);
+  for (const g of groups) {
+    grow(g.x, g.y);
+    grow(g.x + g.width, g.y + g.height);
+  }
 
   if (!Number.isFinite(minX)) minX = minY = maxX = maxY = 0;
 
@@ -804,6 +1115,12 @@ function finish(
         }
       }
     }
+    for (const g of groups) {
+      g.x += dx;
+      g.y += dy;
+      g.origin.x += dx;
+      g.origin.y += dy;
+    }
     for (const n of nets) {
       for (const p of n.wires.flat()) {
         p.x += dx;
@@ -818,7 +1135,7 @@ function finish(
     maxY += dy;
   }
 
-  return { width: Math.ceil(maxX), height: Math.ceil(maxY), offset, nodes, nets };
+  return { width: Math.ceil(maxX), height: Math.ceil(maxY), offset, groups, nodes, nets };
 }
 
 /** Label from `layout { X { label: "..." } }`, else the instance name with `_` shown as spaces. */

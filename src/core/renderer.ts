@@ -1,6 +1,6 @@
 // SVG renderer: LayoutResult -> SVG markup string (spec §7).
 import { COMMENT_LINE_H, HEADER as HEADER_DEFAULT, NOTE_LINE_H, NodeShape, SIMPLE_LINE_H, TITLE_LINE_H, noteLines, SIMPLE_NAME_ROW, SYMBOL_SIZE, Side, textWidth } from "./geometry";
-import { EndRole, InstanceNodeGeom, LayoutResult, NetGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
+import { EndRole, GroupGeom, InstanceNodeGeom, LayoutResult, NetGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
 import { DiagramStyle, PortDecl, SymbolKind, TypeRef } from "./model";
 import { placeNetLabels } from "./labels";
 import { SVG_CSS } from "./svgStyle";
@@ -31,6 +31,13 @@ export function renderSvg(title: string, g: LayoutResult, style: DiagramStyle = 
 
   // rtl: dashed frame for the top-level module, titled with the diagram name.
   if (style === "rtl") parts.push(renderModuleFrame(title, g));
+
+  // Group frames behind wires and blocks.
+  if (g.groups.length) {
+    parts.push(`<g class="hdl-groups">`);
+    for (const gr of g.groups) parts.push(renderGroup(gr, g.offset));
+    parts.push(`</g>`);
+  }
 
   // Wires first, nodes on top so pins sit over wire ends.
   parts.push(`<g class="hdl-nets">`);
@@ -228,6 +235,31 @@ function renderWidthMarks(n: NetGeom): string {
   return o.join("");
 }
 
+/** data-group on a member block, so editors write its position relative to the group. */
+const groupAttr = (n: InstanceNodeGeom) => (n.group ? ` data-group="${esc(n.group)}"` : "");
+
+/**
+ * A group: rounded dashed frame with its label (and comment) in the top-left corner.
+ * data-origin is the group's position in layout coordinates, for editors.
+ */
+function renderGroup(gr: GroupGeom, offset: Point): string {
+  const o: string[] = [];
+  const ox = gr.origin.x - offset.x;
+  const oy = gr.origin.y - offset.y;
+  o.push(`<g class="hdl-group" data-group="${esc(gr.id)}" data-origin="${f(ox)},${f(oy)}">`);
+  o.push(`<rect class="hdl-group-frame" x="${f(gr.x)}" y="${f(gr.y)}" width="${f(gr.width)}" height="${f(gr.height)}" rx="6"/>`);
+  o.push(`<text class="hdl-group-label" x="${f(gr.x + 10)}" y="${f(gr.y + 16)}">${esc(gr.label)}</text>`);
+  if (gr.comment) {
+    const spans = gr.comment
+      .split("\n")
+      .map((l, i) => `<tspan x="${f(gr.x + 10)}" dy="${i ? COMMENT_LINE_H : 0}">${esc(l)}</tspan>`)
+      .join("");
+    o.push(`<text class="hdl-group-comment" x="${f(gr.x + 10)}" y="${f(gr.y + 30)}">${spans}</text>`);
+  }
+  o.push(`</g>`);
+  return o.join("");
+}
+
 /** rtl: dashed border of the top-level module with its name on the top edge. */
 function renderModuleFrame(title: string, g: LayoutResult): string {
   const inset = 6;
@@ -294,7 +326,7 @@ function renderTerminal(t: TerminalNodeGeom): string {
 function renderSimpleBlock(n: InstanceNodeGeom): string {
   const { width: w, height: h, icon } = n.shape;
   const o = [
-    `<g class="hdl-node hdl-simple-node" data-instance="${esc(n.id)}" transform="translate(${f(n.x)},${f(n.y)})">`,
+    `<g class="hdl-node hdl-simple-node" data-instance="${esc(n.id)}"${groupAttr(n)} transform="translate(${f(n.x)},${f(n.y)})">`,
     `<rect class="hdl-simple-block" x="0" y="0" width="${f(w)}" height="${f(h)}"/>`,
   ];
   // Port names inside the box. data-port lets editors tell which port a click is on; the
@@ -344,7 +376,7 @@ function renderInstance(n: InstanceNodeGeom, style: DiagramStyle): string {
   const cls = ["hdl-node", builtin ? "hdl-builtin" : "hdl-custom"];
   if (n.shape.icon) cls.push(`hdl-sym-${n.shape.icon.kind}`);
   if (builtin) cls.push(`hdl-lib-${n.ri.comp.name}`);
-  o.push(`<g class="${cls.join(" ")}" data-instance="${esc(n.id)}" transform="translate(${f(n.x)},${f(n.y)})">`);
+  o.push(`<g class="${cls.join(" ")}" data-instance="${esc(n.id)}"${groupAttr(n)} transform="translate(${f(n.x)},${f(n.y)})">`);
   o.push(renderBlock(n, style));
 
   for (const p of n.ports) {

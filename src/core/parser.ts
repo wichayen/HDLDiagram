@@ -1,6 +1,6 @@
 // Recursive-descent parser: HDLDiagram source -> Diagram model (syntax only).
 import { Token, tokenize } from "./lexer";
-import {
+import { GroupSpec,
   ComponentDecl,
   Diagnostic,
   Diagram,
@@ -404,7 +404,9 @@ class Parser {
     while (!this.isKw("end") && this.peek().kind !== "eof") {
       try {
         const key = this.expectIdent("layout setting or instance name");
-        if (this.isPunct(".")) {
+        if (this.isKw("group", key) && this.peek().kind === "ident" && this.isKw("is", this.peek(1))) {
+          layout.groups.push(this.parseGroup());
+        } else if (this.isPunct(".")) {
           this.next();
           layout.ports.push(this.parsePortSide(key));
         } else if (this.isPunct("(")) {
@@ -439,6 +441,18 @@ class Parser {
     }
     this.parseEndOf("layout");
     return layout;
+  }
+
+  /** `group NAME is A, B, C`, after 'group'. */
+  private parseGroup(): GroupSpec {
+    const name = this.expectIdent("group name");
+    this.expectKw("is");
+    const members = [this.expectIdent("instance name").value];
+    while (this.isPunct(",")) {
+      this.next();
+      members.push(this.expectIdent("instance name").value);
+    }
+    return { name: name.value, members, loc: name.loc };
   }
 
   /** `INST.PORT ( side => top )`, after the dot. */

@@ -172,6 +172,18 @@ Diagram ports (the named terminals drawn for signals with one connection, or wit
 
 An instance may have several lines (`U1 ( position => (0, 0) );` and `U1 ( label => "Text" );`): their keys add up, and a later value replaces an earlier one.
 
+Groups: `group NAME is A, B, C;` lays the listed instances out together inside a dashed, titled frame (every style). The group then takes settings by its name like an instance: `label` (frame title, default the name), `comment` (italic line under the title), `column` / `row` / `region` (place the whole group), `size` (minimum frame size) and `position` (the group's origin). Member `row` / `column` / `region` order members inside the group. A member's `position` counts from the group's origin, so moving the group moves its members. Rules: an instance belongs to one group (a second one warns); unknown members warn; a group name may not be an instance or signal name (error); no nested groups. In the editor, dragging the frame writes the group's position and dragging a member writes its relative position.
+
+```vhdl
+layout is
+    group POWER   is U_BATT, U_LDO;
+    group SENSING is U_TEMP, U_HUM, U_ADC;
+    POWER   ( label => "Power supply", position => (40, 300) );
+    SENSING ( comment => "analog front end", row => 1 );
+    U_LDO   ( position => (200, 40) );      -- relative to POWER
+end layout;
+```
+
 Rules: `column`/`row` override the matching part of `region`; `position` overrides column/row/region (warning); `region` is screen-based (left stays left even for right-to-left); pairs like `(W, H)` need parentheses.
 
 Simple style: label = `label` or the instance name with `_` → space (`MOTOR_DRIVE` → "MOTOR DRIVE"); port names in small text inside the box, no wire names (vector wires show only their range, `[7:0]`); `comment` as `Note: ...` below the label; unconnected ports shown greyed; arrows kept straight where possible; library icons drawn above the label.

@@ -973,3 +973,66 @@ end diagram;`;
     assert.ok(g.nets[0].wires[0].length > 2);
   });
 });
+
+describe("groups", () => {
+  /** Top-left of an instance block in the drawing. */
+  const at = (svg: string, inst: string) => {
+    const m = new RegExp(`data-instance="${inst}"[^>]*transform="translate\\(([-\\d.]+),([-\\d.]+)\\)`).exec(svg);
+    assert.ok(m, `no block ${inst}`);
+    return { x: Number(m[1]), y: Number(m[2]) };
+  };
+  /** Frame rectangle of a group. */
+  const frame = (svg: string, g: string) => {
+    const m = new RegExp(`data-group="${g}" data-origin="([-\\d.]+),([-\\d.]+)"><rect class="hdl-group-frame" x="([-\\d.]+)" y="([-\\d.]+)" width="([\\d.]+)" height="([\\d.]+)"`).exec(svg);
+    assert.ok(m, `no frame ${g}`);
+    const [ox, oy, x, y, w, h] = m.slice(1).map(Number);
+    return { origin: { x: ox, y: oy }, x, y, w, h };
+  };
+  const inside = (svg: string, g: string, inst: string) => {
+    const f = frame(svg, g);
+    const p = at(svg, inst);
+    return p.x > f.x && p.y > f.y && p.x < f.x + f.w && p.y < f.y + f.h;
+  };
+
+  it("draws a titled frame around the members and tags them", async () => {
+    const r = await render(placed(`group SINKS is X, Y;\n  SINKS ( label => "Outputs", comment => "two sinks" );`));
+    assert.deepEqual(r.diagnostics, []);
+    assert.match(r.svg!, /class="hdl-group-label"[^>]*>Outputs</);
+    assert.match(r.svg!, /class="hdl-group-comment"[^>]*><tspan[^>]*>two sinks</);
+    assert.ok(inside(r.svg!, "SINKS", "X") && inside(r.svg!, "SINKS", "Y"));
+    assert.ok(!inside(r.svg!, "SINKS", "C"));
+    assert.match(r.svg!, /data-instance="X" data-group="SINKS"/);
+  });
+
+  it("moves the whole group with its position, and places members relative to it", async () => {
+    const r = await render(placed(`group SINKS is X, Y;\n  SINKS ( position => (600, 40) );\n  Y ( position => (20, 200) );`));
+    assert.deepEqual(r.diagnostics, []);
+    const f = frame(r.svg!, "SINKS");
+    const [ox, oy] = /data-offset="([-\d.]+),([-\d.]+)"/.exec(r.svg!)!.slice(1).map(Number);
+    // data-origin is the group position in layout coordinates.
+    assert.deepEqual(f.origin, { x: 600, y: 40 });
+    const y = at(r.svg!, "Y");
+    assert.deepEqual({ x: y.x - ox, y: y.y - oy }, { x: 620, y: 240 });
+    assert.ok(inside(r.svg!, "SINKS", "X") && inside(r.svg!, "SINKS", "Y"), "frame fits the moved member");
+  });
+
+  it("orders members with row, and groups with row", async () => {
+    const down = await render(placed(`group SINKS is X, Y;\n  X ( row => 2 );`));
+    assert.ok(at(down.svg!, "Y").y < at(down.svg!, "X").y, "X moved below Y");
+    const g = await render(placed(`group SRC is A;\n  group SRC2 is B;\n  SRC ( row => 2 );`));
+    assert.ok(frame(g.svg!, "SRC2").y < frame(g.svg!, "SRC").y, "SRC moved below SRC2");
+  });
+
+  it("moves a block down with row in a plain diagram too", async () => {
+    const r = await render(placed(`X ( row => 2 );`));
+    assert.ok(at(r.svg!, "Y").y < at(r.svg!, "X").y);
+  });
+
+  it("checks group names and members", async () => {
+    const r = await render(placed(`group G is X, NOPE;\n  group H is X, Y;\n  group C is A;`));
+    const msgs = r.diagnostics.map((d) => d.message);
+    assert.ok(msgs.some((m) => /unknown instance 'NOPE'/.test(m)));
+    assert.ok(msgs.some((m) => /'X' is already in group 'G'/.test(m)));
+    assert.ok(msgs.some((m) => /Group name 'C' is already used by an instance/.test(m)));
+  });
+});

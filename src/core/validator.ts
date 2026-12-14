@@ -205,7 +205,30 @@ export function validate(d: Diagram): ValidationResult {
   const terminalSignals = new Set(
     nets.filter((n) => n.endpoints.length === 1 || (n.endpoints.length > 1 && !n.endpoints.some((e) => e.port.dir !== "in"))).map((n) => n.signal.name),
   );
+  // Groups: members must exist and belong to one group; names must not clash.
+  const groupNames = new Set<string>();
+  const inGroup = new Map<string, string>();
+  for (const g of d.layout.groups) {
+    if (instNames.has(g.name) || signals.has(g.name) || groupNames.has(g.name)) {
+      err(`Group name '${g.name}' is already used by ${groupNames.has(g.name) ? "another group" : instNames.has(g.name) ? "an instance" : "a signal"}.`, g.loc);
+      continue;
+    }
+    groupNames.add(g.name);
+    const keep: string[] = [];
+    for (const m of g.members) {
+      if (!instNames.has(m)) warn(`Group '${g.name}' refers to unknown instance '${m}'.`, g.loc);
+      else if (inGroup.has(m)) warn(`'${m}' is already in group '${inGroup.get(m)}'; an instance can be in one group only.`, g.loc);
+      else {
+        inGroup.set(m, g.name);
+        keep.push(m);
+      }
+    }
+    g.members = keep;
+  }
+  d.layout.groups = d.layout.groups.filter((g) => groupNames.has(g.name) && g.members.length > 0);
+
   for (const n of d.layout.nodes) {
+    if (groupNames.has(n.instance)) continue; // group settings: label, comment, position, size, column, row, region
     if (!instNames.has(n.instance)) {
       if (terminalSignals.has(n.instance)) {
         if (n.column !== undefined || n.row !== undefined || n.region || n.size || n.label !== undefined || n.comment !== undefined) {

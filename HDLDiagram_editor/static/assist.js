@@ -291,6 +291,10 @@ function suggestions() {
 
   // Inside the layout block.
   if (s.layout >= 0 && pos > s.layout && (s.endLayout < 0 || pos <= s.endLayout + 1)) {
+    // 'group NAME is A, B, ': instance names.
+    if (new RegExp(`^\\s*group\\s+${NAME}\\s+is\\b[^;]*(\\bis|,)\\s*$`, "i").test(head)) {
+      return { prefix, strong: true, items: doc.instances.map((i) => item(i.name, i.name, i.comp)) };
+    }
     let m = /^\s*(\w+)\s*:\s*$/.exec(head);
     if (m && LAYOUT_SETTINGS[m[1].toLowerCase()]) return { prefix, strong: true, items: LAYOUT_SETTINGS[m[1].toLowerCase()].map((v) => item(v, v + ";")) };
     // Port sides: 'U1.' lists the instance's ports, 'U1.clk ( side => ' the sides.
@@ -321,6 +325,9 @@ function suggestions() {
         prefix,
         items: [
           ...doc.instances.map((i) => item(i.name, `${i.name} ( `, `hint for ${i.comp}`)),
+          // Groups declared in the layout block take settings like an instance.
+          ...[...text.slice(s.layout).matchAll(new RegExp(`^\\s*group\\s+(${NAME})\\s+is\\b`, "gim"))].map((g) => item(g[1], `${g[1]} ( `, "group settings")),
+          item("group", "group NAME is ", "instances in a titled frame"),
           ...Object.keys(LAYOUT_SETTINGS).map((k) => item(k, `${k} : `, "setting")),
           item("end layout;"),
         ],

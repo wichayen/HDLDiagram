@@ -424,6 +424,8 @@ end layout;
 | instance | `comment =>` | `"ข้อความ"` (`\n` ขึ้นบรรทัดใหม่) | ไม่มี | หมายเหตุในกล่อง: ตัวเอียงใต้หัว block, simple เป็น `Note: ...` |
 | ขาเข้า/ออกของ diagram | `position =>` | `(x, y)` | ข้าง port ที่ต่อ | ตำแหน่งกล่องชื่อสัญญาณที่ขอบ (ใช้ชื่อสัญญาณแทนชื่อ instance) |
 | port | `side =>` | `top`, `bottom`, `left`, `right` | ตามทิศของ port | ย้าย port ไปขอบที่กำหนด |
+| group | `group ชื่อ is A, B, C;` | รายชื่อ instance | ไม่มี | จัด instance ไว้ด้วยกันในกรอบมีชื่อ (ดูหัวข้อ "Group") |
+| group | `label`, `comment`, `column`, `row`, `region`, `size`, `position` | เหมือน instance | ชื่อ group | ตั้งค่าทั้งกลุ่ม: หัวกรอบ, หมายเหตุ, ตำแหน่ง, ขนาดขั้นต่ำ |
 
 
 ```vhdl
@@ -552,6 +554,36 @@ end layout;
 
 ดูตัวอย่างเปรียบเทียบได้ที่โน้ต **Layout Placement**
 
+### Group: จัด instance เป็นกลุ่ม
+
+`group ชื่อ is A, B, C;` จัด instance ที่ระบุไว้ติดกันในกรอบเส้นประมีชื่อ ใช้ได้ทุก style แล้วตั้งค่าทั้งกลุ่มด้วยชื่อ group เหมือน instance
+
+```vhdl
+layout is
+    group POWER   is U_BATT, U_LDO;
+    group SENSING is U_TEMP, U_HUM, U_ADC;
+
+    POWER   ( label => "Power supply", position => (40, 300) );   -- ย้ายทั้งกลุ่ม
+    SENSING ( comment => "analog front end", row => 1 );
+
+    U_LDO   ( position => (200, 40) );   -- นับจากมุมบนซ้ายของ POWER
+end layout;
+```
+
+- **ค่าของ group**:
+  - `label` = หัวกรอบ (ไม่ใส่ = ชื่อ group)
+  - `comment` = หมายเหตุตัวเอียงใต้หัว
+  - `column` / `row` / `region` = ตำแหน่งทั้งกลุ่ม
+  - `size` = ขนาดกรอบขั้นต่ำ
+  - `position` = จุดเริ่มของกลุ่ม
+- **`position` ของสมาชิก นับจากจุดเริ่มของกลุ่ม** (relative): แก้ `position` ของ group บรรทัดเดียว สมาชิกย้ายตามทั้งหมด
+- **`row` / `column` ของสมาชิก** จัดลำดับภายในกลุ่ม
+- **ผสมได้**: group อัตโนมัติ + สมาชิกมีพิกัด, group มีพิกัด + สมาชิกจัดอัตโนมัติ ฯลฯ กรอบจะขยายให้ครอบสมาชิกเอง
+- **ใน editor**: ลากกรอบ = ย้ายทั้งกลุ่ม (เขียน `position` ของ group), ลาก block ในกลุ่ม = เขียน `position` แบบ relative, ดับเบิลคลิกกรอบ = ลบ `position` ของ group
+- **กฎ**: instance อยู่ได้ 1 group (ซ้ำจะได้ warning), ชื่อ group ห้ามซ้ำกับชื่อ instance หรือ signal (error), ยังไม่รองรับ group ซ้อน group
+
+ดูตัวอย่างทีละขั้นได้ที่โน้ต **Layout Group**
+
 ### วาง port ด้านบน / ล่าง / ซ้าย / ขวา
 
 ปกติ port วางตามทิศ (`in` ฝั่งรับ, `out` ฝั่งส่ง) ถ้าต้องการย้าย port ใดไปขอบอื่น ให้เขียนใน layout:
@@ -679,5 +711,7 @@ layout is
     routing   : orthogonal;                  -- orthogonal | straight | polyline
     U1 ( position => (100, 50), locked => true, label => "Text" );
     U2 ( column => 2, row => 1, region => top-left, size => (160, 120) );   -- size => small | medium | large
+    group G is U1, U2;                       -- กรอบรอบ U1, U2
+    G ( label => "Group", position => (40, 40) );   -- position ของสมาชิกนับจาก G
 end layout;
 ```

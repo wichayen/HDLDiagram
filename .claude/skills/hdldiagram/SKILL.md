@@ -59,6 +59,7 @@ end layout;
 - A signal connected to only one instance is drawn as a pentagon terminal at the diagram edge; use this for external inputs/outputs like `clk`, `reset_n`.
 - `style`, `mode`, `direction`, `routing` live **only** in the layout block.
 - Ports sit by direction (`in` input side, `out` output side). To put one elsewhere: `U_MCU.clk ( side => top );` in the layout block (`top`, `bottom`, `left`, `right`, as on screen). Good for clocks/resets on top and power or interrupts at the bottom.
+- Related blocks (a power section, a sensor front end) can share a titled frame: `group POWER is U_BATT, U_LDO;` in the layout block, then `POWER ( label => "Power" );`. Member positions count from the group's position.
 - In Obsidian every diagram has an **Edit** button (on hover; in the error box when the code does not render) that opens the visual editor and saves back into the note. Mention it when a user wants to drag blocks or wire things by hand.
 - Library blocks: either borrow an icon with `symbol : <name>;` inside your own component (recommended, your own port names), or instantiate the library name directly with its fixed port names (`U1 : amplifier port map ( in => a, out => b );`). System & FPGA entries (`cpu`, `fpga`, `memory`, `axi-dma`, `pll`) have no icon, so they cannot be used as `symbol`. Names and ports: `references/library.md`.
 - Not supported: `generic map`, `entity`/`architecture` keywords, braces `{}`, `for ... use` in layout.

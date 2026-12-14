@@ -205,18 +205,48 @@
     return m ? { x: parseFloat(m[1]), y: parseFloat(m[2]) } : { x: 0, y: 0 };
   };
 
+  /** A group's origin (where its members' positions count from), in layout coordinates. */
+  const groupOrigin = (svg, name) => {
+    const g = [...svg.querySelectorAll("g.hdl-group[data-group]")].find((el) => el.getAttribute("data-group") === name);
+    const [x, y] = ((g && g.getAttribute("data-origin")) || "0,0").split(",").map(Number);
+    return { x, y };
+  };
+
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     if (startWire(e)) return; // on a pin: draw a connection instead of moving the block
-    const node = e.target.closest("g.hdl-node[data-instance], g.hdl-terminal[data-signal]");
     const svg = canvas.querySelector("svg");
-    if (!node || !svg || document.getElementById("preview").classList.contains("stale")) return;
+    if (!svg || document.getElementById("preview").classList.contains("stale")) return;
+    const node = e.target.closest("g.hdl-node[data-instance], g.hdl-terminal[data-signal]");
+    // A group frame (not a block on it): move the group and its members together.
+    const frame = !node && e.target.closest("g.hdl-group[data-group]");
+    if (!node && !frame) return;
     e.preventDefault();
-    node.setPointerCapture(e.pointerId);
+    (node || frame).setPointerCapture(e.pointerId);
     const [ox, oy] = (svg.getAttribute("data-offset") || "0,0").split(",").map(Number);
+    const scale = svg.getBoundingClientRect().width / parseFloat(svg.getAttribute("width"));
+    if (frame) {
+      const name = frame.getAttribute("data-group");
+      const members = [...svg.querySelectorAll("g.hdl-node[data-group]")].filter((el) => el.getAttribute("data-group") === name);
+      drag = {
+        group: name,
+        node: frame,
+        members: members.map((el) => ({ el, at: translateOf(el) })),
+        svg,
+        inst: name,
+        start: { x: e.clientX, y: e.clientY },
+        at: groupOrigin(svg, name), // layout coordinates
+        offset: { x: ox, y: oy },
+        scale,
+        moved: false,
+        pos: null,
+      };
+      return;
+    }
     // Terminals are drawn in absolute coordinates: data-at is their top-left; move them by a translate.
     const terminal = node.matches(".hdl-terminal");
     const [tx, ty] = (node.getAttribute("data-at") || "0,0").split(",").map(Number);
+    const inGroup = !terminal && node.getAttribute("data-group");
     drag = {
       node,
       svg,
@@ -225,7 +255,9 @@
       start: { x: e.clientX, y: e.clientY },
       at: terminal ? { x: tx, y: ty } : translateOf(node),
       offset: { x: ox, y: oy },
-      scale: svg.getBoundingClientRect().width / parseFloat(svg.getAttribute("width")),
+      // A group member's position counts from the group's origin.
+      origin: inGroup ? groupOrigin(svg, inGroup) : { x: 0, y: 0 },
+      scale,
       moved: false,
       pos: null,
     };
@@ -241,14 +273,26 @@
       drag.svg.classList.add("hdl-dragging");
       drag.node.classList.add("hdl-drag-node");
     }
-    // Snap the layout position (not the drawing position) to the grid.
+    if (drag.group) {
+      // Snap the group's position; the frame and members follow by the same amount.
+      const gx = Math.round((drag.at.x + dx) / GRID) * GRID;
+      const gy = Math.round((drag.at.y + dy) / GRID) * GRID;
+      drag.pos = { x: gx, y: gy };
+      const mx = gx - drag.at.x;
+      const my = gy - drag.at.y;
+      drag.node.setAttribute("transform", `translate(${mx},${my})`);
+      for (const m of drag.members) m.el.setAttribute("transform", `translate(${m.at.x + mx},${m.at.y + my})`);
+      document.getElementById("render-status").textContent = `group ${drag.inst} → position (${gx}, ${gy})`;
+      return;
+    }
+    // Snap the layout position (not the drawing position) to the grid; members relative to their group.
     const lx = Math.round((drag.at.x + dx - drag.offset.x) / GRID) * GRID;
     const ly = Math.round((drag.at.y + dy - drag.offset.y) / GRID) * GRID;
-    drag.pos = { x: lx, y: ly };
+    drag.pos = { x: lx - drag.origin.x, y: ly - drag.origin.y };
     const dxs = lx + drag.offset.x;
     const dys = ly + drag.offset.y;
     drag.node.setAttribute("transform", drag.terminal ? `translate(${dxs - drag.at.x},${dys - drag.at.y})` : `translate(${dxs},${dys})`);
-    document.getElementById("render-status").textContent = `${drag.inst} → position (${lx}, ${ly})`;
+    document.getElementById("render-status").textContent = `${drag.inst} → position (${drag.pos.x}, ${drag.pos.y})`;
   });
 
   function endDrag(commit) {
@@ -257,6 +301,14 @@
     drag = null;
     d.svg.classList.remove("hdl-dragging");
     d.node.classList.remove("hdl-drag-node");
+    if (d.group) {
+      if (commit && d.moved && d.pos) applyText(setPosition(src.value, d.inst, d.pos.x, d.pos.y));
+      else {
+        d.node.removeAttribute("transform");
+        for (const m of d.members) m.el.setAttribute("transform", `translate(${m.at.x},${m.at.y})`);
+      }
+      return;
+    }
     if (!d.moved) {
       // A click: show the instance (or the signal declaration) in the code.
       const name = d.inst.replace(/-/g, "\\-");
@@ -281,8 +333,8 @@
   });
 
   canvas.addEventListener("dblclick", (e) => {
-    const node = e.target.closest("g.hdl-node[data-instance], g.hdl-terminal[data-signal]");
-    if (node) applyText(clearPosition(src.value, node.getAttribute("data-instance") || node.getAttribute("data-signal")));
+    const node = e.target.closest("g.hdl-node[data-instance], g.hdl-terminal[data-signal], g.hdl-group[data-group]");
+    if (node) applyText(clearPosition(src.value, node.getAttribute("data-instance") || node.getAttribute("data-signal") || node.getAttribute("data-group")));
   });
 
   // ------------------------------------------------------------ editing from the preview
