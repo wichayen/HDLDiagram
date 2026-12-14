@@ -109,6 +109,7 @@ export const SYMBOL_SIZE: Partial<Record<SymbolKind, { w: number; h: number }>> 
 const SIDE_BAND = 18;
 
 export const SIMPLE_FONT_W = 8.4; // approx. width of a 14px sans-serif character
+export const SIMPLE_LINE_H = 17; // line height of a 14px label
 
 /**
  * Port pitch in simple style. Block arrows get roughly one neighbouring block height
@@ -147,7 +148,9 @@ function simpleBlock(
   icon?: { w: number; h: number },
   isBus?: (p: PortDecl) => boolean,
 ): NodeShape {
-  const textW = Math.max(textWidth(label, SIMPLE_FONT_W), icon?.w ?? 0);
+  const lines = label.split("\n");
+  const textW = Math.max(...lines.map((l) => textWidth(l, SIMPLE_FONT_W)), icon?.w ?? 0);
+  const extraH = (lines.length - 1) * SIMPLE_LINE_H; // label lines after the first
 
   /**
    * Group consecutive ports by neighbour and compute each group's centre along the side.
@@ -191,8 +194,8 @@ function simpleBlock(
     layoutSide(bySide.SOUTH, "SOUTH").length + 24,
   );
   const height = Math.max(
-    60 + rows,
-    icon ? icon.h + 44 + rows : 0, // icon above the label
+    60 + rows + extraH,
+    icon ? icon.h + 44 + rows + extraH : 0, // icon above the label
     minSize?.h ?? 0,
     layoutSide(bySide.WEST, "WEST").length + 24,
     layoutSide(bySide.EAST, "EAST").length + 24,

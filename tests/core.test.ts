@@ -562,6 +562,24 @@ describe("layout and rendering", () => {
     assert.ok(n.size);
   });
 
+  it("breaks a label into lines at \\n", async () => {
+    const one = (label: string) => `diagram "T" is
+      component A is port ( o : out std_logic ); end component;
+      signal s : std_logic;
+    begin
+      U1 : A port map ( o => s );
+    end diagram;
+    layout is style : simple; U1 ( label => "${label}" ); end layout;`;
+    const r = await render(one("N-EMB-120\\nロードセル"));
+    assert.ok(r.svg);
+    assert.match(r.svg!, /<tspan[^>]*>N-EMB-120<\/tspan><tspan[^>]*dy="17"[^>]*>ロードセル<\/tspan>/);
+    const { diagram } = parse(one("a\\nb\\nc"));
+    assert.equal(diagram!.layout.nodes[0].label, "a\nb\nc");
+    // Taller than a one-line label.
+    const h = async (label: string) => (await layoutDiagram(validate(parse(one(label)).diagram!).resolved)).nodes[0];
+    assert.ok(((await h("a\\nb\\nc")) as any).shape.height > ((await h("a")) as any).shape.height);
+  });
+
   it("parses column, row, size and region", () => {
     const { diagram, diagnostics } = parse(
       placed(`C ( column => 2, row => 1, size => (200, 120) ); X ( region => top-right ); Y ( size => large );`),

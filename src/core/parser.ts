@@ -529,7 +529,8 @@ class Parser {
       const s = this.peek();
       if (s.kind !== "string") throw new SyntaxError_(`Expected a quoted label, e.g. label => "Motor Drive".`, s.loc);
       this.next();
-      node.label = s.value;
+      // '\n' in the text starts a new line.
+      node.label = s.value.replace(/\\n/g, "\n");
     } else if (k === "column" || k === "row") {
       const t = this.peek();
       const n = this.expectNumber(`${k} number`);

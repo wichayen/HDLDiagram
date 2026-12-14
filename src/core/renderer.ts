@@ -1,5 +1,5 @@
 // SVG renderer: LayoutResult -> SVG markup string (spec §7).
-import { HEADER, NodeShape, SIMPLE_NAME_ROW, SYMBOL_SIZE, Side, textWidth } from "./geometry";
+import { HEADER, NodeShape, SIMPLE_LINE_H, SIMPLE_NAME_ROW, SYMBOL_SIZE, Side, textWidth } from "./geometry";
 import { EndRole, InstanceNodeGeom, LayoutResult, NetGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
 import { DiagramStyle, PortDecl, SymbolKind, TypeRef } from "./model";
 import { placeNetLabels } from "./labels";
@@ -316,14 +316,17 @@ function renderSimpleBlock(n: InstanceNodeGeom): string {
     if (p.side === "SOUTH") bottom = h - SIMPLE_NAME_ROW;
   }
   const mid = (top + bottom) / 2;
-  let labelY = mid + 5;
+  const lines = n.label.split("\n");
+  const extra = (lines.length - 1) * SIMPLE_LINE_H;
+  let labelY = mid + 5 - extra / 2; // first line; the lines are centred as a whole
   if (icon) {
     // Icon above the label, the pair centred vertically.
-    const top = mid - (icon.h + 8 + 14) / 2;
+    const top = mid - (icon.h + 8 + 14 + extra) / 2;
     o.push(renderIcon(icon, w / 2, top + icon.h / 2));
     labelY = top + icon.h + 8 + 12;
   }
-  o.push(`<text class="hdl-simple-label" x="${f(w / 2)}" y="${f(labelY)}" text-anchor="middle">${esc(n.label)}</text>`);
+  const spans = lines.map((l, i) => `<tspan x="${f(w / 2)}" dy="${i ? SIMPLE_LINE_H : 0}">${esc(l)}</tspan>`).join("");
+  o.push(`<text class="hdl-simple-label" x="${f(w / 2)}" y="${f(labelY)}" text-anchor="middle">${lines.length > 1 ? spans : esc(n.label)}</text>`);
   o.push(`</g>`);
   return o.join("");
 }
