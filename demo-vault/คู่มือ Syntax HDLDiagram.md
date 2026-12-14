@@ -480,6 +480,76 @@ end layout;
 - `region` คิดตามจอ เช่น `left` จะเป็นด้านซ้ายเสมอ แม้ direction เป็น `right-to-left`
 - instance เดียวเขียนได้หลายบรรทัด เช่น `U1 ( position => (0, 0) );` กับ `U1 ( label => "ชื่อ" );` ค่าจะรวมกัน ถ้าซ้ำ key ใช้บรรทัดหลังสุด
 
+
+#### ตัวอย่าง `column` และ `row`
+
+ปลั๊กอินจัด block เป็นคอลัมน์ตามทิศการไหล (left-to-right: ซ้ายไปขวา) โดยดูจากการต่อสาย:
+
+- **`column`** = ย้าย block ไปอยู่คอลัมน์ที่กำหนด (ซ้าย ↔ ขวา) นับ 1 จากคอลัมน์แรกของการจัดอัตโนมัติ
+- **`row`** = สลับลำดับ block ในคอลัมน์เดียวกัน (บน ↔ ล่าง) 1 = บนสุด
+
+**ก่อน** (จัดอัตโนมัติ): `U_PSU` ไม่มีสายเข้า จึงไปอยู่คอลัมน์แรกเหนือ `U_SENSOR` และ `U_RADIO` อยู่เหนือ `U_LED`
+
+```hdldiagram
+diagram "Sensor node" is
+    component SENSOR is port ( v : out std_logic ); end component;
+    component ADC is port ( a : in std_logic; d : out std_logic_vector(11 downto 0) ); end component;
+    component MCU is port ( d : in std_logic_vector(11 downto 0); tx, led : out std_logic ); end component;
+    component RADIO is port ( tx : in std_logic ); end component;
+    component LED is port ( on : in std_logic ); end component;
+    component PSU is port ( pwr : out std_logic ); end component;
+    signal v, tx, led, pwr : std_logic;
+    signal d : std_logic_vector(11 downto 0);
+begin
+    U_SENSOR : SENSOR port map ( v => v );
+    U_ADC    : ADC    port map ( a => v, d => d );
+    U_MCU    : MCU    port map ( d => d, tx => tx, led => led );
+    U_RADIO  : RADIO  port map ( tx => tx );
+    U_LED    : LED    port map ( on => led );
+    U_PSU    : PSU    port map ( pwr => pwr );
+end diagram;
+
+layout is
+    style : simple;
+end layout;
+```
+
+**หลัง**: ย้าย `U_PSU` ไปคอลัมน์ 2 ใต้ `U_ADC` และให้ `U_LED` ขึ้นไปอยู่บนสุดของคอลัมน์
+
+```hdldiagram
+diagram "Sensor node" is
+    component SENSOR is port ( v : out std_logic ); end component;
+    component ADC is port ( a : in std_logic; d : out std_logic_vector(11 downto 0) ); end component;
+    component MCU is port ( d : in std_logic_vector(11 downto 0); tx, led : out std_logic ); end component;
+    component RADIO is port ( tx : in std_logic ); end component;
+    component LED is port ( on : in std_logic ); end component;
+    component PSU is port ( pwr : out std_logic ); end component;
+    signal v, tx, led, pwr : std_logic;
+    signal d : std_logic_vector(11 downto 0);
+begin
+    U_SENSOR : SENSOR port map ( v => v );
+    U_ADC    : ADC    port map ( a => v, d => d );
+    U_MCU    : MCU    port map ( d => d, tx => tx, led => led );
+    U_RADIO  : RADIO  port map ( tx => tx );
+    U_LED    : LED    port map ( on => led );
+    U_PSU    : PSU    port map ( pwr => pwr );
+end diagram;
+
+layout is
+    style : simple;
+    U_PSU ( column => 2, row => 2 );   -- คอลัมน์ 2 ลำดับที่ 2 (ใต้ U_ADC)
+    U_LED ( row => 1 );                -- บนสุดของคอลัมน์ (เหนือ U_RADIO)
+end layout;
+```
+
+ข้อควรรู้:
+
+- ใน direction `top-to-bottom` คอลัมน์จะเป็นแถวแนวนอนแทน (`column` = บน ↔ ล่าง, `row` = ซ้าย ↔ ขวา)
+- เลขคอลัมน์นับจากการจัดอัตโนมัติ ถ้าใส่ block ไว้คอลัมน์เดียวกับ block ที่มันต่อสายด้วย (เช่น `U_PSU ( column => 3 )` ซึ่งเป็นคอลัมน์ของ `U_MCU`) block อื่นอาจถูกดันไปทางขวา 1 คอลัมน์
+- ถ้าอยากวางแบบระบุพิกัดเป๊ะ ๆ ใช้ `position => (x, y)` แทน
+
+ตัวอย่างทีละขั้น (row อย่างเดียว, column อย่างเดียว, ทั้งคู่, top-to-bottom) อยู่ในโน้ต **Layout Column Row**
+
 ดูตัวอย่างเปรียบเทียบได้ที่โน้ต **Layout Placement**
 
 ### วาง port ด้านบน / ล่าง / ซ้าย / ขวา
