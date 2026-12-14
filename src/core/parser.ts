@@ -416,6 +416,7 @@ class Parser {
             if (spec.position !== "auto") prev.position = spec.position;
             if (spec.locked) prev.locked = true;
             if (spec.label !== undefined) prev.label = spec.label;
+            if (spec.comment !== undefined) prev.comment = spec.comment;
             if (spec.column !== undefined) prev.column = spec.column;
             if (spec.row !== undefined) prev.row = spec.row;
             if (spec.region !== undefined) prev.region = spec.region;
@@ -465,7 +466,7 @@ class Parser {
     if (!this.isPunct(")")) {
       do {
         if (this.isPunct(",")) this.next();
-        const key = this.expectIdent("instance setting (row, column, region, size, label, position, locked)");
+        const key = this.expectIdent("instance setting (row, column, region, size, label, comment, position, locked)");
         this.expectPunct("=>", `Write ${key.value} => <value>, as in a port map.`);
         this.parseNodeSetting(node, key);
       } while (this.isPunct(","));
@@ -531,6 +532,11 @@ class Parser {
       this.next();
       // '\n' in the text starts a new line.
       node.label = s.value.replace(/\\n/g, "\n");
+    } else if (k === "comment") {
+      const s = this.peek();
+      if (s.kind !== "string") throw new SyntaxError_(`Expected a quoted comment, e.g. comment => "SPI slave".`, s.loc);
+      this.next();
+      node.comment = s.value.replace(/\\n/g, "\n");
     } else if (k === "column" || k === "row") {
       const t = this.peek();
       const n = this.expectNumber(`${k} number`);
@@ -555,7 +561,7 @@ class Parser {
       node.locked = b === "true";
     } else {
       throw new SyntaxError_(
-        `Unknown instance setting '${key.value}'. Use row, column, region, size, label, position or locked.`,
+        `Unknown instance setting '${key.value}'. Use row, column, region, size, label, comment, position or locked.`,
         key.loc,
       );
     }

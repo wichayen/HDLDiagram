@@ -1,5 +1,5 @@
 // SVG renderer: LayoutResult -> SVG markup string (spec §7).
-import { HEADER as HEADER_DEFAULT, NodeShape, SIMPLE_LINE_H, TITLE_LINE_H, SIMPLE_NAME_ROW, SYMBOL_SIZE, Side, textWidth } from "./geometry";
+import { COMMENT_LINE_H, HEADER as HEADER_DEFAULT, NOTE_LINE_H, NodeShape, SIMPLE_LINE_H, TITLE_LINE_H, noteLines, SIMPLE_NAME_ROW, SYMBOL_SIZE, Side, textWidth } from "./geometry";
 import { EndRole, InstanceNodeGeom, LayoutResult, NetGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
 import { DiagramStyle, PortDecl, SymbolKind, TypeRef } from "./model";
 import { placeNetLabels } from "./labels";
@@ -44,8 +44,9 @@ export function renderSvg(title: string, g: LayoutResult, style: DiagramStyle = 
   }
   parts.push(`</g>`);
 
-  // Simple style mirrors hand-drawn block diagrams: no signal names on the wires.
-  if (!simple) {
+  // Simple style mirrors hand-drawn block diagrams: no signal names on the wires, only the bit
+  // range of vector wires (placeNetLabels).
+  {
     parts.push(`<g class="hdl-labels">`);
     for (const l of placeNetLabels(g, style)) {
       const cls = l.end ? "hdl-net-label hdl-net-end" : "hdl-net-label";
@@ -317,8 +318,10 @@ function renderSimpleBlock(n: InstanceNodeGeom): string {
   }
   const mid = (top + bottom) / 2;
   const lines = n.label.split("\n");
-  const extra = (lines.length - 1) * SIMPLE_LINE_H;
-  let labelY = mid + 5 - extra / 2; // first line; the lines are centred as a whole
+  const notes = n.comment ? noteLines(n.comment) : [];
+  const noteH = notes.length ? 4 + notes.length * NOTE_LINE_H : 0;
+  const extra = (lines.length - 1) * SIMPLE_LINE_H + noteH;
+  let labelY = mid + 5 - extra / 2; // first line; label and note are centred as a whole
   if (icon) {
     // Icon above the label, the pair centred vertically.
     const top = mid - (icon.h + 8 + 14 + extra) / 2;
@@ -327,6 +330,10 @@ function renderSimpleBlock(n: InstanceNodeGeom): string {
   }
   const spans = lines.map((l, i) => `<tspan x="${f(w / 2)}" dy="${i ? SIMPLE_LINE_H : 0}">${esc(l)}</tspan>`).join("");
   o.push(`<text class="hdl-simple-label" x="${f(w / 2)}" y="${f(labelY)}" text-anchor="middle">${lines.length > 1 ? spans : esc(n.label)}</text>`);
+  if (notes.length) {
+    const noteY = labelY + (lines.length - 1) * SIMPLE_LINE_H + 4 + NOTE_LINE_H;
+    o.push(textLines("hdl-simple-note", w / 2, noteY, notes, NOTE_LINE_H));
+  }
   o.push(`</g>`);
   return o.join("");
 }
@@ -357,6 +364,12 @@ function renderInstance(n: InstanceNodeGeom, style: DiagramStyle): string {
   return o.join("");
 }
 
+/** Centred text of one or more lines (first baseline at y). */
+function textLines(cls: string, x: number, y: number, lines: string[], lineH: number): string {
+  const spans = lines.map((l, i) => `<tspan x="${f(x)}" dy="${i ? lineH : 0}">${esc(l)}</tspan>`).join("");
+  return `<text class="${cls}" x="${f(x)}" y="${f(y)}" text-anchor="middle">${spans}</text>`;
+}
+
 function renderBlock(n: InstanceNodeGeom, style: DiagramStyle = "classic"): string {
   const { width: w, height: h } = n.shape;
   const HEADER = n.shape.header ?? HEADER_DEFAULT;
@@ -372,17 +385,27 @@ function renderBlock(n: InstanceNodeGeom, style: DiagramStyle = "classic"): stri
   const icon = n.shape.icon;
   const top = ht ?? 0;
   const bottom = ht !== undefined && n.ports.some((p) => p.side === "SOUTH") ? 18 : 0;
-  const titleY = hasNorth ? h / 2 - 6 - (icon ? icon.h / 2 + 4 : 0) - extra / 2 : top + 18;
-  if (icon) {
-    if (hasNorth) {
-      o.push(renderIcon(icon, w / 2, titleY + extra + 23 + icon.h / 2));
-    } else {
-      // Centre the icon in the space left between the west and east port labels.
-      const labelW = (s: Side) =>
-        Math.max(0, ...n.ports.filter((p) => p.side === s).map((p) => textWidth(p.port.name) + 12));
-      const left = labelW("WEST");
-      const right = w - labelW("EAST");
-      o.push(renderIcon(icon, (left + right) / 2, (top + HEADER - 6 + h - bottom) / 2));
+  const comment = n.comment ? n.comment.split("\n") : [];
+  const commentH = comment.length * COMMENT_LINE_H;
+  const titleY = hasNorth ? h / 2 - 6 - (icon ? icon.h / 2 + 4 : 0) - extra / 2 - (commentH ? (commentH + 6) / 2 : 0) : top + 18;
+  if (hasNorth) {
+    // Title, type, icon and comment stacked in the middle.
+    if (icon) o.push(renderIcon(icon, w / 2, titleY + extra + 23 + icon.h / 2));
+    if (comment.length) {
+      const y = (icon ? titleY + extra + 23 + icon.h + 6 : titleY + extra + 15 + 6) + 10;
+      o.push(textLines("hdl-block-comment", w / 2, y, comment, COMMENT_LINE_H));
+    }
+  } else if (icon || comment.length) {
+    // Icon, then comment, centred in the space between the west and east port labels.
+    const labelW = (s: Side) =>
+      Math.max(0, ...n.ports.filter((p) => p.side === s).map((p) => textWidth(p.port.name) + 12));
+    const cx = (labelW("WEST") + w - labelW("EAST")) / 2;
+    const stackH = (icon ? icon.h : 0) + (icon && commentH ? 6 : 0) + commentH;
+    const stackTop = (top + HEADER - 6 + h - bottom) / 2 - stackH / 2;
+    if (icon) o.push(renderIcon(icon, cx, stackTop + icon.h / 2));
+    if (comment.length) {
+      const y = stackTop + (icon ? icon.h + 6 : 0) + 10;
+      o.push(textLines("hdl-block-comment", cx, y, comment, COMMENT_LINE_H));
     }
   }
   if (!hasNorth) o.push(`<line class="hdl-block-sep" x1="0" y1="${f(top + HEADER - 6)}" x2="${f(w)}" y2="${f(top + HEADER - 6)}"/>`);

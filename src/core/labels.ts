@@ -58,13 +58,22 @@ function fullText(n: NetGeom): string {
   return t.kind === "std_logic_vector" && t.range ? `${n.signal.name} [${t.range.left}:${t.range.right}]` : n.signal.name;
 }
 
-/** Where every wire name goes. Simple style draws none; nets with a diagram port are named by it. */
+/**
+ * Where every wire name goes; nets with a diagram port are named by it. Simple style draws no
+ * names, only the bit range of vector wires ("[7:0]").
+ */
 export function placeNetLabels(g: LayoutResult, style: DiagramStyle): NetLabel[] {
-  if (style === "simple") return [];
   const space = new LabelSpace(g.nodes);
   const out: NetLabel[] = [];
   for (const n of g.nets) {
     if (n.hasTerminal) continue;
+    if (style === "simple") {
+      const t = n.signal.type;
+      if (t.kind !== "std_logic_vector" || !t.range) continue;
+      const l = midLabel(n, space, `[${t.range.left}:${t.range.right}]`);
+      if (l) out.push(l);
+      continue;
+    }
     if (style === "schematic") out.push(...endLabels(n, space));
     else {
       const l = midLabel(n, space);
@@ -84,8 +93,7 @@ export function crowdedNets(g: LayoutResult, style: DiagramStyle): Set<string> {
  * Long horizontal runs that hold the whole text are preferred; then vertical runs; the label goes
  * above (or right of) the wire, else below (or left of) it.
  */
-function midLabel(n: NetGeom, space: LabelSpace): NetLabel | undefined {
-  const text = fullText(n);
+function midLabel(n: NetGeom, space: LabelSpace, text = fullText(n)): NetLabel | undefined {
   const width = textWidth(text);
   const off = n.signal.type.kind === "bus" ? 9 : n.signal.type.kind === "std_logic_vector" ? 7 : 5;
   type Cand = { x: number; y: number; anchor: "start" | "middle" | "end"; score: number };

@@ -158,6 +158,7 @@ Per-instance keys:
 | Key | Values | Meaning |
 |---|---|---|
 | `label` | `"text"` | box label: centred in simple style, the bold title (in place of the instance name, type below) in classic, schematic and rtl; `\n` starts a new line: `"N-EMB-120\nロードセル"` |
+| `comment` | `"text"` | note inside the box: small italic text below the header in classic, schematic and rtl; `Note: text` below the label in simple; `\n` starts a new line |
 | `column` | 1, 2, 3… | column along the flow (1 = first) |
 | `row` | 1, 2, 3… | order within the column (1 = top in left-to-right) |
 | `region` | `left`/`center`/`right` and/or `top`/`middle`/`bottom`, e.g. `top-left` | screen position: left = first column, right = last, top/bottom = ends of the column |
@@ -173,14 +174,14 @@ An instance may have several lines (`U1 ( position => (0, 0) );` and `U1 ( label
 
 Rules: `column`/`row` override the matching part of `region`; `position` overrides column/row/region (warning); `region` is screen-based (left stays left even for right-to-left); pairs like `(W, H)` need parentheses.
 
-Simple style: label = `label` or the instance name with `_` → space (`MOTOR_DRIVE` → "MOTOR DRIVE"); port names in small text inside the box, no wire labels; unconnected ports shown greyed; arrows kept straight where possible; library icons drawn above the label.
+Simple style: label = `label` or the instance name with `_` → space (`MOTOR_DRIVE` → "MOTOR DRIVE"); port names in small text inside the box, no wire names (vector wires show only their range, `[7:0]`); `comment` as `Note: ...` below the label; unconnected ports shown greyed; arrows kept straight where possible; library icons drawn above the label.
 
 ## 9. Styles
 
 | Style | For | Look |
 |---|---|---|
 | `classic` (default) | system block diagrams | light grey blocks, instance name and type, port names, square pins, one signal name per wire |
-| `simple` | textbook / overview diagrams | boxes with a centred label, port names inside, arrows; no wire names |
+| `simple` | textbook / overview diagrams | boxes with a centred label, port names inside, arrows; no wire names, `[a:b]` on vector wires |
 | `schematic` | circuit / analog diagrams | classic drawn as a schematic: unfilled blocks, thin lines, round pins, net name at every block connection (range at the driver end) |
 | `rtl` | FPGA / RTL diagrams | classic plus a dashed top-level module frame with the diagram title, `>` clock mark on `in` ports named `clk`/`clock`/`*_clk`/`clk_*`, bit-width slash on vector wires, light accent fill |
 

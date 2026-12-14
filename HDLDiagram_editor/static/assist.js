@@ -266,13 +266,14 @@ const LAYOUT_SETTINGS = {
   direction: ["left-to-right", "right-to-left", "top-to-bottom", "bottom-to-top"],
   routing: ["orthogonal", "straight", "polyline"],
 };
-const HINT_KEYS = ["row", "column", "region", "size", "label", "position", "locked"];
+const HINT_KEYS = ["row", "column", "region", "size", "label", "comment", "position", "locked"];
 const HINT_VALUES = {
   region: ["left", "center", "right", "top", "middle", "bottom", "top-left", "top-right", "bottom-left", "bottom-right"],
   size: ["small", "medium", "large", "(200, 120)"],
   locked: ["true", "false"],
   position: ["(100, 100)", "auto"],
   label: ['""'],
+  comment: ['""'],
 };
 
 const item = (label, insert = label, detail = "") => ({ label, insert, detail });

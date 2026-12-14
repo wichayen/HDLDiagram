@@ -208,7 +208,7 @@ export function validate(d: Diagram): ValidationResult {
   for (const n of d.layout.nodes) {
     if (!instNames.has(n.instance)) {
       if (terminalSignals.has(n.instance)) {
-        if (n.column !== undefined || n.row !== undefined || n.region || n.size || n.label !== undefined) {
+        if (n.column !== undefined || n.row !== undefined || n.region || n.size || n.label !== undefined || n.comment !== undefined) {
           warn(`'${n.instance}' is a diagram port: only position applies to it.`, n.loc);
         }
         continue;

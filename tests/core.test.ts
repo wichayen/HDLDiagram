@@ -580,6 +580,36 @@ describe("layout and rendering", () => {
     assert.ok(((await h("a\\nb\\nc")) as any).shape.height > ((await h("a")) as any).shape.height);
   });
 
+  it("draws a comment inside the block, as 'Note: ...' in simple style", async () => {
+    const src = (style: string) => `diagram "T" is
+        component A is port ( o : out std_logic ); end component;
+        signal s : std_logic;
+      begin
+        U1 : A port map ( o => s );
+      end diagram;
+      layout is style : ${style}; U1 ( comment => "SPI\\n1 kHz" ); end layout;`;
+    for (const style of ["classic", "schematic", "rtl"]) {
+      const r = await render(src(style));
+      assert.match(r.svg!, /class="hdl-block-comment"[^>]*><tspan[^>]*>SPI<\/tspan><tspan[^>]*>1 kHz<\/tspan>/, style);
+    }
+    const r = await render(src("simple"));
+    assert.match(r.svg!, /class="hdl-simple-note"[^>]*><tspan[^>]*>Note: SPI<\/tspan><tspan[^>]*>1 kHz<\/tspan>/);
+  });
+
+  it("shows only the bit range on vector wires in simple style", async () => {
+    const r = await render(`diagram "T" is
+        component A is port ( o : out std_logic_vector(7 downto 0) ); end component;
+        component B is port ( i : in std_logic_vector(7 downto 0) ); end component;
+        signal data_bus : std_logic_vector(7 downto 0);
+      begin
+        U1 : A port map ( o => data_bus );
+        U2 : B port map ( i => data_bus );
+      end diagram;
+      layout is style : simple; end layout;`);
+    assert.match(r.svg!, /class="hdl-net-label"[^>]*>\[7:0\]</);
+    assert.doesNotMatch(r.svg!, />[^<]*data_bus/); // no visible signal name
+  });
+
   it("shows the label as the block title in classic, schematic and rtl", async () => {
     for (const style of ["classic", "schematic", "rtl"]) {
       const r = await render(`diagram "T" is

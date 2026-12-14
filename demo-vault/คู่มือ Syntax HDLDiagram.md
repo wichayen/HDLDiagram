@@ -449,6 +449,7 @@ end layout;
 | `row =>` | 1, 2, 3, ... | ลำดับภายในคอลัมน์ (1 = บนสุด ในไดอะแกรม left-to-right) |
 | `region =>` | `left`, `center`, `right`, `top`, `middle`, `bottom` หรือคู่ เช่น `top-left`, `bottom-right` | ตำแหน่งบนจอ: `left` = คอลัมน์แรก, `center` = คอลัมน์กลาง, `right` = คอลัมน์สุดท้าย, `top`/`bottom` = บน/ล่างสุดในคอลัมน์ |
 | `size =>` | `(W, H)` หรือ `small` / `medium` / `large` | ขนาด **ขั้นต่ำ** ถ้ามี port เยอะ กล่องจะขยายเองได้ |
+| `comment =>` | `"ข้อความ"` | หมายเหตุในกล่อง: classic, schematic, rtl แสดงตัวเอียงใต้หัว block, simple แสดงเป็น `Note: ข้อความ` ใต้ label ขึ้นบรรทัดใหม่ด้วย `\n` เช่น `U1 ( comment => "SPI master\n1 kHz" );` |
 
 กฎ:
 
@@ -480,7 +481,8 @@ end layout;
 ### Style `simple` *(Proposed)*
 
 - กล่องแสดงเพียง label กลางกล่อง: ใช้ `label` ถ้ากำหนด ไม่งั้นใช้ชื่อ instance โดยแปลง `_` เป็นช่องว่าง (`MOTOR_DRIVE` → "MOTOR DRIVE") ขึ้นบรรทัดใหม่ใน label ด้วย `\n` เช่น `U1 ( label => "N-EMB-120\nロードセル" );` (`label` ใช้กับ style อื่นด้วย: classic, schematic, rtl จะแสดงแทนชื่อ instance ที่หัว block โดยชื่อ component ยังอยู่ด้านล่าง)
-- แสดงชื่อ port ตัวเล็กด้านในขอบกล่อง ไม่แสดงป้ายชื่อสาย, port ที่ยังไม่ได้ต่อแสดงเป็นสีจาง
+- แสดงชื่อ port ตัวเล็กด้านในขอบกล่อง ไม่แสดงชื่อสาย แต่สายหลายบิต (`std_logic_vector`) แสดงขนาด เช่น `[7:0]`, port ที่ยังไม่ได้ต่อแสดงเป็นสีจาง
+- `comment` แสดงเป็น `Note: ...` ใต้ label
 - ปลั๊กอินพยายามจัดให้ลูกศรระหว่างกล่องเป็นเส้นตรง
 
 ดูตัวอย่างเต็มได้ที่โน้ต **Simple System Block Diagram**
@@ -492,7 +494,7 @@ end layout;
 | Style | ใช้กับ | หน้าตา |
 |---|---|---|
 | `classic` (ค่าเริ่มต้น) | System Block Diagram | block พื้นเทาอ่อน มีชื่อ instance ชนิด ชื่อ port, pin สี่เหลี่ยม, ชื่อสัญญาณ 1 จุดกลางสาย |
-| `simple` | ภาพรวม / แบบ textbook | กล่องมีข้อความกลางกล่อง และชื่อ port ตัวเล็กด้านในขอบกล่อง ไม่มีชื่อสาย |
+| `simple` | ภาพรวม / แบบ textbook | กล่องมีข้อความกลางกล่อง และชื่อ port ตัวเล็กด้านในขอบกล่อง ไม่มีชื่อสาย (สายหลายบิตแสดงขนาด `[a:b]`) |
 | `schematic` | Circuit / Analog Block Diagram | แบบ schematic: block ไม่มีพื้น เส้นบาง, pin เป็นจุดกลม, ชื่อ net ที่ปลายสายทุกจุดที่ต่อ block (ฝั่งต้นทางมีขนาด เช่น `[11:0]`, ฝั่งปลายทางมีแค่ชื่อ) |
 | `rtl` | FPGA / RTL Block Diagram | กรอบเส้นประรอบทั้ง diagram (top-level module) พร้อมชื่อ, port clock (`clk`, `clock`, `*_clk`, `clk_*` ที่เป็น `in`) มีเครื่องหมาย `>`, สาย vector มีขีดเฉียงบอกจำนวนบิต, block พื้นฟ้าอ่อน |
 

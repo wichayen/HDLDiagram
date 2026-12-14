@@ -29,6 +29,8 @@ export interface InstanceNodeGeom {
   label: string;
   /** Title of a classic / schematic / rtl block: the layout label, else the instance name. */
   title: string;
+  /** Layout comment shown inside the block ('Note: ...' in simple style). */
+  comment?: string;
 }
 
 /** What an attachment point does on its net: drives it, consumes it, or both (inout). */
@@ -294,10 +296,11 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
             label: displayLabel(rd, ri),
             neighbour: nbs ? (p: PortDecl) => nbs.get(portId(ri.inst.name, p.name)) : undefined,
             isBus: (p: PortDecl) => netBySignal.get(ri.connections.get(p.name) ?? "")?.signal.type.kind === "bus",
+            comment: displayComment(diagram, ri.inst.name),
           }
         : undefined;
       const size = sizeOf.get(ri.inst.name);
-      shapes.set(ri.inst.name, shapeFor(ri.comp, ri.inst.name, dir, sideOf(ri), rank, simple, size, displayTitle(diagram, ri.inst.name)));
+      shapes.set(ri.inst.name, shapeFor(ri.comp, ri.inst.name, dir, sideOf(ri), rank, simple, size, displayTitle(diagram, ri.inst.name), displayComment(diagram, ri.inst.name)));
     }
     prevOut = pass?.out;
     pass = await runPass(rd, shapes, sides, dir, placement, prevOut);
@@ -622,7 +625,7 @@ function finish(
       portAbs.set(portId(ri.inst.name, pp.port.name), { p: abs, side: pp.side });
       return { ...pp, ax: abs.x, ay: abs.y, connected: ri.connections.has(pp.port.name) };
     });
-    nodes.push({ kind: "instance", id: ri.inst.name, x: at.x, y: at.y, shape: s, ri, ports, label: displayLabel(rd, ri), title: displayTitle(diagram, ri.inst.name) });
+    nodes.push({ kind: "instance", id: ri.inst.name, x: at.x, y: at.y, shape: s, ri, ports, label: displayLabel(rd, ri), title: displayTitle(diagram, ri.inst.name), comment: displayComment(diagram, ri.inst.name) });
   }
   // Wires of each terminal (ELK edges), to place terminals next to the block they connect to.
   const termEdges = new Map<string, string[]>();
@@ -822,6 +825,11 @@ function finish(
 /** Title of a classic / schematic / rtl block: the layout label if given, else the instance name. */
 function displayTitle(diagram: ResolvedDiagram["diagram"], inst: string): string {
   return diagram.layout.nodes.find((n) => n.instance === inst)?.label ?? inst;
+}
+
+/** The layout comment of an instance, if any. */
+function displayComment(diagram: ResolvedDiagram["diagram"], inst: string): string | undefined {
+  return diagram.layout.nodes.find((n) => n.instance === inst)?.comment;
 }
 
 export function displayLabel(rd: ResolvedDiagram, ri: ResolvedInstance): string {

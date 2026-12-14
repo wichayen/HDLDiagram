@@ -9,6 +9,12 @@ export const ROW = 22; // vertical pitch between ports on a block
 export const HEADER = 42; // block header height (instance + component name)
 const HEADER_BASE = HEADER;
 export const TITLE_LINE_H = 15; // line height of a 13px block title
+export const COMMENT_LINE_H = 13; // line height of an 11px block comment
+export const NOTE_LINE_H = 15; // line height of a 12px simple-style note
+export const NOTE_FONT_W = 7.2; // approx. width of a 12px sans-serif character
+
+/** Lines of a simple-style note: 'Note: ' before the first. */
+export const noteLines = (comment: string): string[] => comment.split("\n").map((l, i) => (i ? l : `Note: ${l}`));
 
 /**
  * Approximate drawn width: Thai vowel and tone marks above or below take no room;
@@ -151,10 +157,17 @@ function simpleBlock(
   minSize?: { w: number; h: number },
   icon?: { w: number; h: number },
   isBus?: (p: PortDecl) => boolean,
+  comment?: string,
 ): NodeShape {
   const lines = label.split("\n");
-  const textW = Math.max(...lines.map((l) => textWidth(l, SIMPLE_FONT_W)), icon?.w ?? 0);
-  const extraH = (lines.length - 1) * SIMPLE_LINE_H; // label lines after the first
+  const notes = comment ? noteLines(comment) : [];
+  const textW = Math.max(
+    ...lines.map((l) => textWidth(l, SIMPLE_FONT_W)),
+    ...notes.map((l) => textWidth(l, NOTE_FONT_W)),
+    icon?.w ?? 0,
+  );
+  // Label lines after the first, then the note below the label.
+  const extraH = (lines.length - 1) * SIMPLE_LINE_H + (notes.length ? 4 + notes.length * NOTE_LINE_H : 0);
 
   /**
    * Group consecutive ports by neighbour and compute each group's centre along the side.
@@ -241,11 +254,15 @@ export function shapeFor(
     neighbour?: (p: PortDecl) => Neighbour | undefined;
     /** Whether the signal on an `any` port is a bus (sets its pitch). */
     isBus?: (p: PortDecl) => boolean;
+    /** Note shown below the label. */
+    comment?: string;
   },
   /** Minimum block size from `layout { X { size: ... } }`. */
   minSize?: { w: number; h: number },
   /** Block title: the layout `label` (lines split at '\n'), else the instance name. */
   title: string = instanceName,
+  /** Layout comment, shown inside the block below the header (and below the icon). */
+  comment?: string,
 ): NodeShape {
   // Every component is a rectangular block; library symbols appear as an icon inside it.
   const kind = iconOf(comp);
@@ -262,7 +279,13 @@ export function shapeFor(
     }
   }
 
-  if (simple) return { ...simpleBlock(bySide, simple.label, simple.neighbour, minSize, icon, simple.isBus), icon };
+  if (simple) return { ...simpleBlock(bySide, simple.label, simple.neighbour, minSize, icon, simple.isBus, simple.comment), icon };
+
+  const commentLines = comment ? comment.split("\n") : [];
+  const commentW = Math.max(0, ...commentLines.map((l) => textWidth(l)));
+  const commentH = commentLines.length * COMMENT_LINE_H;
+  /** Icon and comment stacked in the body. */
+  const contentH = (icon ? icon.h : 0) + (icon && commentH ? 6 : 0) + commentH;
 
   const titleLines = title.split("\n");
   const titleW = Math.max(...titleLines.map((l) => textWidth(l, TITLE_W)), textWidth(comp.name)) + 24;
@@ -277,16 +300,16 @@ export function shapeFor(
   const bottom = bySide.SOUTH.length ? SIDE_BAND : 0;
   if (horizontal || bySide.NORTH.length + bySide.SOUTH.length === 0) {
     // The icon sits between the west and east port labels, below the header.
-    const iconW = icon ? icon.w + 20 : 0;
+    const iconW = Math.max(icon ? icon.w + 20 : 0, commentW ? commentW + 20 : 0);
     width = Math.max(120, titleW, maxLabel(bySide.WEST) + maxLabel(bySide.EAST) + 40 + iconW);
     const rows = Math.max(bySide.WEST.length, bySide.EAST.length, 1);
-    height = top + bottom + Math.max(HEADER + rows * ROW + 8, icon ? HEADER + icon.h + 14 : 0);
+    height = top + bottom + Math.max(HEADER + rows * ROW + 8, contentH ? HEADER + contentH + 14 : 0);
   } else {
     const cols = Math.max(bySide.NORTH.length, bySide.SOUTH.length, 1);
     const colW = Math.max(56, maxLabel([...bySide.NORTH, ...bySide.SOUTH]) + 16);
-    width = Math.max(120, titleW, cols * colW, icon ? icon.w + 24 : 0);
-    // Title and icon are stacked in the middle, between the north and south port labels.
-    height = HEADER + 2 * 28 + (icon ? icon.h + 8 : 0);
+    width = Math.max(120, titleW, cols * colW, icon ? icon.w + 24 : 0, commentW + 24);
+    // Title, icon and comment are stacked in the middle, between the north and south port labels.
+    height = HEADER + 2 * 28 + (icon ? icon.h + 8 : 0) + (commentH ? commentH + 6 : 0);
   }
   // Also make room for any vertical ports on a mostly-horizontal block.
   const vCols = Math.max(bySide.NORTH.length, bySide.SOUTH.length);

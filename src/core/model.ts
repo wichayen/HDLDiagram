@@ -124,6 +124,8 @@ export interface LayoutNodeSpec {
   locked: boolean;
   /** Display text overriding the instance name (presentation only). */
   label?: string;
+  /** Note shown inside the block ('Note: ...' in simple style); '\n' starts a new line. */
+  comment?: string;
   /** Coarse placement along the flow direction (1 = first). Orders nodes; gaps are ignored. */
   column?: number;
   /** Order within a column, across the flow (1 = first, i.e. top in left-to-right). */
