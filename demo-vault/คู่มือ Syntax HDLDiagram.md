@@ -400,10 +400,31 @@ end layout;
 
 ## 8. Layout
 
-เขียนต่อจาก `end diagram;` (หรือในส่วนประกาศก่อน `begin` ก็ได้) มี 2 แบบในบล็อกเดียวกัน:
+เขียนต่อจาก `end diagram;` (หรือในส่วนประกาศก่อน `begin` ก็ได้) มี 3 แบบในบล็อกเดียวกัน:
 
 - **ค่าของทั้งไดอะแกรม**: `ชื่อ : ค่า;`
 - **ค่าราย instance**: `ชื่อinstance ( ชื่อ => ค่า, ... );` (เขียนเหมือน port map)
+- **ค่าราย port**: `ชื่อinstance.ชื่อport ( side => ค่า );`
+
+#### สรุป setting ทั้งหมด
+
+| ระดับ | Setting | ค่า | ค่าเริ่มต้น | ความหมาย |
+|---|---|---|---|---|
+| ไดอะแกรม | `style :` | `classic`, `simple`, `schematic`, `rtl` | `classic` | หน้าตาของไดอะแกรม (หัวข้อ 9) |
+| ไดอะแกรม | `mode :` | `auto`, `hybrid`, `manual` | `hybrid` | `auto` ไม่สนใจ `position`, `hybrid`/`manual` ใช้ `position` ที่กำหนด |
+| ไดอะแกรม | `direction :` | `left-to-right`, `right-to-left`, `top-to-bottom`, `bottom-to-top` | `left-to-right` | ทิศการไหลหลัก |
+| ไดอะแกรม | `routing :` | `orthogonal`, `straight`, `polyline` | `orthogonal` | วิธีเดินสาย |
+| instance | `column =>` | `1`, `2`, `3`, ... | อัตโนมัติ | คอลัมน์ตามทิศการไหล |
+| instance | `row =>` | `1`, `2`, `3`, ... | อัตโนมัติ | ลำดับภายในคอลัมน์ |
+| instance | `region =>` | `left`, `center`, `right`, `top`, `middle`, `bottom`, `top-left`, ... | อัตโนมัติ | ตำแหน่งคร่าว ๆ บนจอ |
+| instance | `size =>` | `(W, H)`, `small`, `medium`, `large` | พอดีเนื้อหา | ขนาดขั้นต่ำของกล่อง |
+| instance | `position =>` | `(x, y)`, `auto` | `auto` | พิกัดมุมบนซ้าย (pixel) ใช้ใน mode `hybrid`/`manual` |
+| instance | `locked =>` | `true`, `false` | `false` | สำรองไว้: อ่านค่าได้ แต่ตอนนี้ยังไม่มีผลกับการวาดหรือการลากใน editor |
+| instance | `label =>` | `"ข้อความ"` (`\n` ขึ้นบรรทัดใหม่) | ชื่อ instance | ชื่อที่แสดงในกล่อง: simple กลางกล่อง, style อื่นที่หัว block |
+| instance | `comment =>` | `"ข้อความ"` (`\n` ขึ้นบรรทัดใหม่) | ไม่มี | หมายเหตุในกล่อง: ตัวเอียงใต้หัว block, simple เป็น `Note: ...` |
+| ขาเข้า/ออกของ diagram | `position =>` | `(x, y)` | ข้าง port ที่ต่อ | ตำแหน่งกล่องชื่อสัญญาณที่ขอบ (ใช้ชื่อสัญญาณแทนชื่อ instance) |
+| port | `side =>` | `top`, `bottom`, `left`, `right` | ตามทิศของ port | ย้าย port ไปขอบที่กำหนด |
+
 
 ```vhdl
 layout is
