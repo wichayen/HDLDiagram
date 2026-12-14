@@ -1,5 +1,5 @@
 // SVG renderer: LayoutResult -> SVG markup string (spec §7).
-import { HEADER, NodeShape, SIMPLE_LINE_H, SIMPLE_NAME_ROW, SYMBOL_SIZE, Side, textWidth } from "./geometry";
+import { HEADER as HEADER_DEFAULT, NodeShape, SIMPLE_LINE_H, TITLE_LINE_H, SIMPLE_NAME_ROW, SYMBOL_SIZE, Side, textWidth } from "./geometry";
 import { EndRole, InstanceNodeGeom, LayoutResult, NetGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
 import { DiagramStyle, PortDecl, SymbolKind, TypeRef } from "./model";
 import { placeNetLabels } from "./labels";
@@ -359,6 +359,10 @@ function renderInstance(n: InstanceNodeGeom, style: DiagramStyle): string {
 
 function renderBlock(n: InstanceNodeGeom, style: DiagramStyle = "classic"): string {
   const { width: w, height: h } = n.shape;
+  const HEADER = n.shape.header ?? HEADER_DEFAULT;
+  // Title: the layout label (several lines at '\n') or the instance name; the type below it.
+  const titleLines = n.title.split("\n");
+  const extra = (titleLines.length - 1) * TITLE_LINE_H;
   const o: string[] = [];
   const builtin = n.ri.comp.builtin;
   o.push(`<rect class="hdl-block" x="0" y="0" width="${f(w)}" height="${f(h)}" rx="2"/>`);
@@ -368,10 +372,10 @@ function renderBlock(n: InstanceNodeGeom, style: DiagramStyle = "classic"): stri
   const icon = n.shape.icon;
   const top = ht ?? 0;
   const bottom = ht !== undefined && n.ports.some((p) => p.side === "SOUTH") ? 18 : 0;
-  const titleY = hasNorth ? h / 2 - 6 - (icon ? icon.h / 2 + 4 : 0) : top + 18;
+  const titleY = hasNorth ? h / 2 - 6 - (icon ? icon.h / 2 + 4 : 0) - extra / 2 : top + 18;
   if (icon) {
     if (hasNorth) {
-      o.push(renderIcon(icon, w / 2, titleY + 23 + icon.h / 2));
+      o.push(renderIcon(icon, w / 2, titleY + extra + 23 + icon.h / 2));
     } else {
       // Centre the icon in the space left between the west and east port labels.
       const labelW = (s: Side) =>
@@ -389,9 +393,13 @@ function renderBlock(n: InstanceNodeGeom, style: DiagramStyle = "classic"): stri
   if (n.ri.comp.name === "fpga") {
     o.push(`<rect class="hdl-fpga-inner" x="4" y="4" width="${f(w - 8)}" height="${f(h - 8)}" rx="1"/>`);
   }
-  o.push(`<text class="hdl-inst-name" x="${f(w / 2)}" y="${f(titleY)}" text-anchor="middle">${esc(n.id)}</text>`);
+  const title =
+    titleLines.length > 1
+      ? titleLines.map((l, i) => `<tspan x="${f(w / 2)}" dy="${i ? TITLE_LINE_H : 0}">${esc(l)}</tspan>`).join("")
+      : esc(n.title);
+  o.push(`<text class="hdl-inst-name" x="${f(w / 2)}" y="${f(titleY)}" text-anchor="middle">${title}</text>`);
   o.push(
-    `<text class="hdl-comp-name" x="${f(w / 2)}" y="${f(titleY + 15)}" text-anchor="middle">${esc(n.ri.comp.name)}</text>`,
+    `<text class="hdl-comp-name" x="${f(w / 2)}" y="${f(titleY + extra + 15)}" text-anchor="middle">${esc(n.ri.comp.name)}</text>`,
   );
 
   for (const p of n.ports) {

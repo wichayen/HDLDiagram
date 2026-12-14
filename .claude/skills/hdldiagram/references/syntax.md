@@ -157,7 +157,7 @@ Per-instance keys:
 
 | Key | Values | Meaning |
 |---|---|---|
-| `label` | `"text"` | box label (simple style shows it centred); `\n` starts a new line: `"N-EMB-120\nロードセル"` |
+| `label` | `"text"` | box label: centred in simple style, the bold title (in place of the instance name, type below) in classic, schematic and rtl; `\n` starts a new line: `"N-EMB-120\nロードセル"` |
 | `column` | 1, 2, 3… | column along the flow (1 = first) |
 | `row` | 1, 2, 3… | order within the column (1 = top in left-to-right) |
 | `region` | `left`/`center`/`right` and/or `top`/`middle`/`bottom`, e.g. `top-left` | screen position: left = first column, right = last, top/bottom = ends of the column |

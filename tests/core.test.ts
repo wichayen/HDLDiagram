@@ -580,6 +580,20 @@ describe("layout and rendering", () => {
     assert.ok(((await h("a\\nb\\nc")) as any).shape.height > ((await h("a")) as any).shape.height);
   });
 
+  it("shows the label as the block title in classic, schematic and rtl", async () => {
+    for (const style of ["classic", "schematic", "rtl"]) {
+      const r = await render(`diagram "T" is
+        component A is port ( o : out std_logic ); end component;
+        signal s : std_logic;
+      begin
+        U1 : A port map ( o => s );
+      end diagram;
+      layout is style : ${style}; U1 ( label => "MCU\\nロードセル" ); end layout;`);
+      assert.match(r.svg!, /class="hdl-inst-name"[^>]*><tspan[^>]*>MCU<\/tspan><tspan[^>]*>ロードセル<\/tspan>/, style);
+      assert.match(r.svg!, /class="hdl-comp-name"[^>]*>A</, style);
+    }
+  });
+
   it("parses column, row, size and region", () => {
     const { diagram, diagnostics } = parse(
       placed(`C ( column => 2, row => 1, size => (200, 120) ); X ( region => top-right ); Y ( size => large );`),

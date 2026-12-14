@@ -27,6 +27,8 @@ export interface InstanceNodeGeom {
   ports: AbsPort[];
   /** Display label (style: simple); instance name with underscores as spaces unless overridden. */
   label: string;
+  /** Title of a classic / schematic / rtl block: the layout label, else the instance name. */
+  title: string;
 }
 
 /** What an attachment point does on its net: drives it, consumes it, or both (inout). */
@@ -295,7 +297,7 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
           }
         : undefined;
       const size = sizeOf.get(ri.inst.name);
-      shapes.set(ri.inst.name, shapeFor(ri.comp, ri.inst.name, dir, sideOf(ri), rank, simple, size));
+      shapes.set(ri.inst.name, shapeFor(ri.comp, ri.inst.name, dir, sideOf(ri), rank, simple, size, displayTitle(diagram, ri.inst.name)));
     }
     prevOut = pass?.out;
     pass = await runPass(rd, shapes, sides, dir, placement, prevOut);
@@ -620,7 +622,7 @@ function finish(
       portAbs.set(portId(ri.inst.name, pp.port.name), { p: abs, side: pp.side });
       return { ...pp, ax: abs.x, ay: abs.y, connected: ri.connections.has(pp.port.name) };
     });
-    nodes.push({ kind: "instance", id: ri.inst.name, x: at.x, y: at.y, shape: s, ri, ports, label: displayLabel(rd, ri) });
+    nodes.push({ kind: "instance", id: ri.inst.name, x: at.x, y: at.y, shape: s, ri, ports, label: displayLabel(rd, ri), title: displayTitle(diagram, ri.inst.name) });
   }
   // Wires of each terminal (ELK edges), to place terminals next to the block they connect to.
   const termEdges = new Map<string, string[]>();
@@ -817,6 +819,11 @@ function finish(
 }
 
 /** Label from `layout { X { label: "..." } }`, else the instance name with `_` shown as spaces. */
+/** Title of a classic / schematic / rtl block: the layout label if given, else the instance name. */
+function displayTitle(diagram: ResolvedDiagram["diagram"], inst: string): string {
+  return diagram.layout.nodes.find((n) => n.instance === inst)?.label ?? inst;
+}
+
 export function displayLabel(rd: ResolvedDiagram, ri: ResolvedInstance): string {
   const spec = rd.diagram.layout.nodes.find((n) => n.instance === ri.inst.name);
   return spec?.label ?? ri.inst.name.replace(/_/g, " ");

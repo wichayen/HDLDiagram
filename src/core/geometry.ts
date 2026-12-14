@@ -7,6 +7,8 @@ export const FONT_W = 7.2; // approx. width of a 12px monospace character
 export const TITLE_W = 8.0; // approx. width of a 13px bold monospace character
 export const ROW = 22; // vertical pitch between ports on a block
 export const HEADER = 42; // block header height (instance + component name)
+const HEADER_BASE = HEADER;
+export const TITLE_LINE_H = 15; // line height of a 13px block title
 
 /**
  * Approximate drawn width: Thai vowel and tone marks above or below take no room;
@@ -54,6 +56,8 @@ export interface NodeShape {
    * names, 0 without). Unset when ports are mainly top and bottom (title in the middle).
    */
   headerTop?: number;
+  /** Header height of a classic block (taller for a label of several lines); HEADER if unset. */
+  header?: number;
 }
 
 const ICON_MAX_W = 56;
@@ -240,6 +244,8 @@ export function shapeFor(
   },
   /** Minimum block size from `layout { X { size: ... } }`. */
   minSize?: { w: number; h: number },
+  /** Block title: the layout `label` (lines split at '\n'), else the instance name. */
+  title: string = instanceName,
 ): NodeShape {
   // Every component is a rectangular block; library symbols appear as an icon inside it.
   const kind = iconOf(comp);
@@ -258,7 +264,9 @@ export function shapeFor(
 
   if (simple) return { ...simpleBlock(bySide, simple.label, simple.neighbour, minSize, icon, simple.isBus), icon };
 
-  const titleW = Math.max(textWidth(instanceName, TITLE_W), textWidth(comp.name)) + 24;
+  const titleLines = title.split("\n");
+  const titleW = Math.max(...titleLines.map((l) => textWidth(l, TITLE_W)), textWidth(comp.name)) + 24;
+  const HEADER = HEADER_BASE + (titleLines.length - 1) * TITLE_LINE_H;
   const maxLabel = (ps: PortDecl[]) => Math.max(0, ...ps.map((p) => textWidth(p.name)));
   const horizontal = bySide.WEST.length + bySide.EAST.length >= bySide.NORTH.length + bySide.SOUTH.length;
 
@@ -308,5 +316,5 @@ export function shapeFor(
     placeH(bySide.NORTH, "NORTH", 0);
     placeH(bySide.SOUTH, "SOUTH", height);
   }
-  return { symbol: "block", width, height, ports, icon, headerTop: vertical ? undefined : top };
+  return { symbol: "block", width, height, ports, icon, headerTop: vertical ? undefined : top, header: HEADER };
 }
