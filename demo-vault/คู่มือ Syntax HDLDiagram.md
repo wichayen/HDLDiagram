@@ -456,6 +456,7 @@ end layout;
 - ถ้ามี `position` (ในโหมด hybrid/manual) จะใช้ `position` แทน column/row/region
 - `size` ใช้ได้กับทุก block รวมถึง block ที่มี icon
 - `region` คิดตามจอ เช่น `left` จะเป็นด้านซ้ายเสมอ แม้ direction เป็น `right-to-left`
+- instance เดียวเขียนได้หลายบรรทัด เช่น `U1 ( position => (0, 0) );` กับ `U1 ( label => "ชื่อ" );` ค่าจะรวมกัน ถ้าซ้ำ key ใช้บรรทัดหลังสุด
 
 ดูตัวอย่างเปรียบเทียบได้ที่โน้ต **Layout Placement**
 

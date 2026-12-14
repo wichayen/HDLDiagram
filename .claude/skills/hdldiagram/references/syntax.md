@@ -169,6 +169,8 @@ Port sides: `INST.PORT ( side => top | bottom | left | right );` puts one port o
 
 Diagram ports (the named terminals drawn for signals with one connection, or with consumers only) take a `position` by signal name: `filtered ( position => (500, 120) );`. No other key applies to them. Without one, a terminal follows its block when that block has a `position`. A terminal given a position connects on the side facing its blocks (placed right of them, it points back at them).
 
+An instance may have several lines (`U1 ( position => (0, 0) );` and `U1 ( label => "Text" );`): their keys add up, and a later value replaces an earlier one.
+
 Rules: `column`/`row` override the matching part of `region`; `position` overrides column/row/region (warning); `region` is screen-based (left stays left even for right-to-left); pairs like `(W, H)` need parentheses.
 
 Simple style: label = `label` or the instance name with `_` → space (`MOTOR_DRIVE` → "MOTOR DRIVE"); port names in small text inside the box, no wire labels; unconnected ports shown greyed; arrows kept straight where possible; library icons drawn above the label.

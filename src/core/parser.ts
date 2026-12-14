@@ -408,7 +408,19 @@ class Parser {
           this.next();
           layout.ports.push(this.parsePortSide(key));
         } else if (this.isPunct("(")) {
-          layout.nodes.push(this.parseNodeAssocs(key));
+          const spec = this.parseNodeAssocs(key);
+          // Several lines for one instance (position on one, label on another) add up;
+          // a later value replaces an earlier one.
+          const prev = layout.nodes.find((n) => n.instance === spec.instance);
+          if (prev) {
+            if (spec.position !== "auto") prev.position = spec.position;
+            if (spec.locked) prev.locked = true;
+            if (spec.label !== undefined) prev.label = spec.label;
+            if (spec.column !== undefined) prev.column = spec.column;
+            if (spec.row !== undefined) prev.row = spec.row;
+            if (spec.region !== undefined) prev.region = spec.region;
+            if (spec.size !== undefined) prev.size = spec.size;
+          } else layout.nodes.push(spec);
         } else if (this.isPunct(":")) {
           this.next();
           this.parseLayoutSetting(layout, key);

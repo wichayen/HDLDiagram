@@ -541,6 +541,27 @@ describe("layout and rendering", () => {
     assert.match(r.svg!, /data-port="เข้า"/);
   });
 
+  it("adds up several layout lines for one instance (the last value wins)", () => {
+    const src = `diagram "T" is
+      component A is port ( o : out std_logic ); end component;
+      signal s : std_logic;
+    begin
+      U-1 : A port map ( o => s );
+    end diagram;
+    layout is
+      U-1 ( position => (110, 160) );
+      U-1 ( label => "ロードセル", size => small );
+      U-1 ( position => (200, 160) );
+    end layout;`;
+    const { diagram, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0);
+    assert.equal(diagram!.layout.nodes.length, 1);
+    const n = diagram!.layout.nodes[0];
+    assert.deepEqual(n.position, { x: 200, y: 160 });
+    assert.equal(n.label, "ロードセル");
+    assert.ok(n.size);
+  });
+
   it("parses column, row, size and region", () => {
     const { diagram, diagnostics } = parse(
       placed(`C ( column => 2, row => 1, size => (200, 120) ); X ( region => top-right ); Y ( size => large );`),

@@ -56,14 +56,34 @@
     return m ? m[1].toLowerCase() : null;
   }
 
-  /** The hint statement 'INST ( ... );' in the layout block: offsets and its key => value pairs. */
-  function findHint(text, inst) {
+  /**
+   * The hint statement 'INST ( ... );' in the layout block: offsets and its key => value pairs.
+   * An instance may have several lines (values add up, the last one wins): with `key`, the last
+   * line that sets it, else the first line.
+   */
+  function findHint(text, inst, key) {
+    const all = findHints(text, inst);
+    if (key) {
+      const withKey = all.filter((h) => h.pairs.some(([k]) => k === key));
+      if (withKey.length) return withKey[withKey.length - 1];
+    }
+    return all[0] ?? null;
+  }
+
+  function findHints(text, inst) {
     const b = layoutBlock(text);
-    if (!b) return null;
+    if (!b) return [];
     const re = new RegExp(`^[ \\t]*${inst.replace(/[-]/g, "\\-")}\\s*\\(`, "gm");
     re.lastIndex = b.bodyStart;
-    const m = re.exec(text);
-    if (!m || m.index > b.endStart) return null;
+    const out = [];
+    for (let m = re.exec(text); m && m.index < b.endStart; m = re.exec(text)) {
+      const h = readHint(text, m);
+      if (h) out.push(h);
+    }
+    return out;
+  }
+
+  function readHint(text, m) {
     // Scan to the matching ')' then ';'.
     let i = m.index + m[0].length;
     let depth = 1;
@@ -91,9 +111,9 @@
   }
 
   /** Change one instance's hint; `update(pairs)` returns the new pairs (empty = remove the line). */
-  function editHint(text, inst, update) {
+  function editHint(text, inst, update, key) {
     text = withLayout(text);
-    const h = findHint(text, inst);
+    const h = findHint(text, inst, key);
     const pairs = update(h ? h.pairs.slice() : []);
     const stmt = pairs.length ? `${inst} ( ${pairs.map(([k, v]) => `${k} => ${v}`).join(", ")} );` : "";
     if (h) {
@@ -116,14 +136,18 @@
       // A position replaces the placement hints (they would be ignored, with a warning).
       const kept = pairs.filter(([k]) => !["position", "row", "column", "region"].includes(k));
       return [["position", `(${x}, ${y})`], ...kept];
-    });
+    }, "position");
     // Positions are ignored in 'mode : auto'.
     if (getSetting(t, "mode") === "auto") t = setSetting(t, "mode", "hybrid");
     return t;
   }
 
   function clearPosition(text, inst) {
-    return editHint(text, inst, (pairs) => pairs.filter(([k]) => k !== "position" && k !== "locked"));
+    // From every line of the instance (each edit drops one).
+    for (let guard = 0; guard < 50 && findHint(text, inst, "position")?.pairs.some(([k]) => k === "position"); guard++) {
+      text = editHint(text, inst, (pairs) => pairs.filter(([k]) => k !== "position" && k !== "locked"), "position");
+    }
+    return text;
   }
 
   function clearAllPositions(text) {
