@@ -469,7 +469,7 @@ async function exportHtml() {
     `<title>${escHtml(name)}</title>`,
     `<style>${css}${EXPORT_CSS}</style>`,
     "</head>",
-    `<body class="theme-${isDark() ? "dark" : "light"}">`,
+    `<body class="theme-${isDark() ? "dark" : "light"}${flag(MONO, true) ? " mono-text" : ""}">`,
     '<div class="export-layout">',
     '<div class="export-page">',
     `<div class="inline-title">${escHtml(name)}</div>`,
@@ -928,9 +928,11 @@ function setReadable(on: boolean) {
   body.classList.toggle("readable-line-width", on);
   view.requestMeasure();
 }
+// Its own setting name: on by default, also where an older version saved it as off.
+const MONO = "font-mono";
 /** Monospace font for the note text (every character the same width, so columns line up). */
 function setMono(on: boolean) {
-  settings.set("mono", on ? "1" : "0");
+  settings.set(MONO, on ? "1" : "0");
   body.classList.toggle("mono-text", on);
   $("btn-mono").classList.toggle("is-active", on);
   view.requestMeasure();
@@ -978,7 +980,7 @@ const commands: Command[] = [
   { id: "source", name: "Toggle Live Preview / Source mode", run: () => setSource(!flag("source", false)), checked: () => flag("source", false) },
   { id: "lines", name: "Show line numbers", run: () => setNumbers(!flag("lines", false)), checked: () => flag("lines", false) },
   { id: "readable", name: "Readable line length", run: () => setReadable(!flag("readable", false)), checked: () => flag("readable", false) },
-  { id: "mono", name: "Monospace font", run: () => setMono(!flag("mono", true)), checked: () => flag("mono", true) },
+  { id: "mono", name: "Monospace font", run: () => setMono(!flag(MONO, true)), checked: () => flag(MONO, true) },
   { id: "outline", name: "Show outline", keys: "Ctrl+Shift+O", run: () => setOutline(!outlineOpen()), checked: () => outlineOpen() },
   { id: "reload", name: "Reload from disk", keys: "Ctrl+R", run: () => void reload() },
   { id: "reset-widths", name: "Reset column widths of the table at the cursor", run: resetTableWidths },
@@ -1148,7 +1150,7 @@ function setupChrome() {
   $("btn-more").innerHTML = ICON.more;
   $("btn-outline").innerHTML = ICON.outline;
   $("btn-mono").innerHTML = ICON.mono;
-  $("btn-mono").addEventListener("click", () => setMono(!flag("mono", true)));
+  $("btn-mono").addEventListener("click", () => setMono(!flag(MONO, true)));
   $("btn-number").innerHTML = ICON.number;
   buildFormatBar();
   setupPaneResize();
@@ -1214,7 +1216,7 @@ async function start() {
   const theme = settings.get("theme", "");
   setTheme(theme ? theme === "dark" : !matchMedia("(prefers-color-scheme: light)").matches);
   setReadable(flag("readable", false));
-  setMono(flag("mono", true));
+  setMono(flag(MONO, true));
   $("outline-pane").hidden = !flag("outline", false);
   $("btn-outline").classList.toggle("is-active", outlineOpen());
   body.classList.toggle("source-mode", flag("source", false));

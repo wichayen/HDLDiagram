@@ -190,10 +190,11 @@ body.mode-reading .format-bar { display: none; }
 .fmt-sep { width: 1px; height: 18px; margin: 0 6px; background: var(--background-modifier-border); }
 .view-content { flex: 1; overflow-y: auto; overflow-x: hidden; position: relative; }
 .sizer { padding: 0 clamp(16px, 5vw, 56px) 0; min-height: 100%; }
-/* ⋮ → Monospace font: the note text in a fixed-width font. BIZ UDGothic (Windows 10 and later) and
-   MS Gothic draw Latin letters half as wide as Japanese ones, so mixed lines line up too.
-   The app's own labels (header, toolbar, status bar) keep --font-interface. */
-body.mono-text { --font-text: "BIZ UDGothic", "MS Gothic", "Cascadia Mono", Consolas, "Leelawadee UI", monospace; }
+/* ⋮ → Monospace font (T button): the note text in a fixed-width font, the one Windows uses for
+   code (Cascadia Mono on Windows 11, Consolas on Windows 10). Japanese falls back to BIZ UDGothic,
+   so a Japanese character is close to, not exactly, two letters wide. The app's own labels
+   (header, toolbar, status bar) keep --font-interface. */
+body.mono-text { --font-text: "Cascadia Mono", Consolas, "BIZ UDGothic", "MS Gothic", "Leelawadee UI", monospace; }
 body.readable-line-width .sizer { max-width: calc(var(--file-line-width) + 2 * clamp(16px, 5vw, 56px)); margin: 0 auto; }
 
 .inline-title {
