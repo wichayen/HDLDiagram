@@ -928,6 +928,12 @@ function setReadable(on: boolean) {
   body.classList.toggle("readable-line-width", on);
   view.requestMeasure();
 }
+/** Monospace font for the note text (every character the same width, so columns line up). */
+function setMono(on: boolean) {
+  settings.set("mono", on ? "1" : "0");
+  body.classList.toggle("mono-text", on);
+  view.requestMeasure();
+}
 function setTheme(dark: boolean) {
   settings.set("theme", dark ? "dark" : "light");
   body.classList.toggle("theme-dark", dark);
@@ -971,6 +977,7 @@ const commands: Command[] = [
   { id: "source", name: "Toggle Live Preview / Source mode", run: () => setSource(!flag("source", false)), checked: () => flag("source", false) },
   { id: "lines", name: "Show line numbers", run: () => setNumbers(!flag("lines", false)), checked: () => flag("lines", false) },
   { id: "readable", name: "Readable line length", run: () => setReadable(!flag("readable", false)), checked: () => flag("readable", false) },
+  { id: "mono", name: "Monospace font", run: () => setMono(!flag("mono", false)), checked: () => flag("mono", false) },
   { id: "outline", name: "Show outline", keys: "Ctrl+Shift+O", run: () => setOutline(!outlineOpen()), checked: () => outlineOpen() },
   { id: "reload", name: "Reload from disk", keys: "Ctrl+R", run: () => void reload() },
   { id: "reset-widths", name: "Reset column widths of the table at the cursor", run: resetTableWidths },
@@ -1153,7 +1160,7 @@ function setupChrome() {
   $("outline-close").addEventListener("click", () => setOutline(false));
   $("btn-mode").addEventListener("click", toggleMode);
   $("btn-more").addEventListener("click", (e) =>
-    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "formatbar", "number", "unnumber", "-", "reload", "source", "lines", "readable", "-", "save", "autosave", "open", "save-as", "html", "pdf", "-", "theme", "search"]),
+    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "formatbar", "number", "unnumber", "-", "reload", "source", "lines", "readable", "mono", "-", "save", "autosave", "open", "save-as", "html", "pdf", "-", "theme", "search"]),
   );
   // Click below the end of the note: put the cursor at the end, as Obsidian does.
   $("view-content").addEventListener("mousedown", (e) => {
@@ -1203,6 +1210,7 @@ async function start() {
   const theme = settings.get("theme", "");
   setTheme(theme ? theme === "dark" : !matchMedia("(prefers-color-scheme: light)").matches);
   setReadable(flag("readable", false));
+  setMono(flag("mono", false));
   $("outline-pane").hidden = !flag("outline", false);
   $("btn-outline").classList.toggle("is-active", outlineOpen());
   body.classList.toggle("source-mode", flag("source", false));
