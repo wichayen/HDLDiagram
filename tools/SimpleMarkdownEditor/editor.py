@@ -85,7 +85,10 @@ from tkinter import filedialog
 mode, initial, initialdir = sys.argv[1], sys.argv[2], sys.argv[3]
 root = tk.Tk(); root.withdraw(); root.attributes("-topmost", True)
 types = [("Markdown", "*.md *.markdown"), ("Text", "*.txt"), ("All files", "*.*")]
-if mode == "open":
+if mode == "export":
+    p = filedialog.asksaveasfilename(parent=root, title="Export as HTML", filetypes=[("HTML", "*.html *.htm"), ("All files", "*.*")],
+                                     initialdir=initialdir or None, initialfile=initial or "note.html", defaultextension=".html")
+elif mode == "open":
     p = filedialog.askopenfilename(parent=root, title="Open", filetypes=types, initialdir=initialdir or None)
 else:
     p = filedialog.asksaveasfilename(parent=root, title="Save as", filetypes=types, initialdir=initialdir or None,
@@ -243,6 +246,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"cancelled": True})
                 Handler.doc = Path(p).resolve()
                 return self._json(save_doc(Handler.doc, str(req.get("text", ""))))
+            if path == "/api/export":
+                # A self-contained HTML page made by the page (Export as HTML): ask where to write it.
+                name = Path(str(req.get("name") or "note.html")).name
+                p = ask_path("export", name, here)
+                if not p:
+                    return self._json({"cancelled": True})
+                Path(p).write_bytes(str(req.get("html", "")).encode("utf-8"))
+                return self._json({"path": str(Path(p).resolve())})
             if path == "/api/ping":
                 return self._json({"ok": True})
             if path == "/api/new":

@@ -5,11 +5,13 @@
 import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, KeyBinding, drawSelection, keymap, lineNumbers, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { HighlightStyle, ensureSyntaxTree, indentOnInput, syntaxHighlighting } from "@codemirror/language";
+import { HighlightStyle, ensureSyntaxTree, indentOnInput, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import type { SyntaxNode } from "@lezer/common";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { tags as t } from "@lezer/highlight";
 import { editButton, livePreview, refreshWidgets, setHost } from "./livePreview";
+import { applyWidths, widthsAbove, writeWidths } from "./tableWidths";
 import { BlockRef, findBlock, replaceBlock } from "../../../src/noteBlock";
 import type { HdlReply } from "./globals";
 
@@ -328,16 +330,118 @@ document.addEventListener("visibilitychange", () => {
 const folds = new Map<string, boolean>();
 let previous: { kind: string; html: string }[] | null = null;
 
+/** Table widths and link targets on rendered Markdown (reading view and HTML export). */
+function finishRendered(el: HTMLElement) {
+  // Column widths stored above tables (<!-- col-widths: ... -->); wide tables scroll sideways.
+  for (const t of el.querySelectorAll<HTMLTableElement>("table[data-line]")) {
+    const stored = widthsAbove(view.state.doc, +t.dataset.line! + 1);
+    if (!stored) continue;
+    applyWidths(t, stored.widths);
+    const wrap = document.createElement("div");
+    wrap.className = "wt-scroll";
+    t.replaceWith(wrap);
+    wrap.appendChild(t);
+  }
+  for (const a of el.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+  }
+}
+
+const escHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** A file as a data: URL, so the exported page needs nothing next to it. */
+async function dataUrl(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await new Promise((ok) => {
+      const fr = new FileReader();
+      fr.onload = () => ok(fr.result as string);
+      fr.onerror = () => ok(null);
+      fr.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+// Page rules on top of app.css for the exported file (app.css sizes the editor's window).
+const EXPORT_CSS = `
+html, body { height: auto; overflow: auto; }
+body { background: var(--background-primary); }
+.export-page { padding: 32px clamp(16px, 5vw, 56px) 64px; }
+.export-page .markdown-reading-view { padding-bottom: 0; }
+.callout.foldable .callout-title { cursor: default; }
+@media print { .export-page { padding: 0; } }`;
+
+/**
+ * Export as HTML: one self-contained file that looks like the reading view (current theme).
+ * Diagrams are inline SVG, images from the note's folder are embedded, styles are inline;
+ * no scripts. Opens in any browser, also offline.
+ */
+async function exportHtml() {
+  status("Exporting…");
+  const box = document.createElement("div");
+  box.className = "markdown-reading-view markdown-rendered markdown-preview";
+  const r = window.mdRender.render(text());
+  box.innerHTML = r.html;
+  window.mdRender.callouts(box);
+  finishRendered(box);
+  // In the page while diagrams draw (they fill only attached blocks), out of sight.
+  const stage = document.createElement("div");
+  stage.className = "export-stage";
+  stage.appendChild(box);
+  document.body.appendChild(stage);
+  try {
+    await window.mdRender.fillDiagrams(box, r.sources, { dark: isDark(), renderHdl, previous: null });
+  } finally {
+    stage.remove();
+  }
+  for (const c of box.querySelectorAll(".callout.folded")) c.classList.remove("folded"); // all content shows
+  for (const i of box.querySelectorAll<HTMLInputElement>("input[type=checkbox]")) i.setAttribute("disabled", "");
+  for (const img of box.querySelectorAll<HTMLImageElement>("img[src]")) {
+    const src = img.getAttribute("src")!;
+    if (!src.startsWith("/doc/")) continue;
+    const data = await dataUrl(src);
+    if (data) img.src = data;
+  }
+  const css = await (await fetch("/static/app.css")).text();
+  const name = title();
+  const html = [
+    "<!DOCTYPE html>",
+    '<html lang="en">',
+    "<head>",
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<title>${escHtml(name)}</title>`,
+    `<style>${css}${EXPORT_CSS}</style>`,
+    "</head>",
+    `<body class="theme-${isDark() ? "dark" : "light"}">`,
+    '<div class="export-page">',
+    `<div class="inline-title">${escHtml(name)}</div>`,
+    box.outerHTML,
+    "</div>",
+    "</body>",
+    "</html>",
+    "",
+  ].join("\n");
+  try {
+    const res = await api<{ cancelled?: boolean; path?: string }>("/api/export", { html, name: `${name}.html` });
+    status(res.cancelled ? "" : `Exported to ${res.path}`);
+  } catch (e) {
+    status(`Export failed: ${(e as Error).message}`, true);
+  }
+}
+
 function renderReading() {
   const el = $("reading");
   const r = window.mdRender.render(text());
   previous = [...el.querySelectorAll<HTMLElement>(".diagram[data-kind]")].map((d) => ({ kind: d.dataset.kind!, html: d.innerHTML }));
   el.innerHTML = r.html;
   window.mdRender.callouts(el, folds);
-  for (const a of el.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-  }
+  finishRendered(el);
   void window.mdRender.fillDiagrams(el, r.sources, {
     dark: isDark(),
     renderHdl,
@@ -596,6 +700,20 @@ function numberHeadings(remove = false) {
   status(remove ? "Heading numbers removed" : changes.length ? "Headings numbered" : "Heading numbers are up to date");
 }
 
+/** The table the cursor is in: its stored column widths are removed (automatic layout again). */
+function resetTableWidths() {
+  const pos = view.state.selection.main.head;
+  for (let n: SyntaxNode | null = syntaxTree(view.state).resolveInner(pos, -1); n; n = n.parent) {
+    if (n.name !== "Table") continue;
+    const header = view.state.doc.lineAt(n.from).number;
+    if (!widthsAbove(view.state.doc, header)) break;
+    writeWidths(view, header, null);
+    status("Column widths reset");
+    return;
+  }
+  status("Put the cursor in a table that has column widths (set by dragging a column edge).");
+}
+
 function setOutline(on: boolean) {
   settings.set("outline", on ? "1" : "0");
   $("outline-pane").hidden = !on;
@@ -677,10 +795,12 @@ const commands: Command[] = [
   { id: "readable", name: "Readable line length", run: () => setReadable(!flag("readable", false)), checked: () => flag("readable", false) },
   { id: "outline", name: "Show outline", keys: "Ctrl+Shift+O", run: () => setOutline(!outlineOpen()), checked: () => outlineOpen() },
   { id: "reload", name: "Reload from disk", keys: "Ctrl+R", run: () => void reload() },
+  { id: "reset-widths", name: "Reset column widths of the table at the cursor", run: resetTableWidths },
   { id: "number", name: "Number headings", run: () => numberHeadings() },
   { id: "unnumber", name: "Remove heading numbers", run: () => numberHeadings(true) },
   { id: "theme", name: "Toggle light / dark theme", run: () => setTheme(!isDark()) },
   { id: "search", name: "Search in this note", keys: "Ctrl+F", run: () => (setMode("editing"), openSearchPanel(view)) },
+  { id: "html", name: "Export as HTML…", run: () => void exportHtml() },
   { id: "pdf", name: "Export to PDF / print", run: exportPdf },
 ];
 const cmd = (id: string) => commands.find((c) => c.id === id)!;
@@ -844,7 +964,7 @@ function setupChrome() {
   $("outline-close").addEventListener("click", () => setOutline(false));
   $("btn-mode").addEventListener("click", toggleMode);
   $("btn-more").addEventListener("click", (e) =>
-    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "number", "unnumber", "-", "reload", "source", "lines", "readable", "-", "open", "save-as", "pdf", "-", "theme", "search"]),
+    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "number", "unnumber", "-", "reload", "source", "lines", "readable", "-", "open", "save-as", "html", "pdf", "-", "theme", "search"]),
   );
   // Click below the end of the note: put the cursor at the end, as Obsidian does.
   $("view-content").addEventListener("mousedown", (e) => {

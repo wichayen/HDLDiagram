@@ -9,6 +9,7 @@ import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetTy
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { SyntaxNodeRef } from "@lezer/common";
 import type { HdlReply } from "./globals";
+import { MIN_WIDTH, applyWidths, fitWidths, parseWidths, widthsAbove, writeWidths } from "./tableWidths";
 
 export interface Host {
   isDark(): boolean;
@@ -68,6 +69,7 @@ export function editButton(failed: boolean, onClick: () => void): HTMLButtonElem
 /** Click on a rendered block: put the cursor in its source. */
 function editOnClick(dom: HTMLElement, view: EditorView) {
   dom.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return; // right-click: the block's own menu
     const t = e.target as HTMLElement;
     if (t.closest("a, input, button, .callout.foldable > .callout-title")) return;
     e.preventDefault();
@@ -144,6 +146,145 @@ class HtmlWidget extends WidgetType {
 }
 
 const renderMd = (src: string) => () => window.mdRender.render(src).html;
+
+/** A one-item-or-more context menu at the pointer (same look as the ⋮ menu). */
+function contextMenu(x: number, y: number, items: { title: string; run: () => void }[]) {
+  document.querySelector(".menu.is-context")?.remove();
+  const menu = document.createElement("div");
+  menu.className = "menu is-context";
+  for (const it of items) {
+    const row = document.createElement("div");
+    row.className = "menu-item";
+    row.innerHTML = `<span class="menu-item-check"></span><span class="menu-item-title"></span>`;
+    row.lastElementChild!.textContent = it.title;
+    row.addEventListener("click", () => {
+      close();
+      it.run();
+    });
+    menu.appendChild(row);
+  }
+  const close = () => {
+    menu.remove();
+    document.removeEventListener("mousedown", outside, true);
+    document.removeEventListener("keydown", esc, true);
+  };
+  const outside = (e: MouseEvent) => !menu.contains(e.target as Node) && close();
+  const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
+  document.addEventListener("mousedown", outside, true);
+  document.addEventListener("keydown", esc, true);
+  document.body.appendChild(menu);
+  menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
+}
+
+/** Line (1-based) of the header of the table drawn by the widget `dom` (below its widths comment). */
+function headerLineOf(view: EditorView, dom: HTMLElement): number {
+  const doc = view.state.doc;
+  let n = doc.lineAt(view.posAtDOM(dom)).number;
+  while (n < doc.lines && (parseWidths(doc.line(n).text) || doc.line(n).text.trim() === "")) n++;
+  return n;
+}
+
+/**
+ * A table, drawn. Drag the right edge of a column to set its width (as Cult Wide Tables does):
+ * the widths go into a `<!-- col-widths: ... -->` line above the table, one undo step each.
+ * Right-click: Reset column widths.
+ */
+class TableWidget extends WidgetType {
+  constructor(readonly src: string, readonly widths: number[] | null) {
+    super();
+  }
+  eq(o: TableWidget) {
+    return o.src === this.src && String(o.widths) === String(this.widths);
+  }
+  get estimatedHeight() {
+    return heights.get("table" + this.src) ?? -1;
+  }
+  toDOM(view: EditorView) {
+    const dom = document.createElement("div");
+    dom.className = "cm-lp-block markdown-rendered cm-lp-table";
+    const inner = document.createElement("div");
+    inner.className = "wt-inner";
+    inner.innerHTML = window.mdRender.render(this.src).html;
+    dom.appendChild(inner);
+    const table = inner.querySelector("table");
+    if (table) {
+      applyWidths(table, this.widths);
+      this.handles(view, dom, inner, table);
+    }
+    editOnClick(dom, view);
+    dom.addEventListener("contextmenu", (e) => {
+      if (!this.widths) return;
+      e.preventDefault();
+      contextMenu(e.clientX, e.clientY, [{ title: "Reset column widths", run: () => writeWidths(view, headerLineOf(view, dom), null) }]);
+    });
+    requestAnimationFrame(() => dom.isConnected && heights.set("table" + this.src, dom.offsetHeight));
+    return dom;
+  }
+  private handles(view: EditorView, dom: HTMLElement, inner: HTMLElement, table: HTMLTableElement) {
+    const bar = document.createElement("div");
+    bar.className = "wt-handles";
+    inner.appendChild(bar);
+    const cells = () => [...(table.rows[0]?.cells ?? [])];
+    const place = () => {
+      bar.style.top = `${table.offsetTop}px`;
+      bar.style.height = `${table.offsetHeight}px`;
+      cells().forEach((th, i) => {
+        const h = bar.children[i] as HTMLElement | undefined;
+        // (kept inside the block, so the last edge does not make the block scroll)
+        if (h) h.style.left = `${Math.min(table.offsetLeft + th.offsetLeft + th.offsetWidth, inner.offsetWidth - 4)}px`;
+      });
+    };
+    cells().forEach((_th, i) => {
+      const h = document.createElement("div");
+      h.className = "wt-handle";
+      h.title = "Drag to set the column width";
+      bar.appendChild(h);
+      h.addEventListener("mousedown", (e) => (e.stopPropagation(), e.preventDefault()));
+      h.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const n = cells().length;
+        const stored = this.widths ? fitWidths(this.widths, n) : null;
+        // No widths yet: start from what the table looks like now (+1 so a word that just fits stays).
+        const start = stored ?? cells().map((c) => Math.max(MIN_WIDTH, Math.ceil(c.getBoundingClientRect().width) + 1));
+        let ws = start;
+        const x0 = e.clientX;
+        h.setPointerCapture(e.pointerId);
+        h.classList.add("is-active");
+        document.body.classList.add("wt-resizing");
+        const move = (ev: PointerEvent) => {
+          ws = start.slice();
+          ws[i] = Math.max(MIN_WIDTH, Math.round(start[i] + ev.clientX - x0));
+          applyWidths(table, ws);
+          place();
+        };
+        const end = (commit: boolean) => {
+          h.removeEventListener("pointermove", move);
+          h.removeEventListener("pointerup", up);
+          h.removeEventListener("pointercancel", cancel);
+          h.classList.remove("is-active");
+          document.body.classList.remove("wt-resizing");
+          if (commit && String(ws) !== String(start)) writeWidths(view, headerLineOf(view, dom), ws);
+          else {
+            applyWidths(table, this.widths);
+            place();
+          }
+        };
+        const up = () => end(true);
+        const cancel = () => end(false);
+        h.addEventListener("pointermove", move);
+        h.addEventListener("pointerup", up);
+        h.addEventListener("pointercancel", cancel);
+      });
+    });
+    new ResizeObserver(place).observe(table);
+    requestAnimationFrame(place);
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
 
 function propertiesHtml(text: string) {
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -263,9 +404,15 @@ function buildBlocks(state: EditorState): DecorationSet {
         return false;
       }
       if (n.name === "Table") {
-        if (!touches(state, from, to)) {
+        // Its widths comment (and the blank line under it) is part of the drawn table; while the
+        // table's source is shown, the comment stays hidden unless the cursor is on it.
+        const stored = widthsAbove(state.doc, state.doc.lineAt(n.from).number);
+        const start = stored ? stored.from : from;
+        if (!touches(state, start, to)) {
           const src = state.doc.sliceString(from, to);
-          out.push(Decoration.replace({ widget: new HtmlWidget(src, renderMd(src), "cm-lp-table"), block: true }).range(from, to));
+          out.push(Decoration.replace({ widget: new TableWidget(src, stored?.widths ?? null), block: true }).range(start, to));
+        } else if (stored && !touches(state, stored.from, stored.to - 1)) {
+          out.push(Decoration.replace({ block: true }).range(stored.from, stored.to - 1));
         }
         return false;
       }

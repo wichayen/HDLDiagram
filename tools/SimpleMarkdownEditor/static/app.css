@@ -374,7 +374,7 @@ body.readable-line-width .sizer { max-width: calc(var(--file-line-width) + 2 * c
 }
 .cm-lp-hr { display: inline-block; width: 100%; vertical-align: middle; border-top: 2px solid var(--background-modifier-border); }
 .cm-lp-image { max-width: 100%; border-radius: var(--radius-s); display: block; margin: 4px 0; cursor: text; }
-.cm-lp-block { margin: 0.4em 0; cursor: text; border-radius: var(--radius-s); white-space: normal; }
+.cm-lp-block { margin: 0.4em 0; cursor: text; border-radius: var(--radius-s); white-space: normal; overflow-wrap: normal; word-break: normal; }
 .cm-lp-block:hover { box-shadow: 0 0 0 1px var(--background-modifier-border); }
 .cm-lp-block > :last-child { margin-bottom: 0; }
 
@@ -427,6 +427,18 @@ body.readable-line-width .sizer { max-width: calc(var(--file-line-width) + 2 * c
 .markdown-rendered .tag { background: rgba(var(--interactive-accent-rgb), 0.15); color: var(--text-accent); border-radius: 1em; padding: 0.05em 0.5em; font-size: 0.875em; text-decoration: none; }
 .cm-lp-table { overflow-x: auto; }
 .cm-lp-table table { margin: 0; }
+/* column widths (Cult Wide Tables format): fixed layout, drag handles on the column edges */
+.wt-inner { position: relative; }
+.wt-inner:has(> table.wt-sized) { width: max-content; min-width: 100%; }
+table.wt-sized { table-layout: fixed; max-width: none; }
+table.wt-sized :is(th, td) { overflow-wrap: anywhere; }
+.wt-scroll { overflow-x: auto; margin: 0 0 1em; }
+.wt-scroll > table { margin: 0; }
+.wt-handles { position: absolute; left: 0; width: 0; z-index: 3; }
+.wt-handle { position: absolute; top: 0; bottom: 0; width: 9px; margin-left: -5px; cursor: col-resize; }
+.wt-handle::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3.5px; width: 2px; border-radius: 1px; }
+.wt-handle:hover::after, .wt-handle.is-active::after { background: var(--interactive-accent); }
+body.wt-resizing, body.wt-resizing * { cursor: col-resize !important; user-select: none !important; }
 
 /* properties (front matter) */
 .properties { margin: 0 0 1.5em; font-size: 14px; }
@@ -512,6 +524,9 @@ body.readable-line-width .sizer { max-width: calc(var(--file-line-width) + 2 * c
 }
 .diagram-error b { font-family: var(--font-interface); }
 .diagram-error .warn { color: #c77700; }
+
+/* Export as HTML draws diagrams here, out of sight */
+.export-stage { position: fixed; left: -100000px; top: 0; width: 1000px; visibility: hidden; }
 
 /* ------------------------------------------------------------------ print / PDF */
 
