@@ -770,8 +770,27 @@ describe("diagram port (terminal) placement", () => {
   it("warns about hints a terminal cannot use and signals that are not terminals", () => {
     const { diagram } = parse(withLayout(`filtered ( row => 2, position => (0, 0) ); pre ( position => (0, 0) );`));
     const msgs = validate(diagram!).diagnostics.map((d) => d.message);
-    assert.ok(msgs.some((m) => /'filtered' is a diagram port: only position applies/.test(m)), msgs.join("\n"));
-    assert.ok(msgs.some((m) => /Signal 'pre' is not drawn as a diagram port/.test(m)), msgs.join("\n"));
+    assert.ok(msgs.some((m) => /'filtered' is a diagram port: only position and color apply/.test(m)), msgs.join("\n"));
+    assert.ok(msgs.some((m) => /'pre' is a signal: only color applies/.test(m)), msgs.join("\n"));
+  });
+
+  it("draws a signal in its layout colour (wire, terminal, label)", async () => {
+    for (const style of ["classic", "simple", "schematic", "rtl"]) {
+      const r = await render(withLayout(`style : ${style}; pre ( color => red ); filtered ( color => blue );`));
+      assert.equal(r.diagnostics.length, 0, JSON.stringify(r.diagnostics));
+      assert.match(r.svg!, /class="hdl-net hdl-net-[\w_]+ hdl-color hdl-color-red" data-signal="pre"/, style);
+      assert.match(r.svg!, /class="hdl-net hdl-net-[\w_]+ hdl-color hdl-color-blue" data-signal="filtered"/, style);
+      assert.match(r.svg!, /class="hdl-terminal hdl-terminal-\w+ hdl-color hdl-color-blue" data-signal="filtered"/, style);
+      // Other wires keep the default colour.
+      assert.match(r.svg!, /class="hdl-net hdl-net-[\w_]+" data-signal=/, style);
+    }
+  });
+
+  it("accepts color on a signal without warnings and rejects unknown colours", () => {
+    const ok = validate(parse(withLayout(`pre ( color => green );`)).diagram!).diagnostics;
+    assert.equal(ok.length, 0, JSON.stringify(ok));
+    const bad = parse(withLayout(`pre ( color => teal );`)).diagnostics.map((d) => d.message);
+    assert.ok(bad.some((m) => /Unknown color 'teal'/.test(m)), bad.join("\n"));
   });
 });
 

@@ -426,6 +426,7 @@ end layout;
 | instance | `comment =>` | `"ข้อความ"` (`\n` ขึ้นบรรทัดใหม่) | ไม่มี | หมายเหตุในกล่อง: ตัวเอียงใต้หัว block, simple เป็น `Note: ...` |
 | instance | `color =>` | `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`, `gray` | สีพื้นปกติ | สีพื้นกล่องโทนอ่อน (dark mode เป็นโทนเข้มหม่น) |
 | ขาเข้า/ออกของ diagram | `position =>` | `(x, y)` | ข้าง port ที่ต่อ | ตำแหน่งกล่องชื่อสัญญาณที่ขอบ (ใช้ชื่อสัญญาณแทนชื่อ instance) |
+| signal | `color =>` | สีเดียวกับ instance | สีเส้นปกติ | สีเส้นสัญญาณโทนเข้ม: เส้น หัวลูกศร จุดต่อ ชื่อสัญญาณ และกล่องขาเข้า/ออก เช่น `pre ( color => red );` (dark mode เป็นโทนสว่างขึ้นให้อ่านง่าย) |
 | port | `side =>` | `top`, `bottom`, `left`, `right` | ตามทิศของ port | ย้าย port ไปขอบที่กำหนด |
 | group | `group ชื่อ is A, B, C;` | รายชื่อ instance | ไม่มี | จัด instance ไว้ด้วยกันในกรอบมีชื่อ (ดูหัวข้อ "Group") |
 | group | `label`, `comment`, `color`, `column`, `row`, `region`, `size`, `position` | เหมือน instance | ชื่อ group | ตั้งค่าทั้งกลุ่ม: หัวกรอบ, หมายเหตุ, สีพื้นกรอบ, ตำแหน่ง, ขนาดขั้นต่ำ |
@@ -476,7 +477,7 @@ end layout;
 | `region =>` | `left`, `center`, `right`, `top`, `middle`, `bottom` หรือคู่ เช่น `top-left`, `bottom-right` | ตำแหน่งบนจอ: `left` = คอลัมน์แรก, `center` = คอลัมน์กลาง, `right` = คอลัมน์สุดท้าย, `top`/`bottom` = บน/ล่างสุดในคอลัมน์ |
 | `size =>` | `(W, H)` หรือ `small` / `medium` / `large` | ขนาด **ขั้นต่ำ** ถ้ามี port เยอะ กล่องจะขยายเองได้ |
 | `comment =>` | `"ข้อความ"` | หมายเหตุในกล่อง: classic, schematic, rtl แสดงตัวเอียงใต้หัว block, simple แสดงเป็น `Note: ข้อความ` ใต้ label ขึ้นบรรทัดใหม่ด้วย `\n` เช่น `U1 ( comment => "SPI master\n1 kHz" );` |
-| `color =>` | `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`, `gray` | สีพื้นกล่องโทนอ่อน ใช้ได้ทุก style (`grey` ก็ได้) เช่น `U_MCU ( color => blue );` ไม่รองรับ RGB ใน editor คลิกขวา block หรือกรอบ group แล้วเลือกจากแถบสีได้ (ช่องขีดแดง = ลบสี) |
+| `color =>` | `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`, `gray` | สีพื้นกล่องโทนอ่อน ใช้ได้ทุก style (`grey` ก็ได้) เช่น `U_MCU ( color => blue );` ไม่รองรับ RGB ใน editor คลิกขวา block หรือกรอบ group แล้วเลือกจากแถบสีได้ (ช่องขีดแดง = ลบสี) ใช้กับชื่อสัญญาณได้ด้วย: `pre ( color => red );` ทำให้เส้นสัญญาณเป็นสีนั้นโทนเข้ม (คลิกขวาที่เส้นใน editor ก็เลือกสีได้) |
 
 กฎ:
 

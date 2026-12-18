@@ -317,7 +317,11 @@ function suggestions() {
       if (kv) return { prefix, strong: true, items: (HINT_VALUES[kv[1].toLowerCase()] || []).map((v) => item(v)) };
       if (/(^|,)\s*$/.test(inner)) {
         const used = new Set([...inner.matchAll(/(\w+)\s*=>/g)].map((x) => x[1].toLowerCase()));
-        return { prefix, strong: true, items: HINT_KEYS.filter((k) => !used.has(k)).map((k) => item(k, `${k} => `)) };
+        // A signal takes color (its wire's colour) and, when it is a diagram port, position.
+        const isInst = doc.instances.some((i) => i.name.toLowerCase() === m[1].toLowerCase());
+        const isSignal = !isInst && doc.signals.some((g) => g.name.toLowerCase() === m[1].toLowerCase());
+        const keys = isSignal ? ["color", "position"] : HINT_KEYS;
+        return { prefix, strong: true, items: keys.filter((k) => !used.has(k)).map((k) => item(k, `${k} => `)) };
       }
       return { prefix, items: [] };
     }
@@ -328,6 +332,7 @@ function suggestions() {
           ...doc.instances.map((i) => item(i.name, `${i.name} ( `, `hint for ${i.comp}`)),
           // Groups declared in the layout block take settings like an instance.
           ...[...text.slice(s.layout).matchAll(new RegExp(`^\\s*group\\s+(${NAME})\\s+is\\b`, "gim"))].map((g) => item(g[1], `${g[1]} ( `, "group settings")),
+          ...doc.signals.map((g) => item(g.name, `${g.name} ( color => `, "signal colour")),
           item("group", "group NAME is ", "instances in a titled frame"),
           ...Object.keys(LAYOUT_SETTINGS).map((k) => item(k, `${k} : `, "setting")),
           item("end layout;"),

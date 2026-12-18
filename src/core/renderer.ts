@@ -55,8 +55,9 @@ export function renderSvg(title: string, g: LayoutResult, style: DiagramStyle = 
   // range of vector wires (placeNetLabels).
   {
     parts.push(`<g class="hdl-labels">`);
+    const netColor = new Map(g.nets.map((n) => [n.signal.name, n.color]));
     for (const l of placeNetLabels(g, style)) {
-      const cls = l.end ? "hdl-net-label hdl-net-end" : "hdl-net-label";
+      const cls = (l.end ? "hdl-net-label hdl-net-end" : "hdl-net-label") + colorClass(netColor.get(l.net));
       parts.push(`<text class="${cls}" x="${f(l.x)}" y="${f(l.y)}" text-anchor="${l.anchor}">${esc(l.text)}</text>`);
     }
     // rtl: width mark (slash + bit count) on every vector wire.
@@ -156,7 +157,7 @@ const receives = (r: EndRole) => r !== "source";
 function renderNet(n: NetGeom, simple: boolean): string {
   const kind = n.signal.type.kind === "analog" ? "std_logic" : n.signal.type.kind;
   const name = esc(n.signal.name);
-  const o: string[] = [`<g class="hdl-net hdl-net-${kind}" data-signal="${name}">`];
+  const o: string[] = [`<g class="hdl-net hdl-net-${kind}${colorClass(n.color)}" data-signal="${name}">`];
 
   if (kind === "bus") {
     // Diagram Bus: hollow block arrow (wide stroke with a background-colored core).
@@ -232,7 +233,7 @@ function renderWidthMarks(n: NetGeom): string {
         : `<text class="hdl-width-text" x="${f(p.x - 8)}" y="${f(p.y + 4)}" text-anchor="end">${width}</text>`,
     );
   }
-  return o.join("");
+  return o.length ? `<g class="hdl-width${colorClass(n.color)}">${o.join("")}</g>` : "";
 }
 
 /** data-group on a member block, so editors write its position relative to the group. */
@@ -315,7 +316,7 @@ function renderTerminal(t: TerminalNodeGeom): string {
   }
   const cx = horizontal ? x + w / 2 + (pointRight ? -tip / 2 : tip / 2) : x + w / 2;
   return (
-    `<g class="hdl-terminal hdl-terminal-${t.flow}" data-signal="${esc(t.signal.name)}" data-at="${f(x)},${f(y)}">` +
+    `<g class="hdl-terminal hdl-terminal-${t.flow}${colorClass(t.color)}" data-signal="${esc(t.signal.name)}" data-at="${f(x)},${f(y)}">` +
     `<polygon class="hdl-terminal-shape" points="${pts(poly)}"/>` +
     `<text class="hdl-terminal-label" x="${f(cx)}" y="${f(y + h / 2 + 4)}" text-anchor="middle">${esc(terminalText(t.signal))}</text>` +
     `</g>`

@@ -43,6 +43,9 @@ layout is
     U_OSC  ( column => 2, row => 2, color => purple );       -- คอลัมน์ 2 แถวที่ 2 (ระหว่าง group กับ MCU)
     U_LED  ( region => right, color => red );                -- ตำแหน่งคร่าว ๆ บนจอ
 
+    -- สัญญาณ: สีเส้นโทนเข้ม (เส้น ลูกศร ชื่อ)
+    amp_out ( color => red );
+
     -- ขาเข้า/ออกของไดอะแกรม: ใช้ชื่อสัญญาณ
     uart_tx ( position => (1240, 220) );                     -- วางกล่องชื่อสัญญาณตามพิกัด (ใต้ U_LED)
 end layout;
@@ -57,5 +60,6 @@ end layout;
 | `column`, `row`, `region` | จัดตำแหน่งแบบหยาบ: คอลัมน์ตามทิศการไหล, ลำดับในคอลัมน์, โซนบนจอ |
 | `position` | พิกัดตรง ๆ (pixel) ใช้ได้กับ instance, group และชื่อสัญญาณขาเข้า/ออก |
 | `INST.port ( side => ... )` | ย้าย port ไปขอบ `top` `bottom` `left` `right` |
+| `สัญญาณ ( color => ... )` | สีเส้นสัญญาณโทนเข้ม ใช้สีชุดเดียวกับ block |
 
 ลองเปลี่ยน `style` เป็น `classic` / `schematic` / `rtl` หรือ `direction` เป็น `top-to-bottom` แล้วดูว่า setting เดิมยังได้ผลอย่างไร

@@ -301,6 +301,8 @@ body { overflow: hidden; }
   background: color-mix(in srgb, var(--sw) 35%, #fff);
 }
 .hdl-menu button.hdl-swatch:hover:not(:disabled) { background: color-mix(in srgb, var(--sw) 55%, #fff); outline: 2px solid var(--accent); }
+.hdl-swatches.signal button.hdl-swatch:not(.none) { background: color-mix(in srgb, var(--sw) 72%, #1f2328); }
+.hdl-swatches.signal button.hdl-swatch:not(.none):hover:not(:disabled) { background: color-mix(in srgb, var(--sw) 85%, #1f2328); }
 .hdl-menu button.hdl-swatch.current { outline: 2px solid var(--accent); outline-offset: 1px; }
 .hdl-menu button.hdl-swatch.none { background: linear-gradient(135deg, #fff 45%, #e5484d 45%, #e5484d 55%, #fff 55%); }
 

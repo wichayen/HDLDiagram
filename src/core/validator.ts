@@ -230,18 +230,19 @@ export function validate(d: Diagram): ValidationResult {
   for (const n of d.layout.nodes) {
     if (groupNames.has(n.instance)) continue; // group settings: label, comment, color, position, size, column, row, region
     if (!instNames.has(n.instance)) {
+      // Signals: color => ... draws the wire in that colour; a diagram port can also be placed.
+      const blockOnly = n.column !== undefined || n.row !== undefined || n.region || n.size || n.label !== undefined || n.comment !== undefined;
       if (terminalSignals.has(n.instance)) {
-        if (n.column !== undefined || n.row !== undefined || n.region || n.size || n.label !== undefined || n.comment !== undefined || n.color) {
-          warn(`'${n.instance}' is a diagram port: only position applies to it.`, n.loc);
+        if (blockOnly) warn(`'${n.instance}' is a diagram port: only position and color apply to it.`, n.loc);
+        continue;
+      }
+      if (signals.has(n.instance)) {
+        if (blockOnly || n.position !== "auto" || n.locked) {
+          warn(`'${n.instance}' is a signal: only color applies to it (it is not drawn as a diagram port, so it cannot be placed).`, n.loc);
         }
         continue;
       }
-      warn(
-        signals.has(n.instance)
-          ? `Signal '${n.instance}' is not drawn as a diagram port, so it cannot be placed.`
-          : `Layout refers to unknown instance '${n.instance}'.`,
-        n.loc,
-      );
+      warn(`Layout refers to unknown instance '${n.instance}'.`, n.loc);
       continue;
     }
     if (d.layout.mode !== "auto" && n.position !== "auto" && (n.column !== undefined || n.row !== undefined || n.region)) {

@@ -169,7 +169,9 @@ Per-instance keys:
 
 Port sides: `INST.PORT ( side => top | bottom | left | right );` puts one port of one instance on that edge, as seen on screen (not relative to `direction`). Other ports follow their direction. Works in every style and for library parts. Unknown instance or port, or a port set twice (last wins), gives a warning. Typical use: clock/reset on top, interrupts or power at the bottom.
 
-Diagram ports (the named terminals drawn for signals with one connection, or with consumers only) take a `position` by signal name: `filtered ( position => (500, 120) );`. No other key applies to them. Without one, a terminal follows its block when that block has a `position`. A terminal given a position connects on the side facing its blocks (placed right of them, it points back at them).
+Signals take a `color` by name: `pre ( color => red );` draws the signal's wires, arrowheads, junctions, name and width labels (and its diagram port, if any) in a dark tone of that colour (mixed with the text colour: darker in light themes, lighter in dark ones), in every style. Same nine names as for blocks. Any other key on an internal signal gives a warning.
+
+Diagram ports (the named terminals drawn for signals with one connection, or with consumers only) take a `position` by signal name: `filtered ( position => (500, 120) );`. Only `position` and `color` apply to them. Without one, a terminal follows its block when that block has a `position`. A terminal given a position connects on the side facing its blocks (placed right of them, it points back at them).
 
 An instance may have several lines (`U1 ( position => (0, 0) );` and `U1 ( label => "Text" );`): their keys add up, and a later value replaces an earlier one.
 

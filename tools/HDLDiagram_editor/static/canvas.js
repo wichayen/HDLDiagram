@@ -10,6 +10,8 @@
 //   - Ctrl/Shift+click blocks to select several, then right-click one to group them;
 //     right-click a group frame to rename or ungroup it
 //   - Right-click a block or a group frame: colour swatches write 'NAME ( color => blue );'
+//   - Right-click a wire or a diagram port: the same for the signal ('SIG ( color => red );'),
+//     drawn in a dark tone of the colour
 // Uses src, state, canvas, replaceSelection, goTo and currentPct from app.js.
 "use strict";
 
@@ -628,7 +630,8 @@
   }
   const setColor = (text, name, color) =>
     editHint(text, name, (pairs) => [...pairs.filter(([k]) => k !== "color"), ...(color ? [["color", color]] : [])], "color");
-  const colorItem = (name) => ({ colors: colorOf(src.value, name), run: (c) => edit((t) => setColor(t, name, c)) });
+  // signal: swatches in the dark tone a coloured wire gets (svgStyle.ts --hdl-signal).
+  const colorItem = (name, signal = false) => ({ colors: colorOf(src.value, name), signal, run: (c) => edit((t) => setColor(t, name, c)) });
 
   // ---- groups
   // Member positions count from the group's position. When blocks join or leave a group, the
@@ -715,7 +718,7 @@
       if ("colors" in it) {
         // A row of swatches; the first one (no fill) removes the colour.
         const row = document.createElement("div");
-        row.className = "hdl-swatches";
+        row.className = it.signal ? "hdl-swatches signal" : "hdl-swatches";
         for (const c of [null, ...COLORS]) {
           const b = document.createElement("button");
           b.className = `hdl-swatch${c ? "" : " none"}${c === it.colors ? " current" : ""}`;
@@ -831,12 +834,31 @@
       ]);
       return;
     }
-    if (e.target.closest("g.hdl-terminal")) return;
+    // A wire (within a few pixels: lines are thin) or a diagram port: the signal's colour.
+    const net = netAt(e) || e.target.closest("g.hdl-terminal[data-signal]");
+    if (net) {
+      const sig = net.getAttribute("data-signal");
+      openMenu(e.clientX, e.clientY, `Signal ${sig}`, [colorItem(sig, true)]);
+      return;
+    }
     // Empty space: add a component where the click was.
     const [ox, oy] = (svg.getAttribute("data-offset") || "0,0").split(",").map(Number);
     const p = toSvg(svg, e.clientX, e.clientY);
     openMenu(e.clientX, e.clientY, "Diagram", [{ label: "Add component here…", run: () => addComponent({ x: p.x - ox, y: p.y - oy }) }]);
   });
+
+  /** The net (g.hdl-net) under the pointer or a few pixels away from it, or null. */
+  function netAt(e) {
+    // Nearest first, every pixel: zoomed out, a wire can be under a pixel thick.
+    for (let r = 0; r <= 6; r++) {
+      for (const [dx, dy] of r ? [[r, 0], [-r, 0], [0, r], [0, -r]] : [[0, 0]]) {
+        const el = document.elementFromPoint(e.clientX + dx, e.clientY + dy);
+        const g = el && el.closest && el.closest("g.hdl-net[data-signal]");
+        if (g && canvas.contains(g)) return g;
+      }
+    }
+    return null;
+  }
 
   // ---- drawing connections
 

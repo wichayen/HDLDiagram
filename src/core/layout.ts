@@ -52,6 +52,8 @@ export interface TerminalNodeGeom {
   side: Side;
   /** "in": signal enters the diagram here; "out": signal leaves. */
   flow: "in" | "out";
+  /** layout `SIGNAL ( color => ... )`: outline and text in the signal's colour. */
+  color?: BlockColor;
 }
 
 export type NodeGeom = InstanceNodeGeom | TerminalNodeGeom;
@@ -66,6 +68,8 @@ export interface NetGeom {
   junctions: Point[];
   /** True when the net is named by an off-diagram terminal (no separate wire label needed). */
   hasTerminal: boolean;
+  /** layout `SIGNAL ( color => ... )`: wires, arrows and labels in a dark tone of this colour. */
+  color?: BlockColor;
 }
 
 /** A group frame as drawn. */
@@ -531,7 +535,7 @@ async function runPass(
     const width = Math.max(48, textWidth(terminalText(net.signal)) + 26);
     // Inbound terminals feed the input side of instances, so their wire leaves from the output side.
     const side = place === "in" ? sides.output : sides.input;
-    terminals.push({ kind: "terminal", id, x: 0, y: 0, width, height: TERM_H, signal: net.signal, side, flow });
+    terminals.push({ kind: "terminal", id, x: 0, y: 0, width, height: TERM_H, signal: net.signal, side, flow, color: signalColor(rd, net.signal.name) });
     const px = side === "EAST" ? width : side === "WEST" ? 0 : width / 2;
     const py = side === "SOUTH" ? TERM_H : side === "NORTH" ? 0 : TERM_H / 2;
     // Model order matters (cycle breaking): inbound connectors first, outbound connectors last.
@@ -1047,7 +1051,7 @@ function finish(
       const wires = wiresByNet.get(n.signal.name)!;
       const hasTerminal = terminals.some((t) => t.signal.name === n.signal.name);
       const ends = endsByNet.get(n.signal.name)!;
-      return { signal: n.signal, wires, ends, junctions: findJunctions(wires), hasTerminal };
+      return { signal: n.signal, wires, ends, junctions: findJunctions(wires), hasTerminal, color: signalColor(rd, n.signal.name) };
     });
 
   // ---- group frames ----
@@ -1679,4 +1683,10 @@ function divergence(w1: Point[], w2: Point[]): Point | undefined {
   }
   if (i >= w1.length || j >= w2.length) return undefined; // one wire ends on the other's path
   return same(cur, w1[0]) ? undefined : cur;
+}
+
+/** Colour set for a signal in the layout block (`SIGNAL ( color => red );`), if any. */
+function signalColor(rd: ResolvedDiagram, name: string): BlockColor | undefined {
+  if (rd.instances.some((i) => i.inst.name === name)) return undefined; // an instance's colour
+  return rd.diagram.layout.nodes.find((x) => x.instance === name)?.color;
 }
