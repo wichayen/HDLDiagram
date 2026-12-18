@@ -110,7 +110,7 @@ Consider installing the package or pass your own 'workerFactory' to ELK's constr
 }
 /* layout group NAME is ...: a titled frame around its members. */
 .hdl-svg .hdl-group-frame {
-  fill: color-mix(in srgb, var(--hdl-accent, var(--interactive-accent, #3b6fd8)) 5%, transparent);
+  fill: color-mix(in srgb, var(--hdl-accent, var(--interactive-accent, #3b6fd8)) 4%, transparent);
   stroke: var(--hdl-accent, var(--interactive-accent, #3b6fd8));
   stroke-width: 1.2;
   stroke-dasharray: 6 4;
@@ -280,7 +280,7 @@ Consider installing the package or pass your own 'workerFactory' to ELK's constr
 /* ---- styles schematic and rtl ---- */
 .hdl-style-rtl .hdl-custom .hdl-block,
 .hdl-style-rtl .hdl-builtin .hdl-block {
-  fill: color-mix(in srgb, var(--hdl-accent, var(--interactive-accent, #3b6fd8)) 8%, var(--hdl-bg, var(--background-primary, #ffffff)));
+  fill: color-mix(in srgb, var(--hdl-accent, var(--interactive-accent, #3b6fd8)) 6%, var(--hdl-bg, var(--background-primary, #ffffff)));
 }
 .hdl-style-schematic .hdl-block,
 .hdl-style-schematic .hdl-sym {
@@ -349,10 +349,11 @@ Consider installing the package or pass your own 'workerFactory' to ELK's constr
 .hdl-svg .hdl-color .hdl-block,
 .hdl-svg .hdl-color .hdl-sym,
 .hdl-svg .hdl-color .hdl-simple-block {
-  fill: color-mix(in srgb, var(--hdl-tint) 18%, var(--hdl-bg, var(--background-primary, #ffffff)));
+  fill: color-mix(in srgb, var(--hdl-tint) 12%, var(--hdl-bg, var(--background-primary, #ffffff)));
 }
 .hdl-svg .hdl-color .hdl-group-frame {
-  fill: color-mix(in srgb, var(--hdl-tint) 9%, transparent);
+  fill: color-mix(in srgb, var(--hdl-tint) 6%, transparent);
+  stroke: color-mix(in srgb, var(--hdl-tint) 80%, var(--hdl-fg, var(--text-normal, #1f2328)));
 }
 
 /* ---- signal colours: layout 'SIGNAL ( color => blue )' draws the signal in a dark tone of the colour
@@ -361,7 +362,14 @@ Consider installing the package or pass your own 'workerFactory' to ELK's constr
 .hdl-svg .hdl-width.hdl-color,
 .hdl-svg .hdl-terminal.hdl-color,
 .hdl-svg .hdl-net-label.hdl-color {
-  --hdl-signal: color-mix(in srgb, var(--hdl-tint) 72%, var(--hdl-fg, var(--text-normal, #1f2328)));
+  --hdl-signal: color-mix(in srgb, var(--hdl-tint) 85%, var(--hdl-fg, var(--text-normal, #1f2328)));
+}
+/* a coloured wire is drawn a little thicker, so its colour stands out from the block fills */
+.hdl-svg .hdl-color .hdl-wire-single {
+  stroke-width: 2;
+}
+.hdl-svg .hdl-color .hdl-wire-vector {
+  stroke-width: 4;
 }
 .hdl-svg .hdl-color .hdl-wire,
 .hdl-svg .hdl-color .hdl-bus-outer,
