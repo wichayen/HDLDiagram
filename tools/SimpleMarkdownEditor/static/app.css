@@ -486,6 +486,8 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .cm-lp-table table { margin: 0; }
 /* column widths (Cult Wide Tables format): fixed layout, drag handles on the column edges */
 .wt-inner { position: relative; }
+/* The <!-- col-widths: ... --> line above a table, while the table's source is shown. */
+.cm-line.cm-lp-widths { color: var(--text-faint); font-family: var(--font-monospace); font-size: 0.85em; }
 .wt-inner.wt-has-sized { width: max-content; min-width: 100%; }
 table.wt-sized { table-layout: fixed; max-width: none; }
 table.wt-sized :is(th, td) { overflow-wrap: anywhere; }

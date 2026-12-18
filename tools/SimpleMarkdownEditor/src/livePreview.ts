@@ -668,14 +668,14 @@ function buildBlocks(state: EditorState): DecorationSet {
       }
       if (n.name === "Table") {
         // Its widths comment (and the blank line under it) is part of the drawn table; while the
-        // table's source is shown, the comment stays hidden unless the cursor is on it.
+        // table's source is shown, the comment is shown too (faint), so the widths can be typed.
         const stored = widthsAbove(state.doc, state.doc.lineAt(n.from).number);
         const start = stored ? stored.from : from;
         if (!touches(state, start, to)) {
           const src = state.doc.sliceString(from, to);
           out.push(Decoration.replace({ widget: new TableWidget(src, stored?.widths ?? null), block: true }).range(start, to));
-        } else if (stored && !touches(state, stored.from, stored.to - 1)) {
-          out.push(Decoration.replace({ block: true }).range(stored.from, stored.to - 1));
+        } else if (stored) {
+          out.push(Decoration.line({ class: "cm-lp-widths" }).range(stored.from));
         }
         return false;
       }
