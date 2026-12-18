@@ -36,6 +36,8 @@ then any free one), `--no-browser`, `--app` (own window; stops when it is closed
 
 ## Open .md files with it (Windows)
 
+Step by step for a new PC (prerequisites, setup, troubleshooting): [INSTALL.md](INSTALL.md).
+
 `SimpleMarkdownEditor.exe` is a small launcher for Explorer's **Open with**. It opens the note
 in its own window (Edge or Chrome app mode, no tabs or address bar), without a console, and
 the editor's server stops by itself shortly after that window is closed. Each note opens in a
