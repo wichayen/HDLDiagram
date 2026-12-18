@@ -30,6 +30,10 @@ end layout;
 ```
 ````
 
+Renders as:
+
+![FPGA FM Receiver drawn by HDLDiagram in rtl style](docs/images/readme-example.svg)
+
 ## Install
 
 Install from GitHub with [BRAT](https://github.com/TfTHacker/obsidian42-brat) (`wichayen/HDLDiagram`), or download `main.js`, `manifest.json` and `styles.css` from [Releases](https://github.com/wichayen/HDLDiagram/releases) into `<vault>/.obsidian/plugins/hdldiagram/`. Full steps (Thai): `demo-vault/คู่มือ Syntax HDLDiagram.md` §0.
@@ -97,6 +101,7 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 | `npm run build` | Type-check + production bundle |
 | `npm test` | Core unit tests (parser, validator, layout, renderer) |
 | `npm run preview` | Render the showcase note to `preview.html` |
+| `npm run readme-image` | Redraw `docs/images/readme-example.svg` from the README example |
 
 Source layout: `src/core/` is Obsidian-independent (lexer, parser, model, library, validator, geometry, layout, renderer); `src/main.ts` is the Obsidian adapter.
 

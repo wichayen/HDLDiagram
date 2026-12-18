@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && node esbuild.config.mjs production",
     "test": "tsx --test tests/*.test.ts",
     "preview": "tsx scripts/preview.mts \"demo-vault/HDLDiagram Showcase.md\" preview.html",
-    "install-demo": "node scripts/install-demo.mjs"
+    "install-demo": "node scripts/install-demo.mjs",
+    "readme-image": "tsx scripts/readme-image.mts"
   },
   "license": "MIT",
   "devDependencies": {
