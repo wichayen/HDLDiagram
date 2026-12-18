@@ -405,8 +405,11 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 }
 .cm-lp-hr { display: inline-block; width: 100%; vertical-align: middle; border-top: 2px solid var(--background-modifier-border); }
 .cm-lp-image { max-width: 100%; border-radius: var(--radius-s); display: block; margin: 4px 0; cursor: text; }
-.cm-lp-block { margin: 0.4em 0; cursor: text; border-radius: var(--radius-s); white-space: normal; overflow-wrap: normal; word-break: normal; }
-.cm-lp-block:hover { box-shadow: 0 0 0 1px var(--background-modifier-border); }
+/* Block widgets: space as padding, never margin. CodeMirror measures a widget's border box, so
+   margins put every line below it off by their size: clicks land on the wrong line and the arrow
+   keys skip lines, worse the more blocks a note has. */
+.cm-lp-block { margin: 0; padding: 0.4em 0; background-clip: content-box; cursor: text; border-radius: var(--radius-s); white-space: normal; overflow-wrap: normal; word-break: normal; }
+.cm-lp-block:hover > * { box-shadow: 0 0 0 1px var(--background-modifier-border); }
 .cm-lp-block > :last-child { margin-bottom: 0; }
 
 /* search panel */
@@ -456,7 +459,21 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .markdown-rendered th, .markdown-rendered td { border: 1px solid var(--background-modifier-border); padding: 4px 12px; }
 .markdown-rendered th { font-weight: 600; text-align: left; }
 .markdown-rendered .tag { background: rgba(var(--interactive-accent-rgb), 0.15); color: var(--text-accent); border-radius: 1em; padding: 0.05em 0.5em; font-size: 0.875em; text-decoration: none; }
-.cm-lp-table { overflow-x: auto; }
+/* A block never makes the note wider than the window: CodeMirror's content box would grow to the
+   widest table or diagram and the part past the edge would be cut off with no way to see it.
+   Instead a wide block scrolls sideways on its own. */
+.cm-lp-block { contain: inline-size; max-width: 100%; }
+.cm-lp-table, .cm-lp-block.diagram { overflow-x: auto; }
+/* a cell being edited in place: its Markdown, plain text */
+.cm-lp-table :is(td, th) { cursor: text; }
+.cm-lp-table :is(td, th).is-editing {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+  background: var(--background-primary);
+  font-family: var(--font-text);
+  white-space: pre-wrap;
+  caret-color: var(--text-normal);
+}
 .cm-lp-table table { margin: 0; }
 /* column widths (Cult Wide Tables format): fixed layout, drag handles on the column edges */
 .wt-inner { position: relative; }
@@ -476,7 +493,11 @@ body.wt-resizing, body.wt-resizing * { cursor: col-resize !important; user-selec
 .properties-head { color: var(--text-muted); font-weight: 600; margin-bottom: 6px; }
 .properties div:not(.properties-head) { display: flex; gap: 12px; padding: 3px 0; }
 .properties .k { color: var(--text-muted); min-width: 120px; }
-.cm-lp-properties { border-bottom: 1px solid var(--background-modifier-border); padding-bottom: 4px; margin-bottom: 1em; }
+.cm-lp-properties {
+  /* the line under the properties, 1em above the widget's bottom (padding, not margin: see .cm-lp-block) */
+  background: linear-gradient(var(--background-modifier-border), var(--background-modifier-border)) left bottom 1em / 100% 1px no-repeat;
+  padding-bottom: calc(4px + 1em);
+}
 .cm-lp-properties .properties { margin: 0; }
 
 /* callouts: > [!note] Title */
@@ -539,7 +560,7 @@ body.wt-resizing, body.wt-resizing * { cursor: col-resize !important; user-selec
 }
 .hdl-edit-modal iframe { display: block; width: 100%; height: 100%; border: 0; }
 .diagram { margin: 0 0 1em; overflow-x: auto; text-align: center; }
-.cm-lp-block.diagram { margin: 0.4em 0; }
+.cm-lp-block.diagram { margin: 0; }
 .diagram svg { max-width: 100%; height: auto; }
 .diagram.pending { opacity: 0.45; color: var(--text-faint); font-size: 13px; }
 .diagram.wavedrom { background: #fff; padding: 8px; border-radius: var(--radius-s); }

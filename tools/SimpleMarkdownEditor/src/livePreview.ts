@@ -4,12 +4,14 @@
 //   - Rendered in place when the cursor is elsewhere: mermaid / wavedrom / hdldiagram blocks,
 //     tables, callouts, front matter (as properties), images, task boxes, bullets, rules.
 // Click a rendered block to edit its source.
-import { EditorState, Extension, Range, StateEffect, StateField } from "@codemirror/state";
-import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
+import { EditorState, Extension, Prec, Range, StateEffect, StateField } from "@codemirror/state";
+import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType, keymap } from "@codemirror/view";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { SyntaxNodeRef } from "@lezer/common";
 import type { HdlReply } from "./globals";
 import { MIN_WIDTH, applyWidths, fitWidths, parseWidths, widthsAbove, writeWidths } from "./tableWidths";
+import { escapeCell, readTable, rowCount, rowOf, setCellChange, tableOps, unescapeCell } from "./tableEdit";
+import { redo, undo } from "@codemirror/commands";
 
 export interface Host {
   isDark(): boolean;
@@ -185,10 +187,24 @@ function headerLineOf(view: EditorView, dom: HTMLElement): number {
   return n;
 }
 
+/** State of a drawn table, kept on its DOM (the widget object changes with every edit). */
+interface TableState {
+  widget: TableWidget;
+  /** The cell being edited, or null. */
+  editing: HTMLTableCellElement | null;
+  /** Edit cell (r, c) (r 0 = header); caret at `caret` (default: end). */
+  editAt(r: number, c: number, caret?: number): void;
+}
+const tableState = (dom: Element): TableState | undefined => (dom as unknown as { cmTable?: TableState }).cmTable;
+
 /**
- * A table, drawn. Drag the right edge of a column to set its width (as Cult Wide Tables does):
- * the widths go into a `<!-- col-widths: ... -->` line above the table, one undo step each.
- * Right-click: Reset column widths.
+ * A table, drawn and edited in place, as in Obsidian:
+ * - click a cell to edit its text (its Markdown); Tab / Shift+Tab, Enter and the arrow keys move
+ *   between cells (Tab after the last cell and Enter on the last row add a row); Escape leaves;
+ * - right-click: insert / delete / move rows and columns, align a column, show the source;
+ * - drag the right edge of a column to set its width (as Cult Wide Tables does): the widths go
+ *   into a `<!-- col-widths: ... -->` line above the table.
+ * Every change goes into the note at once, as one undo step per typing pause.
  */
 class TableWidget extends WidgetType {
   constructor(readonly src: string, readonly widths: number[] | null) {
@@ -197,31 +213,203 @@ class TableWidget extends WidgetType {
   eq(o: TableWidget) {
     return o.src === this.src && String(o.widths) === String(this.widths);
   }
+  /** While a cell is being edited the drawn table stays (so typing keeps the focus). */
+  updateDOM(dom: HTMLElement): boolean {
+    const st = tableState(dom);
+    if (!st?.editing) return false;
+    st.widget = this;
+    return true;
+  }
   get estimatedHeight() {
     return heights.get("table" + this.src) ?? -1;
   }
   toDOM(view: EditorView) {
     const dom = document.createElement("div");
     dom.className = "cm-lp-block markdown-rendered cm-lp-table";
-    const inner = document.createElement("div");
-    inner.className = "wt-inner";
-    inner.innerHTML = window.mdRender.render(this.src).html;
-    dom.appendChild(inner);
-    const table = inner.querySelector("table");
-    if (table) {
-      applyWidths(table, this.widths);
-      this.handles(view, dom, inner, table);
-    }
-    editOnClick(dom, view);
-    dom.addEventListener("contextmenu", (e) => {
-      if (!this.widths) return;
+    const st: TableState = { widget: this, editing: null, editAt: () => undefined };
+    (dom as unknown as { cmTable: TableState }).cmTable = st;
+    const table = () => dom.querySelector<HTMLTableElement>(".wt-inner > table");
+    const read = () => readTable(view.state.doc, headerLineOf(view, dom));
+    const posOf = (cell: HTMLTableCellElement) => [(cell.parentElement as HTMLTableRowElement).rowIndex, cell.cellIndex] as const;
+
+    /** Draw the table from the current source. */
+    const draw = () => {
+      dom.textContent = "";
+      const inner = document.createElement("div");
+      inner.className = "wt-inner";
+      inner.innerHTML = window.mdRender.render(st.widget.src).html;
+      dom.appendChild(inner);
+      const t = table();
+      if (t) {
+        applyWidths(t, st.widget.widths);
+        this.handles(view, dom, inner, t, () => st.widget.widths);
+      }
+    };
+
+    const finish = () => {
+      const el = st.editing;
+      if (!el) return;
+      st.editing = null;
+      draw();
+      void el;
+    };
+
+    /** Leave the table: the cursor goes to the line above or below it. */
+    const leave = (down: boolean) => {
+      const t = read();
+      finish();
+      if (!t) return;
+      const doc = view.state.doc;
+      const first = doc.lineAt(view.posAtDOM(dom)).number;
+      const last = t.body.length ? t.body[t.body.length - 1].line : t.sepLine;
+      const anchor = down ? (last < doc.lines ? doc.line(last + 1).from : doc.line(last).to) : first > 1 ? doc.line(first - 1).to : 0;
+      view.dispatch({ selection: { anchor }, scrollIntoView: true });
+      view.focus();
+    };
+
+    st.editAt = (r0, c0, caret) => {
+      finish();
+      const t = read();
+      const rows = table()?.rows;
+      // The nearest cell that is there (after an undo the row may be gone).
+      const r = Math.min(r0, (rows?.length ?? 1) - 1, t ? rowCount(t) - 1 : 0);
+      const c = Math.min(c0, (rows?.[r]?.cells.length ?? 1) - 1);
+      const el = rows?.[r]?.cells[c];
+      if (!t || !el || r < 0 || c < 0) {
+        view.focus();
+        return;
+      }
+      const text = unescapeCell(rowOf(t, r).cells[c]?.text ?? "");
+      el.textContent = text;
+      el.contentEditable = "plaintext-only";
+      el.spellcheck = false;
+      el.classList.add("is-editing");
+      st.editing = el;
+      el.focus();
+      const at = Math.max(0, Math.min(caret ?? text.length, text.length));
+      const node = el.firstChild;
+      const range = document.createRange();
+      if (node) range.setStart(node, at);
+      else range.setStart(el, 0);
+      range.collapse(true);
+      const sel = getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+
+      el.addEventListener("input", () => {
+        const now = read();
+        if (!now || st.editing !== el) return;
+        view.dispatch({ changes: setCellChange(view.state.doc, now, r, c, escapeCell(el.textContent ?? "")), userEvent: "input.type" });
+      });
+      el.addEventListener("blur", () => st.editing === el && finish());
+      el.addEventListener("keydown", (e) => {
+        const now = read();
+        if (!now) return;
+        const rows = rowCount(now);
+        const cols = now.cols;
+        const s = getSelection()!;
+        const len = (el.textContent ?? "").length;
+        const caretAt = s.rangeCount && s.isCollapsed && el.contains(s.anchorNode) ? s.getRangeAt(0).startOffset : -1;
+        const go = (rr: number, cc: number, car?: number) => (e.preventDefault(), st.editAt(rr, cc, car));
+        const mod = e.ctrlKey || e.metaKey;
+        if (e.key === "Tab" && !e.shiftKey) {
+          if (c + 1 < cols) go(r, c + 1);
+          else if (r + 1 < rows) go(r + 1, 0);
+          else (e.preventDefault(), tableOps.insertRow(view, now, r, true), st.editAt(r + 1, 0));
+        } else if (e.key === "Tab") {
+          if (c > 0) go(r, c - 1);
+          else if (r > 0) go(r - 1, cols - 1);
+          else e.preventDefault();
+        } else if (e.key === "Enter" && !mod) {
+          e.preventDefault();
+          if (r + 1 >= rows) tableOps.insertRow(view, now, r, true);
+          st.editAt(r + 1, c);
+        } else if (e.key === "ArrowUp" && !e.shiftKey) {
+          if (r > 0) go(r - 1, c, caretAt);
+          else (e.preventDefault(), leave(false));
+        } else if (e.key === "ArrowDown" && !e.shiftKey) {
+          if (r + 1 < rows) go(r + 1, c, caretAt);
+          else (e.preventDefault(), leave(true));
+        } else if (e.key === "ArrowLeft" && !e.shiftKey && caretAt === 0) {
+          if (c > 0) go(r, c - 1);
+          else if (r > 0) go(r - 1, cols - 1);
+        } else if (e.key === "ArrowRight" && !e.shiftKey && caretAt === len) {
+          if (c + 1 < cols) go(r, c + 1, 0);
+          else if (r + 1 < rows) go(r + 1, 0, 0);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          leave(true);
+        } else if (mod && !e.altKey && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) {
+          // The note's undo history, not the cell's.
+          e.preventDefault();
+          (e.key.toLowerCase() === "y" || e.shiftKey ? redo : undo)(view);
+          st.editAt(r, c);
+        }
+      });
+    };
+
+    draw();
+    dom.addEventListener("mousedown", (e) => {
+      const t = e.target as HTMLElement;
+      const cell = t.closest<HTMLTableCellElement>("th, td");
+      if (e.button !== 0 || !cell || t.closest("a, input, button, .wt-handle")) return;
+      e.stopImmediatePropagation(); // not the source-on-click handler below
+      if (cell === st.editing) return; // move the caret inside the cell as usual
       e.preventDefault();
-      contextMenu(e.clientX, e.clientY, [{ title: "Reset column widths", run: () => writeWidths(view, headerLineOf(view, dom), null) }]);
+      // Caret where the click was (as far as the drawn text matches the source).
+      const hit = document.caretRangeFromPoint?.(e.clientX, e.clientY);
+      let caret: number | undefined;
+      if (hit && cell.contains(hit.startContainer)) {
+        const pre = document.createRange();
+        pre.setStart(cell, 0);
+        pre.setEnd(hit.startContainer, hit.startOffset);
+        caret = pre.toString().length;
+      }
+      const [r, c] = posOf(cell);
+      st.editAt(r, c, caret);
+    });
+    editOnClick(dom, view); // outside the cells: the source
+    dom.addEventListener("contextmenu", (e) => {
+      const cell = (e.target as HTMLElement).closest<HTMLTableCellElement>("th, td");
+      const t = read();
+      if (!t) return;
+      e.preventDefault();
+      const [r, c] = cell ? posOf(cell) : [0, 0];
+      const op = (f: () => void) => () => (finish(), f());
+      const items: { title: string; run: () => void }[] = [];
+      if (cell) {
+        items.push(
+          { title: "Insert row above", run: op(() => tableOps.insertRow(view, t, r, false)) },
+          { title: "Insert row below", run: op(() => tableOps.insertRow(view, t, r, true)) },
+        );
+        if (r > 0) items.push({ title: "Delete row", run: op(() => tableOps.deleteRow(view, t, r)) });
+        if (r > 1) items.push({ title: "Move row up", run: op(() => tableOps.moveRow(view, t, r, -1)) });
+        if (r > 0 && r < t.body.length) items.push({ title: "Move row down", run: op(() => tableOps.moveRow(view, t, r, 1)) });
+        items.push(
+          { title: "Insert column left", run: op(() => tableOps.insertCol(view, t, c, false)) },
+          { title: "Insert column right", run: op(() => tableOps.insertCol(view, t, c, true)) },
+        );
+        if (t.cols > 1) items.push({ title: "Delete column", run: op(() => tableOps.deleteCol(view, t, c)) });
+        if (c > 0) items.push({ title: "Move column left", run: op(() => tableOps.moveCol(view, t, c, -1)) });
+        if (c + 1 < t.cols) items.push({ title: "Move column right", run: op(() => tableOps.moveCol(view, t, c, 1)) });
+        for (const a of ["left", "center", "right"] as const) {
+          items.push({ title: `Align column ${a}${t.aligns[c] === a ? "  ✓" : ""}`, run: op(() => tableOps.align(view, t, c, t.aligns[c] === a ? null : a)) });
+        }
+      }
+      if (st.widget.widths) items.push({ title: "Reset column widths", run: op(() => writeWidths(view, headerLineOf(view, dom), null)) });
+      items.push({
+        title: "Edit table source",
+        run: op(() => {
+          view.dispatch({ selection: { anchor: view.state.doc.line(t.header.line).from } });
+          view.focus();
+        }),
+      });
+      contextMenu(e.clientX, e.clientY, items);
     });
     requestAnimationFrame(() => dom.isConnected && heights.set("table" + this.src, dom.offsetHeight));
     return dom;
   }
-  private handles(view: EditorView, dom: HTMLElement, inner: HTMLElement, table: HTMLTableElement) {
+  private handles(view: EditorView, dom: HTMLElement, inner: HTMLElement, table: HTMLTableElement, widths: () => number[] | null) {
     const bar = document.createElement("div");
     bar.className = "wt-handles";
     inner.appendChild(bar);
@@ -245,7 +433,8 @@ class TableWidget extends WidgetType {
         e.preventDefault();
         e.stopPropagation();
         const n = cells().length;
-        const stored = this.widths ? fitWidths(this.widths, n) : null;
+        const now = widths();
+        const stored = now ? fitWidths(now, n) : null;
         // No widths yet: start from what the table looks like now (+1 so a word that just fits stays).
         const start = stored ?? cells().map((c) => Math.max(MIN_WIDTH, Math.ceil(c.getBoundingClientRect().width) + 1));
         let ws = start;
@@ -267,7 +456,7 @@ class TableWidget extends WidgetType {
           document.body.classList.remove("wt-resizing");
           if (commit && String(ws) !== String(start)) writeWidths(view, headerLineOf(view, dom), ws);
           else {
-            applyWidths(table, this.widths);
+            applyWidths(table, widths());
             place();
           }
         };
@@ -637,7 +826,51 @@ const inlinePlugin = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations },
 );
 
+/**
+ * Up / Down from the line next to a drawn block go into it instead of over it (as in Obsidian):
+ * a table starts editing its nearest row, a diagram or callout shows its source.
+ */
+function arrowIntoBlock(down: boolean) {
+  return (view: EditorView): boolean => {
+    const sel = view.state.selection.main;
+    if (!sel.empty) return false;
+    const doc = view.state.doc;
+    const line = doc.lineAt(sel.head);
+    // Within a wrapped line the arrow keys move as usual.
+    if (doc.lineAt(view.moveVertically(sel, down).head).number === line.number) return false;
+    const n = line.number + (down ? 1 : -1);
+    if (n < 1 || n > doc.lines) return false;
+    const at = doc.line(n).from;
+    let block: { from: number; to: number; widget: WidgetType } | null = null;
+    view.state.field(blockField).between(at, at, (from, to, deco) => {
+      const widget = (deco.spec as { widget?: WidgetType }).widget;
+      if (widget && from <= at && to >= at) block = { from, to, widget };
+    });
+    if (!block) return false;
+    const b = block as { from: number; to: number; widget: WidgetType };
+    if (b.widget instanceof TableWidget) {
+      const dom = [...view.contentDOM.querySelectorAll(".cm-lp-table")].find((d) => view.posAtDOM(d) === b.from);
+      const st = dom && tableState(dom);
+      const rows = dom?.querySelector("table")?.rows.length ?? 0;
+      if (st && rows) {
+        st.editAt(down ? 0 : rows - 1, 0, 0);
+        return true;
+      }
+    }
+    view.dispatch({ selection: { anchor: down ? b.from : b.to }, scrollIntoView: true });
+    return true;
+  };
+}
+
 /** The Live Preview extension (leave it out for source mode). */
 export function livePreview(): Extension {
-  return [blockField, inlinePlugin, EditorView.contentAttributes.of({ class: "is-live-preview" })];
+  return [
+    blockField,
+    inlinePlugin,
+    Prec.high(keymap.of([
+      { key: "ArrowDown", run: arrowIntoBlock(true) },
+      { key: "ArrowUp", run: arrowIntoBlock(false) },
+    ])),
+    EditorView.contentAttributes.of({ class: "is-live-preview" }),
+  ];
 }
