@@ -1,11 +1,11 @@
-// Editor text edits (HDLDiagram_editor/static/diagram-edit.js): every result must still parse and validate.
+// Editor text edits (tools/HDLDiagram_editor/static/diagram-edit.js): every result must still parse and validate.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { describe, it } from "node:test";
 import { parse, validate } from "../src/core";
 
 const require = createRequire(import.meta.url);
-const E = require("../HDLDiagram_editor/static/diagram-edit.js");
+const E = require("../tools/HDLDiagram_editor/static/diagram-edit.js");
 
 const errorsOf = (t: string) => {
   const p = parse(t);

@@ -1,4 +1,4 @@
-// The HDLDiagram editor page (HDLDiagram_editor/static) inside an iframe, with the page's
+// The HDLDiagram editor page (tools/HDLDiagram_editor/static) inside an iframe, with the page's
 // /api/* calls answered here instead of by the Python server. No Obsidian imports, so a plain
 // test page can host it too; src/main.ts adds the modal and the write into the note.
 import { editorLibrary, editorRender } from "./core/editorApi";
@@ -9,9 +9,9 @@ import formatJs from "editor-static:format.js";
 import assistJs from "editor-static:assist.js";
 import diagramEditJs from "editor-static:diagram-edit.js";
 import canvasJs from "editor-static:canvas.js";
-import pluginCss from "editor-static:../../styles.css";
+import pluginCss from "editor-static:../../../styles.css";
 import blankHdl from "editor-static:blank.hdl";
-import examplesMd from "editor-static:../../.claude/skills/hdldiagram/references/examples.md";
+import examplesMd from "editor-static:../../../.claude/skills/hdldiagram/references/examples.md";
 
 /** New… menu: the blank diagram, then each block of the skill's examples (as the Python editor). */
 function examples(): { name: string; source: string }[] {

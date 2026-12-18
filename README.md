@@ -80,7 +80,7 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 | `layout is ... end layout;`: `style`, `direction`, `mode`, `routing`; per instance `X ( row => 1, column => 2, region => top-left, size => (W, H), label => "...", comment => "...", color => blue, position => (x, y), locked => true );`; per port `X.clk ( side => top );`; groups `group G is A, B;` drawn as a titled frame, member positions relative to the group | Done |
 | Names in ASCII, Thai or Japanese (`ตัวกรอง`, `センサー1`) | Done |
 | Styles `classic` / `simple` / `schematic` / `rtl`, light/dark theme | Done |
-| **Edit** button on each diagram (hover the diagram; in the error box, always shown, when it does not render): opens the [editor](HDLDiagram_editor/README.md) in a window inside Obsidian (code with highlighting and autocomplete, live preview, add components/ports, drag wires and blocks); **Save** (`Ctrl+S`) writes the code back into the note's block, **Close** asks before dropping unsaved changes. Save refuses if the block was changed elsewhere meanwhile. Needs the note itself (not an embed) | Done |
+| **Edit** button on each diagram (hover the diagram; in the error box, always shown, when it does not render): opens the [editor](tools/HDLDiagram_editor/README.md) in a window inside Obsidian (code with highlighting and autocomplete, live preview, add components/ports, drag wires and blocks); **Save** (`Ctrl+S`) writes the code back into the note's block, **Close** asks before dropping unsaved changes. Save refuses if the block was changed elsewhere meanwhile. Needs the note itself (not an embed) | Done |
 | `generic map`, export | Not yet (Phase 2–3) |
 
 ### Prototype decisions (spec "Proposed" items)
@@ -92,6 +92,13 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 - Library vector pins are unconstrained (any width).
 - Unconnected-input warnings apply to custom components only; unused built-in pins are drawn hollow.
 - Every component is a block; library symbols are drawn as an icon inside it (all directions).
+
+## Tools
+
+[tools/](tools/README.md) holds two local helper apps (Python + the repo's Node packages):
+
+- [HDLDiagram_editor](tools/HDLDiagram_editor/README.md): edit one diagram with live preview; the plugin's **Edit** button opens it inside Obsidian.
+- [SimpleMarkdownEditor](tools/SimpleMarkdownEditor/README.md): edit one Markdown file with an Obsidian-style preview that draws `mermaid`, `wavedrom` and `hdldiagram` blocks.
 
 ## Development
 

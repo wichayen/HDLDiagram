@@ -12,7 +12,7 @@ export interface Token {
 const PUNCT = ["=>", "{", "}", "(", ")", ";", ":", ",", "."];
 
 // Names may use Thai and Japanese (kana, kanji, 々, half-width katakana) besides ASCII.
-// Keep in step with LETTERS in the editor scripts (HDLDiagram_editor/static).
+// Keep in step with LETTERS in the editor scripts (tools/HDLDiagram_editor/static).
 const LETTER = /[A-Za-z_\u0E00-\u0E7F\u3005\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uFF66-\uFF9F]/;
 const isIdentStart = (c: string) => LETTER.test(c);
 const isIdentChar = (c: string) => LETTER.test(c) || (c >= "0" && c <= "9");

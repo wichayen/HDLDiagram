@@ -1,0 +1,235 @@
+"""Simple Markdown editor: one Markdown file at a time, Obsidian-style preview.
+
+Standard library only. The page (static/) renders Markdown, Mermaid and WaveDrom in the
+browser with libraries from the repo's node_modules; ```hdldiagram blocks are drawn by the
+HDLDiagram editor's render worker, which runs the plugin's own core, so they look exactly
+as they do in Obsidian.
+
+Usage (from anywhere):
+    python tools/SimpleMarkdownEditor/editor.py [note.md] [--port 8770] [--no-browser]
+
+The server listens on 127.0.0.1 only and stops with Ctrl+C.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import mimetypes
+import os
+import subprocess
+import sys
+import threading
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+STATIC = HERE / "static"
+NODE_MODULES = REPO / "node_modules"
+
+# Browser libraries, served from node_modules (npm install in the repo root).
+LIBS = {
+    "markdown-it.js": "markdown-it/dist/browser/markdown-it.umd.min.js",
+    "purify.js": "dompurify/dist/purify.min.js",
+    "mermaid.js": "mermaid/dist/mermaid.min.js",
+    "wavedrom.js": "wavedrom/wavedrom.unpkg.min.js",
+    "wavedrom-skin-default.js": "wavedrom/skins/default.js",
+    "wavedrom-skin-dark.js": "wavedrom/skins/dark.js",
+}
+
+# The render worker and file helpers of the HDLDiagram editor (same core as the plugin).
+_spec = importlib.util.spec_from_file_location("hdl_editor", HERE.parent / "HDLDiagram_editor" / "editor.py")
+hdl_editor = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(hdl_editor)
+RenderWorker = hdl_editor.RenderWorker
+read_text = hdl_editor.read_text
+write_text = hdl_editor.write_text
+
+# Header every API POST must carry. Browsers will not send a custom header cross-origin
+# without a CORS preflight, which this server never approves, so other web pages
+# cannot drive the API (open/save files) through the user's browser.
+API_HEADER = "X-MD-Editor"
+
+
+# --------------------------------------------------------------------------- files
+
+DIALOG_SCRIPT = r"""
+import sys, tkinter as tk
+from tkinter import filedialog
+mode, initial, initialdir = sys.argv[1], sys.argv[2], sys.argv[3]
+root = tk.Tk(); root.withdraw(); root.attributes("-topmost", True)
+types = [("Markdown", "*.md *.markdown"), ("Text", "*.txt"), ("All files", "*.*")]
+if mode == "open":
+    p = filedialog.askopenfilename(parent=root, title="Open", filetypes=types, initialdir=initialdir or None)
+else:
+    p = filedialog.asksaveasfilename(parent=root, title="Save as", filetypes=types, initialdir=initialdir or None,
+                                     initialfile=initial or "Untitled.md", defaultextension=".md")
+sys.stdout.write(p or "")
+"""
+
+
+def ask_path(mode: str, initial: str = "", initialdir: str = "") -> str:
+    """Native file dialog in a separate process (tkinter must own its own main thread)."""
+    r = subprocess.run(
+        [sys.executable, "-c", DIALOG_SCRIPT, mode, initial, initialdir],
+        capture_output=True, text=True, encoding="utf-8", timeout=600,
+    )
+    return r.stdout.strip()
+
+
+def open_doc(path: Path) -> dict:
+    # A file that does not exist yet opens empty and is created on the first save.
+    text = read_text(path)[0] if path.exists() else ""
+    return {"path": str(path), "name": path.name, "text": text}
+
+
+def save_doc(path: Path, text: str) -> dict:
+    # Keep the file's own newline style (new files: '\n').
+    newline = read_text(path)[1] if path.exists() else "\n"
+    write_text(path, text.replace("\r\n", "\n"), newline)
+    return {"path": str(path), "name": path.name}
+
+
+# --------------------------------------------------------------------------- HTTP
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "SimpleMarkdownEditor/1.0"
+    worker: RenderWorker
+    doc: Path | None = None  # the open file: its folder serves the note's images
+    port: int = 0
+
+    def log_message(self, fmt: str, *args) -> None:  # quiet console
+        pass
+
+    # Only answer requests addressed to this local server (blocks DNS-rebinding tricks).
+    def _host_ok(self) -> bool:
+        host = (self.headers.get("Host") or "").lower()
+        return host in {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+
+    def _send(self, status: int, body: bytes, ctype: str, cache: bool = False) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "max-age=3600" if cache else "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, obj: object, status: int = 200) -> None:
+        self._send(status, json.dumps(obj).encode("utf-8"), "application/json; charset=utf-8")
+
+    def _file(self, f: Path, cache: bool = False) -> None:
+        ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype.endswith("javascript"):
+            ctype += "; charset=utf-8"
+        self._send(200, f.read_bytes(), ctype, cache)
+
+    def do_GET(self) -> None:
+        if not self._host_ok():
+            return self._send(HTTPStatus.FORBIDDEN, b"Forbidden", "text/plain")
+        path = unquote(urlparse(self.path).path)
+        if path == "/":
+            path = "/static/index.html"
+        if path.startswith("/static/"):
+            f = (STATIC / path[len("/static/"):]).resolve()
+            if STATIC in f.parents and f.is_file():
+                return self._file(f)
+        if path.startswith("/lib/") and path[5:] in LIBS:
+            f = NODE_MODULES / LIBS[path[5:]]
+            if f.is_file():
+                return self._file(f, cache=True)
+            return self._send(HTTPStatus.NOT_FOUND, f"Missing {f}: run 'npm install' in {REPO}".encode(), "text/plain")
+        if path.startswith("/doc/") and Handler.doc:
+            # Images and other files next to the note (only inside the note's folder).
+            base = Handler.doc.parent.resolve()
+            f = (base / path[len("/doc/"):]).resolve()
+            if base in f.parents and f.is_file() and f.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".bmp"}:
+                return self._file(f)
+        if path == "/api/state":
+            state: dict = {"file": None}
+            if Handler.doc:
+                try:
+                    state["file"] = open_doc(Handler.doc)
+                except OSError as e:
+                    state["error"] = str(e)
+            return self._json(state)
+        self._send(HTTPStatus.NOT_FOUND, b"Not found", "text/plain")
+
+    def do_POST(self) -> None:
+        if not self._host_ok() or self.headers.get(API_HEADER) != "1":
+            return self._send(HTTPStatus.FORBIDDEN, b"Forbidden", "text/plain")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            req = json.loads(self.rfile.read(length) or b"{}")
+            path = urlparse(self.path).path
+            here = str(Handler.doc.parent) if Handler.doc else ""
+            if path == "/api/render":
+                return self._json(self.worker.render(str(req.get("source", ""))))
+            if path == "/api/open":
+                p = ask_path("open", "", here)
+                if not p:
+                    return self._json({"cancelled": True})
+                Handler.doc = Path(p).resolve()
+                return self._json(open_doc(Handler.doc))
+            if path == "/api/save":
+                # Save as (or the first save of a new note) asks for a path.
+                p = "" if req.get("as") else (str(Handler.doc) if Handler.doc else "")
+                p = p or ask_path("save", Handler.doc.name if Handler.doc else "", here)
+                if not p:
+                    return self._json({"cancelled": True})
+                Handler.doc = Path(p).resolve()
+                return self._json(save_doc(Handler.doc, str(req.get("text", ""))))
+            if path == "/api/new":
+                Handler.doc = None
+                return self._json({"ok": True})
+            self._send(HTTPStatus.NOT_FOUND, b"Not found", "text/plain")
+        except Exception as e:  # report to the page instead of dropping the connection
+            self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Simple Markdown editor with an Obsidian-style preview")
+    ap.add_argument("file", nargs="?", help="a Markdown file to open (created on first save if missing)")
+    ap.add_argument("--port", type=int, default=8770, help="port on 127.0.0.1 (default 8770, 0 = any free port)")
+    ap.add_argument("--no-browser", action="store_true", help="do not open a browser window")
+    args = ap.parse_args()
+
+    missing = [p for p in LIBS.values() if not (NODE_MODULES / p).is_file()]
+    if missing:
+        sys.exit(f"Missing browser libraries ({', '.join(missing)}). Run 'npm install' in {REPO} first.")
+
+    Handler.worker = RenderWorker()  # starts Node on the first hdldiagram block
+    if args.file:
+        Handler.doc = Path(args.file).resolve()
+    # On Windows SO_REUSEADDR lets a second server bind a busy port and steal requests;
+    # turn it off so a busy port fails, then fall back to any free port.
+    ThreadingHTTPServer.allow_reuse_address = os.name != "nt"
+    try:
+        httpd = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    except OSError:
+        if args.port == 0:
+            raise
+        print(f"Port {args.port} is in use (another editor running?); using a free port instead.")
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    Handler.port = httpd.server_address[1]
+    url = f"http://127.0.0.1:{Handler.port}/"
+    print(f"Markdown editor running at {url}  (Ctrl+C to stop)")
+    if not args.no_browser:
+        threading.Timer(0.3, lambda: webbrowser.open(url)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+        Handler.worker.stop()
+
+
+if __name__ == "__main__":
+    main()

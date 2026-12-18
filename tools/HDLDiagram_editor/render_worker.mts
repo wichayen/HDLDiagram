@@ -6,7 +6,7 @@
 //   request : {"id": 2, "op": "library"}
 //   reply   : {"id": 2, "library": [{"name", "group", "category", "description", "icon", "ports": [...]}]}
 import { createInterface } from "node:readline";
-import { editorLibrary, editorRender } from "../src/core/editorApi";
+import { editorLibrary, editorRender } from "../../src/core/editorApi";
 
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
 

@@ -14,7 +14,7 @@ The Python side has no third-party packages (`requirements.txt` is there for uv 
 ```powershell
 cd D:\hong\github\HDLDiagram
 npm install
-cd HDLDiagram_editor
+cd tools\HDLDiagram_editor
 uv venv
 uv pip install -r requirements.txt
 ```
@@ -24,17 +24,17 @@ uv pip install -r requirements.txt
 From the editor folder:
 
 ```powershell
-cd D:\hong\github\HDLDiagram\HDLDiagram_editor
+cd D:\hong\github\HDLDiagram\tools\HDLDiagram_editor
 uv run editor.py
 ```
 
 From any folder:
 
 ```powershell
-uv run --directory D:\hong\github\HDLDiagram\HDLDiagram_editor editor.py
+uv run --directory D:\hong\github\HDLDiagram\tools\HDLDiagram_editor editor.py
 ```
 
-Without uv, plain Python works the same: `python editor.py` inside this folder, or `python D:\hong\github\HDLDiagram\HDLDiagram_editor\editor.py` from anywhere.
+Without uv, plain Python works the same: `python editor.py` inside this folder, or `python D:\hong\github\HDLDiagram\tools\HDLDiagram_editor\editor.py` from anywhere.
 
 The editor opens in your browser at `http://127.0.0.1:8765/`. Stop it with `Ctrl+C` in the terminal.
 

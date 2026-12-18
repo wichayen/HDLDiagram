@@ -1,4 +1,4 @@
-// Replies for the HDLDiagram editor page (HDLDiagram_editor/static), shared by the Python
+// Replies for the HDLDiagram editor page (tools/HDLDiagram_editor/static), shared by the Python
 // editor's render worker and the Obsidian plugin's in-note editor, so both answer alike.
 import { listBuiltins } from "./library";
 import { renderHdlDiagram } from "./index";

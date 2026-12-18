@@ -4,7 +4,7 @@ Standard library only. Rendering is done by render_worker.mts (Node + tsx), whic
 plugin's own core, so the preview and the error messages match Obsidian exactly.
 
 Usage (from anywhere):
-    python HDLDiagram_editor/editor.py [file.md | file.hdl] [--port 8765] [--no-browser]
+    python tools/HDLDiagram_editor/editor.py [file.md | file.hdl] [--port 8765] [--no-browser]
 
 The server listens on 127.0.0.1 only and stops with Ctrl+C.
 """
@@ -27,7 +27,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent
+REPO = HERE.parent.parent
 STATIC = HERE / "static"
 PLUGIN_CSS = REPO / "styles.css"
 TSX_CLI = REPO / "node_modules" / "tsx" / "dist" / "cli.mjs"
