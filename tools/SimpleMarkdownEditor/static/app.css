@@ -254,7 +254,8 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .side-pane-header { height: var(--header-height); flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 14px; }
 .side-pane-title { flex: 1; font-weight: 600; color: var(--text-muted); }
 .side-pane-header .svg-icon { width: 16px; height: 16px; }
-.outline { flex: 1; overflow: auto; padding: 4px 8px 40px; }
+/* The headings in the note's own font (monospace when that is on); the pane's title and buttons keep the interface font. */
+.outline { flex: 1; overflow: auto; padding: 4px 8px 40px; font-family: var(--font-text); }
 .outline-empty { color: var(--text-faint); padding: 8px 6px; }
 .tree-item-self {
   display: flex;
@@ -437,7 +438,7 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 
 /* ------------------------------------------------------------------ rendered Markdown (reading view and Live Preview blocks) */
 
-.markdown-reading-view { padding-bottom: 45vh; font-size: var(--font-text-size); line-height: var(--line-height); overflow-wrap: break-word; }
+.markdown-reading-view { font-family: var(--font-text); padding-bottom: 45vh; font-size: var(--font-text-size); line-height: var(--line-height); overflow-wrap: break-word; }
 .markdown-rendered h1, .markdown-rendered h2, .markdown-rendered h3,
 .markdown-rendered h4, .markdown-rendered h5, .markdown-rendered h6 { line-height: 1.2; margin: 1em 0 0.4em; }
 .markdown-rendered h1 { font-size: var(--h1-size); font-weight: 700; }
@@ -595,3 +596,19 @@ body.wt-resizing, body.wt-resizing * { cursor: col-resize !important; user-selec
   .sizer { max-width: none; padding: 0; }
   .inline-title { padding-top: 0; }
 }
+
+/* ------------------------------------------------------------------ links to headings */
+
+/* [[#Heading]] / [text](#Heading) with no matching heading in the note. */
+.cm-heading-link.is-unresolved, .markdown-rendered a.internal-link.is-unresolved { color: #e93147; text-decoration: underline dotted; }
+/* The heading a link went to, briefly. */
+@keyframes heading-flash { from { background-color: var(--text-highlight-bg); } to { background-color: transparent; } }
+.is-flashing { animation: heading-flash 1.5s ease-out; border-radius: var(--radius-s); }
+
+/* Suggestions after [[# (CodeMirror's autocomplete list), in the app's colors. */
+.cm-tooltip.cm-tooltip-autocomplete { background: var(--background-primary); color: var(--text-normal); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m, 8px); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); padding: 4px; font-family: var(--font-interface); }
+.cm-tooltip.cm-tooltip-autocomplete > ul { max-height: 18em; font-family: var(--font-interface); }
+.cm-tooltip.cm-tooltip-autocomplete > ul > li { padding: 4px 10px; border-radius: var(--radius-s); line-height: 1.4; }
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--interactive-accent); color: #fff; }
+.cm-tooltip-autocomplete .cm-completionDetail { margin-left: 1em; font-style: normal; opacity: 0.6; font-size: 0.85em; }
+.cm-tooltip-autocomplete .cm-completionMatchedText { text-decoration: none; font-weight: 600; }

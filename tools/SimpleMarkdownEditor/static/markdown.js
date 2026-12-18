@@ -57,8 +57,10 @@
         const w = /^\d+(x\d+)?$/.test(alias || "") ? ` width="${alias.split("x")[0]}"` : "";
         t.content = `<img src="${esc(docUrl(target.trim()))}" alt="${esc(target)}"${w}>`;
       } else {
-        const text = alias || (target + heading.replace("#", " > ")).trim() || heading.slice(1);
-        t.content = `<a class="internal-link" title="${esc(target + heading)}">${esc(text)}</a>`;
+        // [[#Heading]] (same note) reads as "Heading"; [[note#Heading]] as "note > Heading".
+        const path = heading.slice(1).split("#").filter(Boolean).join(" > ");
+        const text = alias || (target.trim() ? (target + (path ? " > " + path : "")).trim() : path);
+        t.content = `<a class="internal-link" data-href="${esc(target.trim() + heading)}" title="${esc(target + heading)}">${esc(text)}</a>`;
       }
     }
     state.pos += m[0].length;

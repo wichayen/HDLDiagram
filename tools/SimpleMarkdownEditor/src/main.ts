@@ -10,7 +10,7 @@ import type { SyntaxNode } from "@lezer/common";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { tags as t } from "@lezer/highlight";
-import { editButton, livePreview, refreshWidgets, setHost } from "./livePreview";
+import { contextMenu, editButton, livePreview, refreshWidgets, setHost } from "./livePreview";
 import { applyWidths, widthsAbove, writeWidths } from "./tableWidths";
 import {
   InlineKind,
@@ -28,6 +28,8 @@ import { BlockRef, findBlock, replaceBlock } from "../../../src/noteBlock";
 import type { HdlReply } from "./globals";
 import { editorLibrary, editorRender } from "../../../src/core/editorApi";
 import { editorDocument, examples } from "../../../src/editorPage";
+import { type Heading, findHeading, findHeadingIndex, frontMatterEnd, linkText, noteHeadings } from "./links";
+import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const body = document.body;
@@ -47,7 +49,7 @@ async function api<T = Record<string, unknown>>(path: string, payload: object = 
 // hdldiagram blocks are drawn right here, by the plugin's own core: the server needs no Node.
 const renderHdl = (source: string): Promise<HdlReply> => editorRender(source);
 const isDark = () => body.classList.contains("theme-dark");
-setHost({ isDark, renderHdl, editHdl: (line, source) => editHdl(line, source) });
+setHost({ isDark, renderHdl, editHdl: (line, source) => editHdl(line, source), followLink: (href) => followLink(href) });
 
 // ------------------------------------------------------------------ settings
 
@@ -97,6 +99,7 @@ function extensions() {
     search({ top: true }),
     highlightSelectionMatches(),
     placeholder("Start writing…"),
+    autocompletion({ override: [headingCompletions], icons: false }),
     keymap.of([...editKeys, ...searchKeymap, ...historyKeymap, indentWithTab, ...defaultKeymap]),
     lpConf.of(flag("source", false) ? [] : livePreview()),
     numbersConf.of(flag("lines", false) ? lineNumbers() : []),
@@ -370,7 +373,7 @@ html { scroll-behavior: smooth; }
 /* Outline on the right, as in the editor: links to the headings, arrows fold (no scripts) */
 .export-layout { display: flex; align-items: flex-start; min-height: 100vh; }
 .export-layout > .export-page { flex: 1; min-width: 0; }
-.export-outline { position: sticky; top: 0; width: 260px; flex: none; max-height: 100vh; overflow: auto; box-sizing: border-box; }
+.export-outline { font-family: var(--font-text); position: sticky; top: 0; width: 260px; flex: none; max-height: 100vh; overflow: auto; box-sizing: border-box; }
 .export-outline .outline { padding-top: 0; }
 .export-outline a.tree-item-inner { color: inherit; text-decoration: none; flex: 1; }
 .export-outline summary { list-style: none; }
@@ -379,6 +382,17 @@ html { scroll-behavior: smooth; }
 .export-outline summary .tree-item-icon { cursor: pointer; }
 @media (max-width: 900px) { .export-outline { display: none; } }
 @media print { .export-page { padding: 0; } .export-outline { display: none; } }`;
+
+/** Same-note links of the exported page point at the headings' ids (set by exportOutline). */
+function exportLinks(box: HTMLElement) {
+  const hs = [...box.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")];
+  const texts = hs.map((h) => h.textContent ?? "");
+  for (const a of box.querySelectorAll<HTMLAnchorElement>("a[data-href]")) {
+    const i = findHeadingIndex(texts, a.dataset.href!);
+    if (i >= 0 && hs[i].id) a.setAttribute("href", "#" + hs[i].id);
+    a.removeAttribute("title");
+  }
+}
 
 /** A heading id from its text: lower case, words joined by "-", unique in the page. */
 function headingId(text: string, used: Set<string>): string {
@@ -459,7 +473,9 @@ async function exportHtml() {
   }
   const css = await (await fetch("/static/app.css")).text();
   const name = title();
+  markLinks(box);
   const outline = exportOutline(box);
+  exportLinks(box);
   const html = [
     "<!DOCTYPE html>",
     '<html lang="en">',
@@ -496,6 +512,7 @@ function renderReading() {
   el.innerHTML = r.html;
   window.mdRender.callouts(el, folds);
   finishRendered(el);
+  markLinks(el);
   void window.mdRender.fillDiagrams(el, r.sources, {
     dark: isDark(),
     renderHdl,
@@ -515,7 +532,12 @@ $("reading").addEventListener("click", (e) => {
     if (m) view.dispatch({ changes: { from: line.from + m[1].length, to: line.from + m[1].length + 1, insert: m[2] === " " ? "x" : " " } });
     return;
   }
-  if ((e.target as HTMLElement).closest("a.internal-link")) status("Links to other notes open in Obsidian; this editor edits one file.");
+  const link = (e.target as HTMLElement).closest<HTMLAnchorElement>("a.internal-link");
+  if (link) {
+    e.preventDefault();
+    if (link.dataset.href?.startsWith("#")) followLink(link.dataset.href);
+    else status("Links to other notes open in Obsidian; this editor edits one file.");
+  }
 });
 
 // ------------------------------------------------------------------ hdldiagram editor (Edit button)
@@ -622,42 +644,7 @@ function editHdl(line: number, source: string) {
 
 // ------------------------------------------------------------------ outline (headings)
 
-interface Heading {
-  level: number;
-  text: string;
-  line: number; // 0-based
-}
-
-/** Length of the leading '---' front matter (0 when there is none). */
-function frontMatterEnd(t: string): number {
-  const m = /^---\r?\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(t);
-  return m ? m[0].length : 0;
-}
-
-/** The note's headings, from the Markdown syntax tree (so '#' inside code is not one). */
-function headings(): Heading[] {
-  const state = view.state;
-  const fmEnd = frontMatterEnd(state.doc.sliceString(0, 20000));
-  const tree = ensureSyntaxTree(state, state.doc.length, 500);
-  const out: Heading[] = [];
-  tree?.iterate({
-    enter: (n) => {
-      const m = /^(?:ATXHeading|SetextHeading)(\d)$/.exec(n.name);
-      if (!m) return !/^(FencedCode|CodeBlock|HTMLBlock)$/.test(n.name);
-      if (n.from < fmEnd) return false; // the front matter's closing '---' reads as a heading underline
-      const line = state.doc.lineAt(n.from);
-      let t = n.name.startsWith("ATX") ? line.text.replace(/^\s*#+\s*/, "").replace(/\s+#+\s*$/, "") : line.text.trim();
-      // Show the text as it reads: no emphasis, code or link markup.
-      t = t
-        .replace(/!?\[\[([^\]|]*)\|?([^\]]*)\]\]/g, (_m, a: string, b: string) => b || a)
-        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-        .replace(/(\*\*|__|\*|_|~~|==|`)(?=\S)(.+?)\1/g, "$2");
-      out.push({ level: +m[1], text: t || "(empty heading)", line: line.number - 1 });
-      return false;
-    },
-  });
-  return out;
-}
+const headings = (): Heading[] => noteHeadings(view.state);
 
 const outlineFolds = new Set<number>(); // lines of folded headings
 let outlineTimer = 0;
@@ -668,15 +655,126 @@ function scheduleOutline() {
   outlineTimer = window.setTimeout(drawOutline, 300);
 }
 
-function goToHeading(h: Heading) {
+function goToHeading(h: Heading, flash = false) {
+  const blink = (el: Element | null | undefined) => {
+    if (!flash || !el) return;
+    el.classList.remove("is-flashing");
+    void (el as HTMLElement).offsetWidth; // restart the animation
+    el.classList.add("is-flashing");
+    window.setTimeout(() => el.classList.remove("is-flashing"), 1500);
+  };
   if (body.classList.contains("mode-reading")) {
     const el = $("reading").querySelector<HTMLElement>(`[data-line="${h.line}"]`);
     el?.scrollIntoView({ block: "start", behavior: "smooth" });
+    blink(el);
     return;
   }
   const pos = view.state.doc.line(h.line + 1).from;
   view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "start", yMargin: 24 }) });
   view.focus();
+  if (flash) requestAnimationFrame(() => blink((view.domAtPos(pos).node as HTMLElement).parentElement?.closest(".cm-line")));
+}
+
+// ------------------------------------------------------------------ links to headings
+// [[#Heading]] and [text](#Heading) (see links.ts): Ctrl+click in editing, a click in reading.
+// Alt+Left goes back to where the link was followed from, like a browser's Back.
+
+const backStack: (() => void)[] = [];
+
+function followLink(href: string): boolean {
+  const h = findHeading(headings(), href);
+  if (!h) {
+    status(`No heading "${href.replace(/^#/, "")}" in this note.`, true);
+    return false;
+  }
+  // The page scrolls in .view-content (the editor grows with the note), in both views.
+  const scroller = $("reading").closest<HTMLElement>(".view-content")!;
+  const top = scroller.scrollTop;
+  if (body.classList.contains("mode-reading")) {
+    backStack.push(() => {
+      setMode("reading");
+      scroller.scrollTop = top;
+    });
+  } else {
+    const head = view.state.selection.main.head;
+    backStack.push(() => {
+      setMode("editing");
+      view.dispatch({ selection: { anchor: Math.min(head, view.state.doc.length) } });
+      view.contentDOM.focus({ preventScroll: true });
+      scroller.scrollTop = top;
+      requestAnimationFrame(() => (scroller.scrollTop = top)); // after the editor has measured
+    });
+  }
+  if (backStack.length > 50) backStack.shift();
+  goToHeading(h, true);
+  status("Alt+← goes back.");
+  return true;
+}
+
+function goBack(): boolean {
+  const back = backStack.pop();
+  if (!back) return false;
+  back();
+  return true;
+}
+
+/** Typing [[# or ](# lists the note's headings. */
+function headingCompletions(ctx: CompletionContext): CompletionResult | null {
+  const wiki = ctx.matchBefore(/\[\[#[^\]|#\n]*/);
+  const md = wiki ? null : ctx.matchBefore(/\]\(#[^)\s]*/);
+  const m = wiki ?? md;
+  if (!m) return null;
+  const from = m.from + 3;
+  return {
+    from,
+    validFor: wiki ? /^[^\]|#\n]*$/ : /^[^)\s]*$/,
+    options: headings().map((h) => {
+      const label = linkText(h.text);
+      const insert = wiki ? label : encodeURIComponent(label).replace(/%2F/gi, "/");
+      const close = wiki ? "]]" : ")";
+      return {
+        label,
+        detail: "H" + h.level,
+        apply: (v: EditorView, _c: unknown, a: number, b: number) => {
+          const after = v.state.sliceDoc(b, b + close.length) === close;
+          const end = a + insert.length + close.length;
+          v.dispatch({ changes: { from: a, to: b, insert: after ? insert : insert + close }, selection: { anchor: end } });
+        },
+      };
+    }),
+  };
+}
+
+/** Right-click a heading in the outline: put a link to it in the note, or copy one. */
+function outlineMenu(e: MouseEvent, h: Heading) {
+  e.preventDefault();
+  const link = `[[#${linkText(h.text)}]]`;
+  contextMenu(e.clientX, e.clientY, [
+    {
+      title: "Insert link at cursor",
+      run: () => {
+        setMode("editing");
+        const r = view.state.selection.main;
+        view.dispatch({ changes: { from: r.from, to: r.to, insert: link }, selection: { anchor: r.from + link.length } });
+        view.focus();
+      },
+    },
+    {
+      title: "Copy link",
+      run: () => void navigator.clipboard.writeText(link).then(() => status(`Copied ${link}`)),
+    },
+  ]);
+}
+
+/** Same-note links in rendered HTML: target as data-href, red when no heading matches. */
+function markLinks(root: HTMLElement) {
+  const list = headings().map((h) => h.text);
+  for (const a of root.querySelectorAll<HTMLAnchorElement>('a.internal-link[data-href^="#"], a[href^="#"]:not(.tag)')) {
+    const href = a.dataset.href ?? a.getAttribute("href")!;
+    a.dataset.href = href;
+    a.classList.add("internal-link");
+    a.classList.toggle("is-unresolved", findHeadingIndex(list, href) < 0);
+  }
 }
 
 function drawOutline() {
@@ -716,6 +814,7 @@ function drawOutline() {
       else outlineFolds.delete(h.line);
     });
     self.addEventListener("click", () => goToHeading(h));
+    self.addEventListener("contextmenu", (e) => outlineMenu(e, h));
     parent.appendChild(item);
     stack.push({ level: h.level, box: kids });
   });
@@ -1181,6 +1280,16 @@ function setupChrome() {
     view.focus();
   });
 
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === "ArrowLeft" && goBack()) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true,
+  );
   document.addEventListener("keydown", (e) => {
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;

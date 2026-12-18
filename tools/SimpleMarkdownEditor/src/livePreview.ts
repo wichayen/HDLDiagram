@@ -12,12 +12,15 @@ import type { HdlReply } from "./globals";
 import { MIN_WIDTH, applyWidths, fitWidths, parseWidths, widthsAbove, writeWidths } from "./tableWidths";
 import { escapeCell, readTable, rowCount, rowOf, setCellChange, tableOps, unescapeCell } from "./tableEdit";
 import { redo, undo } from "@codemirror/commands";
+import { findHeadingIndex, noteHeadings } from "./links";
 
 export interface Host {
   isDark(): boolean;
   renderHdl(source: string): Promise<HdlReply>;
   /** Open the HDLDiagram editor on the hdldiagram block whose fence is on `line` (0-based). */
   editHdl(line: number, source: string): void;
+  /** Go to the heading a same-note link ("#Heading") points to; false when there is none. */
+  followLink(href: string): boolean;
 }
 
 let host: Host;
@@ -91,6 +94,30 @@ function editOnClick(dom: HTMLElement, view: EditorView) {
   });
 }
 
+/** The text of a link: a same-note link ("#Heading") carries its target for Ctrl+click, and is
+ *  red when no heading matches. */
+function linkMark(state: EditorState, href: string, wiki = false): Decoration {
+  const cls = wiki ? "cm-lp-link cm-internal-link" : "cm-lp-link";
+  if (!href.startsWith("#")) return Decoration.mark({ class: cls });
+  const found = findHeadingIndex(noteHeadings(state).map((h) => h.text), href) >= 0;
+  return Decoration.mark({
+    class: `${cls} cm-heading-link${found ? "" : " is-unresolved"}`,
+    attributes: { "data-href": href, title: found ? "Ctrl+click to go to this heading" : "No heading with this name in the note" },
+  });
+}
+
+/** Ctrl+click (Cmd+click) on a link to a heading follows it; a plain click edits the text. */
+const followOnClick = EditorView.domEventHandlers({
+  mousedown(e) {
+    if (e.button !== 0 || !(e.ctrlKey || e.metaKey)) return false;
+    const a = (e.target as HTMLElement).closest<HTMLElement>("[data-href]");
+    if (!a) return false;
+    e.preventDefault();
+    host.followLink(a.dataset.href!);
+    return true;
+  },
+});
+
 const heights = new Map<string, number>(); // last height of each rendered source, for steady scrolling
 
 class DiagramWidget extends WidgetType {
@@ -160,7 +187,7 @@ class HtmlWidget extends WidgetType {
 const renderMd = (src: string) => () => window.mdRender.render(src).html;
 
 /** A one-item-or-more context menu at the pointer (same look as the ⋮ menu). */
-function contextMenu(x: number, y: number, items: { title: string; run: () => void }[]) {
+export function contextMenu(x: number, y: number, items: { title: string; run: () => void }[]) {
   document.querySelector(".menu.is-context")?.remove();
   const menu = document.createElement("div");
   menu.className = "menu is-context";
@@ -729,7 +756,8 @@ function buildInline(view: EditorView): DecorationSet {
               return false;
             }
             if (marks.length >= 2) {
-              out.push(Decoration.mark({ class: "cm-lp-link" }).range(marks[0].to, marks[1].from));
+              const href = url ? state.doc.sliceString(url.from, url.to) : "";
+              out.push(linkMark(state, href).range(marks[0].to, marks[1].from));
               if (!active) {
                 out.push(hide.range(marks[0].from, marks[0].to));
                 out.push(hide.range(marks[1].from, n.to));
@@ -813,9 +841,10 @@ function buildInline(view: EditorView): DecorationSet {
               out.push(Decoration.replace({ widget: new ImageWidget(target.trim(), target, alias !== undefined && /^\d+$/.test(alias) ? alias : "") }).range(a, b));
               return;
             }
-            const textFrom = alias !== undefined ? b - 2 - alias.length : a + 2 + bang.length;
+            // [[#Heading]] reads "Heading", as in Obsidian: the # is markup.
+            const textFrom = alias !== undefined ? b - 2 - alias.length : a + 2 + bang.length + (/^#[^#]/.test(target) ? 1 : 0);
             const textTo = b - 2;
-            out.push(Decoration.mark({ class: "cm-lp-link cm-internal-link" }).range(textFrom, textTo));
+            out.push(linkMark(state, target.trim(), true).range(textFrom, textTo));
             out.push((active ? faint : hide).range(a, textFrom), (active ? faint : hide).range(textTo, b));
           },
         ],
@@ -898,5 +927,6 @@ export function livePreview(): Extension {
       { key: "ArrowUp", run: arrowIntoBlock(false) },
     ])),
     EditorView.contentAttributes.of({ class: "is-live-preview" }),
+    followOnClick,
   ];
 }
