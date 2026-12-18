@@ -12,7 +12,7 @@
   const IDENT = new RegExp(`^${NAME_PAT}$`);
   const RESERVED = new Set([
     "diagram", "is", "begin", "end", "component", "port", "map", "signal", "layout", "in", "out",
-    "inout", "std_logic", "std_logic_vector", "bus", "any", "downto", "to", "open", "symbol", "entity",
+    "inout", "std_logic", "std_logic_vector", "bus", "any", "downto", "to", "open", "symbol", "entity", "group",
   ]);
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
@@ -209,6 +209,7 @@
     ...components(text).map((c) => c.name),
     ...instances(text).map((i) => i.name),
     ...signals(text).map((s) => s.name),
+    ...groups(text).map((g) => g.name),
   ];
 
   // ------------------------------------------------------------ list edits
@@ -419,6 +420,10 @@
     const esc = old.replace(/[-]/g, "\\-");
     // Port side lines: 'OLD.port ( side => ... );'
     text = text.replace(new RegExp(`^([ \\t]*)${esc}(\\s*\\.\\s*${NAME_RE}\\s*\\()`, "gim"), (all, ind, rest) => `${ind}${name}${rest}`);
+    // Group member lists.
+    for (const g of groups(text)) {
+      if (g.members.some((m) => same(m, old))) text = setGroupMembers(text, g.name, g.members.map((m) => (same(m, old) ? name : m)));
+    }
     return text.replace(new RegExp(`^([ \\t]*)${esc}(\\s*\\()`, "gim"), (all, ind, rest, off) => {
       // Only inside a layout block: a line that is not a port map.
       const tail = text.slice(off, text.indexOf(";", off) + 1);
@@ -451,6 +456,7 @@
     const whole = text.slice(ls, i.nameStart).trim() === "" && text.slice(semi, lineEnd).trim() === "";
     text = whole ? text.slice(0, ls) + text.slice(lineEnd) : text.slice(0, i.nameStart) + text.slice(semi);
     const esc = inst.replace(/[-]/g, "\\-");
+    text = removeFromGroup(text, inst);
     text = text.replace(new RegExp(`^[ \\t]*${esc}\\s*\\.\\s*${NAME_RE}\\s*\\([^;]*\\);[^\\n]*\\n?`, "gim"), "");
     return text.replace(new RegExp(`^[ \\t]*${esc}\\s*\\([^;]*\\);[^\\n]*\\n?`, "gim"), (all) => (/\bport\s+map\b/i.test(all) ? all : ""));
   }
@@ -476,7 +482,11 @@
   function setPortSide(text, inst, port, side) {
     text = text.replace(sideLineRe(inst, port), "");
     if (!side) return text;
-    const line = `    ${inst}.${port} ( side => ${side} );\n`;
+    return addLayoutLine(text, `    ${inst}.${port} ( side => ${side} );\n`);
+  }
+
+  /** Add a line at the end of the layout block (making the block when there is none). */
+  function addLayoutLine(text, line) {
     const m = mask(text);
     const head = /^[ \t]*layout\b[^;\n]*\bis\b[^\n]*\n?/im.exec(m);
     if (head) {
@@ -490,6 +500,78 @@
     const ed = /^[ \t]*end(\s+diagram\b[^;\n]*)?\s*;[^\n]*$/im.exec(m);
     const at = ed ? ed.index + ed[0].length : text.length;
     return text.slice(0, at) + `\n\nlayout is\n${line}end layout;` + text.slice(at);
+  }
+
+  // ---- groups: 'group NAME is A, B, C;' in the layout block; settings on 'NAME ( ... );' lines
+
+  const groupLineRe = () => new RegExp(`^([ \\t]*)group\\s+(${NAME_RE})\\s+is\\b([^;]*);[^\\n]*\\n?`, "gim");
+
+  /** Groups in the code: name, members and the offsets of the 'group' line. */
+  function groups(text) {
+    return [...mask(text).matchAll(groupLineRe())].map((g) => ({
+      name: g[2],
+      members: g[3].split(",").map((s) => s.trim()).filter(Boolean),
+      start: g.index,
+      end: g.index + g[0].length,
+      indent: g[1],
+    }));
+  }
+
+  const groupOf = (text, inst) => groups(text).find((g) => g.members.some((m) => same(m, inst)));
+
+  /** Remove 'NAME ( ... );' layout lines (not port maps). */
+  const dropSettingLines = (text, name) =>
+    text.replace(new RegExp(`^[ \\t]*${escName(name)}\\s*\\([^;]*\\);[^\\n]*\\n?`, "gim"), (all) => (/\bport\s+map\b/i.test(all) ? all : ""));
+
+  /** Rewrite a group's member list; a group left empty is removed. */
+  function setGroupMembers(text, name, members) {
+    const g = groups(text).find((x) => same(x.name, name));
+    if (!g) return text;
+    if (!members.length) return removeGroup(text, name);
+    const nl = text.slice(g.start, g.end).endsWith("\n") ? "\n" : "";
+    return text.slice(0, g.start) + `${g.indent}group ${g.name} is ${members.join(", ")};` + nl + text.slice(g.end);
+  }
+
+  /** Remove a group: its 'group' line and its settings lines. The members stay. */
+  function removeGroup(text, name) {
+    const g = groups(text).find((x) => same(x.name, name));
+    if (g) text = text.slice(0, g.start) + text.slice(g.end);
+    return dropSettingLines(text, name);
+  }
+
+  /** Take an instance out of its group, if it has one. */
+  function removeFromGroup(text, inst) {
+    const g = groupOf(text, inst);
+    return g ? setGroupMembers(text, g.name, g.members.filter((m) => !same(m, inst))) : text;
+  }
+
+  /** New group of these instances (each leaves the group it was in), after the other group lines. */
+  function addGroup(text, name, members) {
+    const err = checkName(name, usedNames(text));
+    if (err) throw new Error(err);
+    if (!members.length) throw new Error("Select the blocks to group first.");
+    for (const m of members) text = removeFromGroup(text, m);
+    const line = `    group ${name} is ${members.join(", ")};\n`;
+    const last = groups(text).pop();
+    if (last) {
+      const at = last.end;
+      return text.slice(0, at) + (text[at - 1] === "\n" ? "" : "\n") + line + text.slice(at);
+    }
+    return addLayoutLine(text, line);
+  }
+
+  /** Rename a group in its 'group' line and its settings lines. */
+  function renameGroup(text, old, name) {
+    if (same(old, name)) return text;
+    const err = checkName(name, usedNames(text));
+    if (err) throw new Error(err);
+    const g = groups(text).find((x) => same(x.name, old));
+    if (!g) throw new Error(`Group '${old}' not found.`);
+    text = setGroupMembers(text, old, g.members).replace(new RegExp(`^([ \\t]*group\\s+)${escName(g.name)}(\\s+is\\b)`, "im"), `$1${name}$2`);
+    return text.replace(new RegExp(`^([ \\t]*)${escName(old)}(\\s*\\()`, "gim"), (all, ind, rest, off) => {
+      const tail = text.slice(off, text.indexOf(";", off) + 1);
+      return /\bport\s+map\b/i.test(tail) ? all : `${ind}${name}${rest}`;
+    });
   }
 
   /** Type text for a port kind: std_logic, std_logic_vector(W-1 downto 0), bus or any. */
@@ -511,7 +593,7 @@
     mask, components, instances, signals, portInfo, portsOf, checkName, usedNames,
     addPort, removePort, editPort, setAssoc, removeAssoc, addSignal, freshSignal, connect,
     addComponent, renameInstance, renameComponent, removeInstance, typeText, parseType,
-    getPortSide, setPortSide,
+    getPortSide, setPortSide, groups, groupOf, addGroup, removeGroup, removeFromGroup, renameGroup,
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.hdlEdit = api;

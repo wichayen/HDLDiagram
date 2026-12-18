@@ -3,7 +3,7 @@ import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import { NODE_GAP, Neighbour, NodeShape, PlacedPort, Side, shapeFor, sidesFor, textWidth } from "./geometry";
 import { crowdedNets } from "./labels";
-import { DiagramStyle, LayoutDirection, LayoutNodeSpec, PortDecl, RoutingMode, TypedSignal } from "./model";
+import { BlockColor, DiagramStyle, LayoutDirection, LayoutNodeSpec, PortDecl, RoutingMode, TypedSignal } from "./model";
 import { Net, ResolvedDiagram, ResolvedInstance } from "./validator";
 
 export interface Point {
@@ -31,6 +31,8 @@ export interface InstanceNodeGeom {
   title: string;
   /** Layout comment shown inside the block ('Note: ...' in simple style). */
   comment?: string;
+  /** Light fill colour from the layout block. */
+  color?: BlockColor;
   /** The group this instance belongs to, if any. */
   group?: string;
 }
@@ -77,6 +79,7 @@ export interface GroupGeom {
   origin: Point;
   label: string;
   comment?: string;
+  color?: BlockColor;
 }
 
 export interface LayoutResult {
@@ -908,7 +911,7 @@ function finish(
       portAbs.set(portId(ri.inst.name, pp.port.name), { p: abs, side: pp.side });
       return { ...pp, ax: abs.x, ay: abs.y, connected: ri.connections.has(pp.port.name) };
     });
-    nodes.push({ kind: "instance", id: ri.inst.name, x: at.x, y: at.y, shape: s, ri, ports, label: displayLabel(rd, ri), title: displayTitle(diagram, ri.inst.name), comment: displayComment(diagram, ri.inst.name), group: groupOf.get(ri.inst.name) });
+    nodes.push({ kind: "instance", id: ri.inst.name, x: at.x, y: at.y, shape: s, ri, ports, label: displayLabel(rd, ri), title: displayTitle(diagram, ri.inst.name), comment: displayComment(diagram, ri.inst.name), color: diagram.layout.nodes.find((x) => x.instance === ri.inst.name)?.color, group: groupOf.get(ri.inst.name) });
   }
   // Wires of each terminal (ELK edges), to place terminals next to the block they connect to.
   const termEdges = new Map<string, string[]>();
@@ -1068,7 +1071,7 @@ function finish(
       width = Math.max(Math.max(...ms.map((n) => n.x + n.shape.width)) + GROUP_PAD - x0, spec?.size?.w ?? 0);
       height = Math.max(Math.max(...ms.map((n) => n.y + n.shape.height)) + GROUP_PAD - y0, spec?.size?.h ?? 0);
     }
-    return [{ id: g.name, x, y, width, height, origin: { ...o }, label: spec?.label ?? g.name, comment: spec?.comment }];
+    return [{ id: g.name, x, y, width, height, origin: { ...o }, label: spec?.label ?? g.name, comment: spec?.comment, color: spec?.color }];
   });
 
   // ---- bounds ----

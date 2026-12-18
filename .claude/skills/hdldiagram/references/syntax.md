@@ -159,6 +159,7 @@ Per-instance keys:
 |---|---|---|
 | `label` | `"text"` | box label: centred in simple style, the bold title (in place of the instance name, type below) in classic, schematic and rtl; `\n` starts a new line: `"N-EMB-120\nロードセル"` |
 | `comment` | `"text"` | note inside the box: small italic text below the header in classic, schematic and rtl; `Note: text` below the label in simple; `\n` starts a new line |
+| `color` | `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`, `gray` (`grey`) | light fill of the block in every style (a tint of the background: pastel in light themes, muted in dark ones); on a group, a lighter tint of the frame. Named colours only, no RGB |
 | `column` | 1, 2, 3… | column along the flow (1 = first) |
 | `row` | 1, 2, 3… | order within the column (1 = top in left-to-right) |
 | `region` | `left`/`center`/`right` and/or `top`/`middle`/`bottom`, e.g. `top-left` | screen position: left = first column, right = last, top/bottom = ends of the column |
@@ -172,7 +173,7 @@ Diagram ports (the named terminals drawn for signals with one connection, or wit
 
 An instance may have several lines (`U1 ( position => (0, 0) );` and `U1 ( label => "Text" );`): their keys add up, and a later value replaces an earlier one.
 
-Groups: `group NAME is A, B, C;` lays the listed instances out together inside a dashed, titled frame (every style). The group then takes settings by its name like an instance: `label` (frame title, default the name), `comment` (italic line under the title), `column` / `row` / `region` (place the whole group), `size` (minimum frame size) and `position` (the group's origin). Member `row` / `column` / `region` order members inside the group. A member's `position` counts from the group's origin, so moving the group moves its members. Rules: an instance belongs to one group (a second one warns); unknown members warn; a group name may not be an instance or signal name (error); no nested groups. In the editor, dragging the frame writes the group's position and dragging a member writes its relative position.
+Groups: `group NAME is A, B, C;` lays the listed instances out together inside a dashed, titled frame (every style). The group then takes settings by its name like an instance: `label` (frame title, default the name), `comment` (italic line under the title), `color` (frame tint), `column` / `row` / `region` (place the whole group), `size` (minimum frame size) and `position` (the group's origin). Member `row` / `column` / `region` order members inside the group. A member's `position` counts from the group's origin, so moving the group moves its members. Rules: an instance belongs to one group (a second one warns); unknown members warn; a group name may not be an instance or signal name (error); no nested groups. In the editor, dragging the frame writes the group's position and dragging a member writes its relative position; Ctrl/Shift+click blocks then right-click → Group… writes the group line.
 
 ```vhdl
 layout is

@@ -1,6 +1,6 @@
 // Recursive-descent parser: HDLDiagram source -> Diagram model (syntax only).
 import { Token, tokenize } from "./lexer";
-import { GroupSpec,
+import { BLOCK_COLORS, BlockColor, GroupSpec,
   ComponentDecl,
   Diagnostic,
   Diagram,
@@ -419,6 +419,7 @@ class Parser {
             if (spec.locked) prev.locked = true;
             if (spec.label !== undefined) prev.label = spec.label;
             if (spec.comment !== undefined) prev.comment = spec.comment;
+            if (spec.color !== undefined) prev.color = spec.color;
             if (spec.column !== undefined) prev.column = spec.column;
             if (spec.row !== undefined) prev.row = spec.row;
             if (spec.region !== undefined) prev.region = spec.region;
@@ -480,7 +481,7 @@ class Parser {
     if (!this.isPunct(")")) {
       do {
         if (this.isPunct(",")) this.next();
-        const key = this.expectIdent("instance setting (row, column, region, size, label, comment, position, locked)");
+        const key = this.expectIdent("instance setting (row, column, region, size, label, comment, color, position, locked)");
         this.expectPunct("=>", `Write ${key.value} => <value>, as in a port map.`);
         this.parseNodeSetting(node, key);
       } while (this.isPunct(","));
@@ -551,6 +552,15 @@ class Parser {
       if (s.kind !== "string") throw new SyntaxError_(`Expected a quoted comment, e.g. comment => "SPI slave".`, s.loc);
       this.next();
       node.comment = s.value.replace(/\\n/g, "\n");
+    } else if (k === "color" || k === "colour") {
+      const t = this.peek();
+      const v = t.kind === "ident" || t.kind === "string" ? String(t.value).toLowerCase() : "";
+      const c = v === "grey" ? "gray" : v;
+      if (!(BLOCK_COLORS as readonly string[]).includes(c)) {
+        throw new SyntaxError_(`Unknown color '${v || t.value}'. Use ${BLOCK_COLORS.join(", ")}.`, t.loc);
+      }
+      this.next();
+      node.color = c as BlockColor;
     } else if (k === "column" || k === "row") {
       const t = this.peek();
       const n = this.expectNumber(`${k} number`);
@@ -575,7 +585,7 @@ class Parser {
       node.locked = b === "true";
     } else {
       throw new SyntaxError_(
-        `Unknown instance setting '${key.value}'. Use row, column, region, size, label, comment, position or locked.`,
+        `Unknown instance setting '${key.value}'. Use row, column, region, size, label, comment, color, position or locked.`,
         key.loc,
       );
     }

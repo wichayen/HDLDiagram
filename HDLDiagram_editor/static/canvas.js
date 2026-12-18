@@ -7,6 +7,8 @@
 //   - "+ Component" and right-click menus: add components and ports, edit or delete ports,
 //     rename instances and components (text edits in diagram-edit.js)
 //   - Drag from a pin to another pin (or onto a diagram port) to connect them with a signal
+//   - Ctrl/Shift+click blocks to select several, then right-click one to group them;
+//     right-click a group frame to rename or ungroup it
 // Uses src, state, canvas, replaceSelection, goTo and currentPct from app.js.
 "use strict";
 
@@ -196,6 +198,22 @@
   src.addEventListener("hdl-loaded", syncSelectors);
   document.getElementById("btn-auto-layout").addEventListener("click", () => applyText(clearAllPositions(src.value)));
 
+  // ------------------------------------------------------------ selection
+  // Ctrl/Shift+click picks several blocks; the picture is redrawn often, so the names are kept
+  // and the highlight is put back after every redraw.
+
+  const selected = new Set();
+  function paintSelection() {
+    for (const n of canvas.querySelectorAll("g.hdl-node[data-instance]")) n.classList.toggle("hdl-selected", selected.has(n.getAttribute("data-instance")));
+  }
+  function clearSelection() {
+    if (!selected.size) return;
+    selected.clear();
+    paintSelection();
+  }
+  new MutationObserver(paintSelection).observe(canvas, { childList: true });
+  document.addEventListener("keydown", (e) => e.key === "Escape" && clearSelection());
+
   // ------------------------------------------------------------ dragging blocks
 
   let drag = null;
@@ -220,7 +238,10 @@
     const node = e.target.closest("g.hdl-node[data-instance], g.hdl-terminal[data-signal]");
     // A group frame (not a block on it): move the group and its members together.
     const frame = !node && e.target.closest("g.hdl-group[data-group]");
-    if (!node && !frame) return;
+    if (!node && !frame) {
+      clearSelection();
+      return;
+    }
     e.preventDefault();
     (node || frame).setPointerCapture(e.pointerId);
     const [ox, oy] = (svg.getAttribute("data-offset") || "0,0").split(",").map(Number);
@@ -257,6 +278,8 @@
       offset: { x: ox, y: oy },
       // A group member's position counts from the group's origin.
       origin: inGroup ? groupOrigin(svg, inGroup) : { x: 0, y: 0 },
+      // Ctrl/Shift+click adds the block to the selection (or takes it out).
+      toggle: !terminal && (e.ctrlKey || e.metaKey || e.shiftKey),
       scale,
       moved: false,
       pos: null,
@@ -302,6 +325,7 @@
     d.svg.classList.remove("hdl-dragging");
     d.node.classList.remove("hdl-drag-node");
     if (d.group) {
+      if (!d.moved) clearSelection();
       if (commit && d.moved && d.pos) applyText(setPosition(src.value, d.inst, d.pos.x, d.pos.y));
       else {
         d.node.removeAttribute("transform");
@@ -309,7 +333,15 @@
       }
       return;
     }
+    if (!d.moved && d.toggle) {
+      if (selected.has(d.inst)) selected.delete(d.inst);
+      else selected.add(d.inst);
+      paintSelection();
+      document.getElementById("render-status").textContent = selected.size ? `${selected.size} selected: right-click one to group them` : "";
+      return;
+    }
     if (!d.moved) {
+      clearSelection();
       // A click: show the instance (or the signal declaration) in the code.
       const name = d.inst.replace(/-/g, "\\-");
       const m = d.terminal
@@ -583,6 +615,66 @@
 
   document.getElementById("btn-add-component").addEventListener("click", () => addComponent(null));
 
+  // ---- groups
+  // Member positions count from the group's position. When blocks join or leave a group, the
+  // ones with a position are given the matching new one, so they stay where they are.
+
+  /** Where a block is drawn, in layout coordinates. */
+  function layoutPosOf(inst) {
+    const svg = canvas.querySelector("svg");
+    const node = [...svg.querySelectorAll("g.hdl-node[data-instance]")].find((n) => n.getAttribute("data-instance") === inst);
+    const [ox, oy] = (svg.getAttribute("data-offset") || "0,0").split(",").map(Number);
+    const t = node ? translateOf(node) : { x: ox, y: oy };
+    return { x: Math.round(t.x - ox), y: Math.round(t.y - oy) };
+  }
+  const hasPosition = (text, inst) => !!findHint(text, inst, "position")?.pairs.some(([k]) => k === "position");
+
+  async function groupBlocks(insts) {
+    const used = E.usedNames(src.value);
+    let n = 1;
+    while (used.some((u) => u.toLowerCase() === `g${n}`)) n++;
+    const v = await ask(
+      insts.length > 1 ? `Group ${insts.length} blocks` : `Group ${insts[0]}`,
+      [
+        { key: "name", label: "Group name", value: `G${n}` },
+        { key: "label", label: "Title (optional)", value: "" },
+      ],
+      (v) => E.checkName(v.name, used),
+    );
+    if (!v) return;
+    edit((t) => {
+      const placed = insts.filter((i) => hasPosition(t, i)).map((i) => ({ i, p: layoutPosOf(i) }));
+      let next = E.addGroup(t, v.name, insts);
+      if (placed.length) {
+        // The group starts above-left of its placed blocks (room for the title); they keep their place.
+        const ox = Math.floor((Math.min(...placed.map((q) => q.p.x)) - 16) / GRID) * GRID;
+        const oy = Math.floor((Math.min(...placed.map((q) => q.p.y)) - 40) / GRID) * GRID;
+        next = setPosition(next, v.name, ox, oy);
+        for (const q of placed) next = setPosition(next, q.i, q.p.x - ox, q.p.y - oy);
+      }
+      if (v.label) next = editHint(next, v.name, (pairs) => [...pairs.filter(([k]) => k !== "label"), ["label", JSON.stringify(v.label)]]);
+      selected.clear();
+      return { text: next, note: `Grouped ${insts.join(", ")} as ${v.name}.` };
+    });
+  }
+
+  /** Take blocks out of their group (or remove the group): placed blocks stay where they are. */
+  function leaveGroup(insts, fn) {
+    edit((t) => {
+      const placed = insts.filter((i) => hasPosition(t, i)).map((i) => ({ i, p: layoutPosOf(i) }));
+      let next = fn(t);
+      for (const q of placed) next = setPosition(next, q.i, q.p.x, q.p.y);
+      return next;
+    });
+  }
+
+  async function renameGroupDlg(name) {
+    const v = await ask(`Rename group ${name}`, [{ key: "name", label: "Group name", value: name }], (v) =>
+      v.name === name ? null : E.checkName(v.name, E.usedNames(src.value)),
+    );
+    if (v && v.name !== name) edit((t) => E.renameGroup(t, name, v.name));
+  }
+
   // ---- context menu
 
   let menu = null;
@@ -658,8 +750,17 @@
       return;
     }
     const node = e.target.closest("g.hdl-node[data-instance]");
+    if (node && selected.size > 1 && selected.has(node.getAttribute("data-instance"))) {
+      const insts = [...selected];
+      openMenu(e.clientX, e.clientY, `${insts.length} blocks selected`, [
+        { label: "Group…", run: () => groupBlocks(insts) },
+        { label: "Clear selection", run: clearSelection },
+      ]);
+      return;
+    }
     if (node) {
       const inst = node.getAttribute("data-instance");
+      const grp = node.getAttribute("data-group");
       const i = E.instances(code).find((x) => x.name === inst);
       const declared = i && E.components(code).some((c) => c.name.toLowerCase() === i.component.toLowerCase());
       const lib = declared ? {} : { disabled: true, hint: libHint };
@@ -673,6 +774,21 @@
         { label: "Rename component…", run: () => renameComp(i.component), ...lib },
         "-",
         { label: "Delete instance", run: () => edit((t) => E.removeInstance(t, inst)) },
+        "-",
+        { label: "Group…", run: () => groupBlocks([inst]), hint: "Ctrl+click or Shift+click blocks to group several at once" },
+        ...(grp ? [{ label: `Remove from group ${grp}`, run: () => leaveGroup([inst], (t) => E.removeFromGroup(t, inst)) }] : []),
+      ]);
+      return;
+    }
+    const frame = e.target.closest("g.hdl-group[data-group]");
+    if (frame) {
+      const name = frame.getAttribute("data-group");
+      const g = E.groups(code).find((x) => x.name === name);
+      openMenu(e.clientX, e.clientY, `Group ${name}`, [
+        { label: "Rename group…", run: () => renameGroupDlg(name) },
+        { label: "Ungroup", run: () => leaveGroup(g ? g.members : [], (t) => E.removeGroup(t, name)) },
+        "-",
+        { label: "Automatic position", run: () => applyText(clearPosition(src.value, name)), disabled: !hasPosition(code, name) },
       ]);
       return;
     }

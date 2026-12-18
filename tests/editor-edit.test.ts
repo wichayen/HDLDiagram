@@ -152,3 +152,51 @@ describe("editor text edits", () => {
     assert.doesNotMatch(t, /\bU1\b/);
   });
 });
+
+describe("editor group edits", () => {
+  const g = `diagram "G" is
+    component A is port ( o : out std_logic ); end component;
+    signal s1, s2, s3 : std_logic;
+begin
+    U1 : A port map ( o => s1 );
+    U2 : A port map ( o => s2 );
+    U3 : A port map ( o => s3 );
+end diagram;
+
+layout is
+    group G1 is U1, U2;
+    G1 ( label => "One" );
+end layout;
+`;
+
+  it("adds a group; a member leaves its old group", () => {
+    const t = E.addGroup(g, "G2", ["U2", "U3"]);
+    valid(t);
+    assert.match(t, /group G1 is U1;\n\s*group G2 is U2, U3;/);
+    assert.throws(() => E.addGroup(g, "U1", ["U3"]), /already used/);
+  });
+
+  it("adds the layout block when there is none", () => {
+    const t = E.addGroup(g.slice(0, g.indexOf("layout is")), "G", ["U1"]);
+    valid(t);
+    assert.match(t, /layout is\n\s*group G is U1;\nend layout;/);
+  });
+
+  it("renames groups and members, and removes empty groups with their settings", () => {
+    let t = E.renameGroup(g, "G1", "POWER");
+    assert.match(t, /group POWER is U1, U2;\n\s*POWER \( label => "One" \);/);
+    t = E.renameInstance(t, "U2", "U_LED");
+    assert.match(t, /group POWER is U1, U_LED;/);
+    t = E.removeFromGroup(t, "U1");
+    t = E.removeInstance(t, "U_LED");
+    valid(t);
+    assert.doesNotMatch(t, /POWER/);
+  });
+
+  it("ungroups: the group line and its settings go, the instances stay", () => {
+    const t = E.removeGroup(g, "G1");
+    valid(t);
+    assert.doesNotMatch(t, /G1/);
+    assert.match(t, /U1 : A port map/);
+  });
+});

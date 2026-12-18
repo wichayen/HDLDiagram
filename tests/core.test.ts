@@ -1036,3 +1036,33 @@ describe("groups", () => {
     assert.ok(msgs.some((m) => /Group name 'C' is already used by an instance/.test(m)));
   });
 });
+
+describe("colours", () => {
+  const src = (layout: string) => `diagram "C" is
+    component A is port ( o : out std_logic ); end component;
+    signal s1, s2 : std_logic;
+begin
+    U1 : A port map ( o => s1 );
+    U2 : A port map ( o => s2 );
+end diagram;
+
+layout is
+${layout}
+end layout;`;
+
+  it("tints a block in every style, and a group frame", async () => {
+    for (const style of ["classic", "simple", "schematic", "rtl"]) {
+      const r = await renderHdlDiagram(src(`    style : ${style};\n    group G is U2;\n    U1 ( color => blue );\n    G ( color => Grey );`));
+      assert.deepEqual(r.diagnostics.filter((d) => d.severity === "error"), []);
+      assert.match(r.svg!, /class="hdl-node[^"]* hdl-color hdl-color-blue" data-instance="U1"/, style);
+      assert.match(r.svg!, /class="hdl-group hdl-color hdl-color-gray" data-group="G"/, style);
+      assert.doesNotMatch(r.svg!, /hdl-color[^"]*" data-instance="U2"/, style);
+    }
+  });
+
+  it("rejects an unknown colour and lists the choices", () => {
+    const e = errorsOf(src("    U1 ( color => navy );")).errors;
+    assert.equal(e.length, 1);
+    assert.match(e[0].message, /Unknown color 'navy'\. Use red, orange, yellow, green, cyan, blue, purple, pink, gray\./);
+  });
+});

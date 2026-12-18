@@ -114,6 +114,10 @@ export interface Instance {
   componentLoc: SourceLoc;
 }
 
+/** Fill colours a block or group can take (drawn as a light tint of the theme background). */
+export const BLOCK_COLORS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "gray"] as const;
+export type BlockColor = (typeof BLOCK_COLORS)[number];
+
 export type LayoutDirection = "left-to-right" | "right-to-left" | "top-to-bottom" | "bottom-to-top";
 export type LayoutMode = "auto" | "hybrid" | "manual";
 export type RoutingMode = "orthogonal" | "straight" | "polyline";
@@ -126,6 +130,8 @@ export interface LayoutNodeSpec {
   label?: string;
   /** Note shown inside the block ('Note: ...' in simple style); '\n' starts a new line. */
   comment?: string;
+  /** Light fill colour of the block (or of a group's frame). */
+  color?: BlockColor;
   /** Coarse placement along the flow direction (1 = first). Orders nodes; gaps are ignored. */
   column?: number;
   /** Order within a column, across the flow (1 = first, i.e. top in left-to-right). */

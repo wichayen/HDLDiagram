@@ -237,6 +237,8 @@ function renderWidthMarks(n: NetGeom): string {
 
 /** data-group on a member block, so editors write its position relative to the group. */
 const groupAttr = (n: InstanceNodeGeom) => (n.group ? ` data-group="${esc(n.group)}"` : "");
+/** Class giving a block or frame its light fill colour (CSS in svgStyle.ts). */
+const colorClass = (c: string | undefined) => (c ? ` hdl-color hdl-color-${c}` : "");
 
 /**
  * A group: rounded dashed frame with its label (and comment) in the top-left corner.
@@ -246,7 +248,7 @@ function renderGroup(gr: GroupGeom, offset: Point): string {
   const o: string[] = [];
   const ox = gr.origin.x - offset.x;
   const oy = gr.origin.y - offset.y;
-  o.push(`<g class="hdl-group" data-group="${esc(gr.id)}" data-origin="${f(ox)},${f(oy)}">`);
+  o.push(`<g class="hdl-group${colorClass(gr.color)}" data-group="${esc(gr.id)}" data-origin="${f(ox)},${f(oy)}">`);
   o.push(`<rect class="hdl-group-frame" x="${f(gr.x)}" y="${f(gr.y)}" width="${f(gr.width)}" height="${f(gr.height)}" rx="6"/>`);
   o.push(`<text class="hdl-group-label" x="${f(gr.x + 10)}" y="${f(gr.y + 16)}">${esc(gr.label)}</text>`);
   if (gr.comment) {
@@ -326,7 +328,7 @@ function renderTerminal(t: TerminalNodeGeom): string {
 function renderSimpleBlock(n: InstanceNodeGeom): string {
   const { width: w, height: h, icon } = n.shape;
   const o = [
-    `<g class="hdl-node hdl-simple-node" data-instance="${esc(n.id)}"${groupAttr(n)} transform="translate(${f(n.x)},${f(n.y)})">`,
+    `<g class="hdl-node hdl-simple-node${colorClass(n.color)}" data-instance="${esc(n.id)}"${groupAttr(n)} transform="translate(${f(n.x)},${f(n.y)})">`,
     `<rect class="hdl-simple-block" x="0" y="0" width="${f(w)}" height="${f(h)}"/>`,
   ];
   // Port names inside the box. data-port lets editors tell which port a click is on; the
@@ -376,6 +378,7 @@ function renderInstance(n: InstanceNodeGeom, style: DiagramStyle): string {
   const cls = ["hdl-node", builtin ? "hdl-builtin" : "hdl-custom"];
   if (n.shape.icon) cls.push(`hdl-sym-${n.shape.icon.kind}`);
   if (builtin) cls.push(`hdl-lib-${n.ri.comp.name}`);
+  if (n.color) cls.push("hdl-color", `hdl-color-${n.color}`);
   o.push(`<g class="${cls.join(" ")}" data-instance="${esc(n.id)}"${groupAttr(n)} transform="translate(${f(n.x)},${f(n.y)})">`);
   o.push(renderBlock(n, style));
 

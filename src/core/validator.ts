@@ -228,10 +228,10 @@ export function validate(d: Diagram): ValidationResult {
   d.layout.groups = d.layout.groups.filter((g) => groupNames.has(g.name) && g.members.length > 0);
 
   for (const n of d.layout.nodes) {
-    if (groupNames.has(n.instance)) continue; // group settings: label, comment, position, size, column, row, region
+    if (groupNames.has(n.instance)) continue; // group settings: label, comment, color, position, size, column, row, region
     if (!instNames.has(n.instance)) {
       if (terminalSignals.has(n.instance)) {
-        if (n.column !== undefined || n.row !== undefined || n.region || n.size || n.label !== undefined || n.comment !== undefined) {
+        if (n.column !== undefined || n.row !== undefined || n.region || n.size || n.label !== undefined || n.comment !== undefined || n.color) {
           warn(`'${n.instance}' is a diagram port: only position applies to it.`, n.loc);
         }
         continue;

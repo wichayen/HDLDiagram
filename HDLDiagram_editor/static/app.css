@@ -253,6 +253,9 @@ body { overflow: hidden; }
 .preview svg.hdl-dragging { cursor: grabbing; }
 .preview svg.hdl-dragging .hdl-nets { opacity: 0.25; }
 .preview .hdl-drag-node { opacity: 0.85; filter: drop-shadow(0 3px 6px rgb(0 0 0 / 30%)); }
+/* Blocks picked with Ctrl/Shift+click (right-click them to group). */
+.preview g.hdl-selected { filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 4px var(--accent)); }
+.preview g.hdl-group { cursor: move; }
 .preview-bar { flex-wrap: wrap; row-gap: 4px; }
 
 /* ---- editing in the preview: context menu, dialog, toast, wire dragging ---- */

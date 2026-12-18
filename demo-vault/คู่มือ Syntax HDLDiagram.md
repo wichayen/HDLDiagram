@@ -422,10 +422,11 @@ end layout;
 | instance | `locked =>` | `true`, `false` | `false` | สำรองไว้: อ่านค่าได้ แต่ตอนนี้ยังไม่มีผลกับการวาดหรือการลากใน editor |
 | instance | `label =>` | `"ข้อความ"` (`\n` ขึ้นบรรทัดใหม่) | ชื่อ instance | ชื่อที่แสดงในกล่อง: simple กลางกล่อง, style อื่นที่หัว block |
 | instance | `comment =>` | `"ข้อความ"` (`\n` ขึ้นบรรทัดใหม่) | ไม่มี | หมายเหตุในกล่อง: ตัวเอียงใต้หัว block, simple เป็น `Note: ...` |
+| instance | `color =>` | `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`, `gray` | สีพื้นปกติ | สีพื้นกล่องโทนอ่อน (dark mode เป็นโทนเข้มหม่น) |
 | ขาเข้า/ออกของ diagram | `position =>` | `(x, y)` | ข้าง port ที่ต่อ | ตำแหน่งกล่องชื่อสัญญาณที่ขอบ (ใช้ชื่อสัญญาณแทนชื่อ instance) |
 | port | `side =>` | `top`, `bottom`, `left`, `right` | ตามทิศของ port | ย้าย port ไปขอบที่กำหนด |
 | group | `group ชื่อ is A, B, C;` | รายชื่อ instance | ไม่มี | จัด instance ไว้ด้วยกันในกรอบมีชื่อ (ดูหัวข้อ "Group") |
-| group | `label`, `comment`, `column`, `row`, `region`, `size`, `position` | เหมือน instance | ชื่อ group | ตั้งค่าทั้งกลุ่ม: หัวกรอบ, หมายเหตุ, ตำแหน่ง, ขนาดขั้นต่ำ |
+| group | `label`, `comment`, `color`, `column`, `row`, `region`, `size`, `position` | เหมือน instance | ชื่อ group | ตั้งค่าทั้งกลุ่ม: หัวกรอบ, หมายเหตุ, สีพื้นกรอบ, ตำแหน่ง, ขนาดขั้นต่ำ |
 
 
 ```vhdl
@@ -473,6 +474,7 @@ end layout;
 | `region =>` | `left`, `center`, `right`, `top`, `middle`, `bottom` หรือคู่ เช่น `top-left`, `bottom-right` | ตำแหน่งบนจอ: `left` = คอลัมน์แรก, `center` = คอลัมน์กลาง, `right` = คอลัมน์สุดท้าย, `top`/`bottom` = บน/ล่างสุดในคอลัมน์ |
 | `size =>` | `(W, H)` หรือ `small` / `medium` / `large` | ขนาด **ขั้นต่ำ** ถ้ามี port เยอะ กล่องจะขยายเองได้ |
 | `comment =>` | `"ข้อความ"` | หมายเหตุในกล่อง: classic, schematic, rtl แสดงตัวเอียงใต้หัว block, simple แสดงเป็น `Note: ข้อความ` ใต้ label ขึ้นบรรทัดใหม่ด้วย `\n` เช่น `U1 ( comment => "SPI master\n1 kHz" );` |
+| `color =>` | `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`, `gray` | สีพื้นกล่องโทนอ่อน ใช้ได้ทุก style (`grey` ก็ได้) เช่น `U_MCU ( color => blue );` ไม่รองรับ RGB |
 
 กฎ:
 
@@ -573,13 +575,18 @@ end layout;
 - **ค่าของ group**:
   - `label` = หัวกรอบ (ไม่ใส่ = ชื่อ group)
   - `comment` = หมายเหตุตัวเอียงใต้หัว
+  - `color` = สีพื้นกรอบ (อ่อนกว่าสีของ block)
   - `column` / `row` / `region` = ตำแหน่งทั้งกลุ่ม
   - `size` = ขนาดกรอบขั้นต่ำ
   - `position` = จุดเริ่มของกลุ่ม
 - **`position` ของสมาชิก นับจากจุดเริ่มของกลุ่ม** (relative): แก้ `position` ของ group บรรทัดเดียว สมาชิกย้ายตามทั้งหมด
 - **`row` / `column` ของสมาชิก** จัดลำดับภายในกลุ่ม
 - **ผสมได้**: group อัตโนมัติ + สมาชิกมีพิกัด, group มีพิกัด + สมาชิกจัดอัตโนมัติ ฯลฯ กรอบจะขยายให้ครอบสมาชิกเอง
-- **ใน editor**: ลากกรอบ = ย้ายทั้งกลุ่ม (เขียน `position` ของ group), ลาก block ในกลุ่ม = เขียน `position` แบบ relative, ดับเบิลคลิกกรอบ = ลบ `position` ของ group
+- **ใน editor**:
+  - สร้าง group: `Ctrl`+คลิก (หรือ `Shift`+คลิก) เลือกหลาย block แล้วคลิกขวาที่ block ที่เลือก → *Group…* ใส่ชื่อและหัวกรอบ (ไม่ใส่ก็ได้)
+  - คลิกขวา block ในกลุ่ม → *Remove from group*; คลิกขวากรอบ → *Rename group*, *Ungroup* (ลบ group แต่ block ยังอยู่)
+  - block ที่มี `position` อยู่แล้ว จะอยู่ที่เดิมตอนเข้า/ออกกลุ่ม (editor คำนวณพิกัด relative ให้)
+  - ลากกรอบ = ย้ายทั้งกลุ่ม (เขียน `position` ของ group), ลาก block ในกลุ่ม = เขียน `position` แบบ relative, ดับเบิลคลิกกรอบ = ลบ `position` ของ group
 - **กฎ**: instance อยู่ได้ 1 group (ซ้ำจะได้ warning), ชื่อ group ห้ามซ้ำกับชื่อ instance หรือ signal (error), ยังไม่รองรับ group ซ้อน group
 
 ดูตัวอย่างทีละขั้นได้ที่โน้ต **Layout Group**
