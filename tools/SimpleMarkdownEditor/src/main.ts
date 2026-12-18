@@ -772,6 +772,46 @@ function setFormatBar(on: boolean) {
   $("format-bar").hidden = !on;
 }
 
+// ------------------------------------------------------------------ outline width
+
+const PANE_MIN = 160;
+const PANE_DEFAULT = 260;
+
+function setPaneWidth(w: number) {
+  // Keep at least 300 px for the note.
+  const max = Math.max(PANE_MIN, window.innerWidth - 300);
+  const width = Math.round(Math.min(max, Math.max(PANE_MIN, w)));
+  $("outline-pane").style.setProperty("--side-pane-width", `${width}px`);
+  return width;
+}
+
+/** Drag the outline's left edge to resize it; double-click goes back to the default width. */
+function setupPaneResize() {
+  const pane = $("outline-pane");
+  const grip = $("outline-resize");
+  setPaneWidth(+settings.get("outline-width", String(PANE_DEFAULT)));
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startW = pane.getBoundingClientRect().width;
+    body.classList.add("pane-resizing");
+    const move = (ev: PointerEvent) => setPaneWidth(startW + (startX - ev.clientX));
+    const up = () => {
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      grip.removeEventListener("pointercancel", up);
+      body.classList.remove("pane-resizing");
+      settings.set("outline-width", String(Math.round(pane.getBoundingClientRect().width)));
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
+  });
+  grip.addEventListener("dblclick", () => settings.set("outline-width", String(setPaneWidth(PANE_DEFAULT))));
+}
+
 function setOutline(on: boolean) {
   settings.set("outline", on ? "1" : "0");
   $("outline-pane").hidden = !on;
@@ -1031,6 +1071,7 @@ function setupChrome() {
   $("btn-outline").innerHTML = ICON.outline;
   $("btn-number").innerHTML = ICON.number;
   buildFormatBar();
+  setupPaneResize();
   $("format-bar").hidden = !flag("formatbar", true);
   $("btn-reload").innerHTML = ICON.reload;
   $("btn-reload").addEventListener("click", () => void reload());

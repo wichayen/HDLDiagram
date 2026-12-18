@@ -224,7 +224,8 @@ body.readable-line-width .sizer { max-width: calc(var(--file-line-width) + 2 * c
 
 /* outline (right sidebar) */
 .side-pane {
-  width: 260px;
+  position: relative;
+  width: var(--side-pane-width, 260px);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -232,6 +233,18 @@ body.readable-line-width .sizer { max-width: calc(var(--file-line-width) + 2 * c
   border-left: 1px solid var(--background-modifier-border);
   font-size: 13px;
 }
+/* left edge: drag to resize (as Obsidian's side docks) */
+.side-pane-resize {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+}
+.side-pane-resize:hover, body.pane-resizing .side-pane-resize { background: var(--interactive-accent); opacity: 0.6; }
+body.pane-resizing { cursor: col-resize; user-select: none; }
 .side-pane-header { height: var(--header-height); flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 14px; }
 .side-pane-title { flex: 1; font-weight: 600; color: var(--text-muted); }
 .side-pane-header .svg-icon { width: 16px; height: 16px; }
