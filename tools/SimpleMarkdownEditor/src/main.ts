@@ -357,12 +357,71 @@ async function dataUrl(url: string): Promise<string | null> {
 
 // Page rules on top of app.css for the exported file (app.css sizes the editor's window).
 const EXPORT_CSS = `
-html, body { height: auto; overflow: auto; }
+html, body { height: auto; overflow: visible; }
 body { background: var(--background-primary); }
 .export-page { padding: 32px clamp(16px, 5vw, 56px) 64px; }
 .export-page .markdown-reading-view { padding-bottom: 0; }
 .callout.foldable .callout-title { cursor: default; }
-@media print { .export-page { padding: 0; } }`;
+html { scroll-behavior: smooth; }
+.export-page :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 16px; }
+/* Outline on the right, as in the editor: links to the headings, arrows fold (no scripts) */
+.export-layout { display: flex; align-items: flex-start; min-height: 100vh; }
+.export-layout > .export-page { flex: 1; min-width: 0; }
+.export-outline { position: sticky; top: 0; width: 260px; flex: none; max-height: 100vh; overflow: auto; box-sizing: border-box; }
+.export-outline .outline { padding-top: 0; }
+.export-outline a.tree-item-inner { color: inherit; text-decoration: none; flex: 1; }
+.export-outline summary { list-style: none; }
+.export-outline summary::-webkit-details-marker { display: none; }
+.export-outline details:not([open]) > summary .tree-item-icon .svg-icon { transform: rotate(-90deg); }
+.export-outline summary .tree-item-icon { cursor: pointer; }
+@media (max-width: 900px) { .export-outline { display: none; } }
+@media print { .export-page { padding: 0; } .export-outline { display: none; } }`;
+
+/** A heading id from its text: lower case, words joined by "-", unique in the page. */
+function headingId(text: string, used: Set<string>): string {
+  const base = text.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "section";
+  let id = base;
+  for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+  used.add(id);
+  return id;
+}
+
+/**
+ * The exported page's Outline: every heading gets an id, and a nested list links to them.
+ * Headings with sub-headings are <details>, so their arrow folds them without a script.
+ */
+function exportOutline(box: HTMLElement): string {
+  const used = new Set<string>();
+  const hs = [...box.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")];
+  if (!hs.length) return "";
+  const list = hs.map((h) => {
+    if (!h.id) h.id = headingId(h.textContent ?? "", used);
+    else used.add(h.id);
+    return { level: +h.tagName[1], text: (h.textContent ?? "").trim(), id: h.id };
+  });
+  let out = "";
+  const open: number[] = []; // levels of the <details> still open
+  list.forEach((h, i) => {
+    while (open.length && open[open.length - 1] >= h.level) {
+      open.pop();
+      out += "</div></details>";
+    }
+    const link = `<a class="tree-item-inner" href="#${escHtml(h.id)}" title="${escHtml(h.text)}">${escHtml(h.text)}</a>`;
+    if (i + 1 < list.length && list[i + 1].level > h.level) {
+      out += `<details class="tree-item" open><summary class="tree-item-self"><span class="tree-item-icon">${ICON.chevron}</span>${link}</summary><div class="tree-item-children">`;
+      open.push(h.level);
+    } else {
+      out += `<div class="tree-item"><div class="tree-item-self"><span class="tree-item-icon"></span>${link}</div></div>`;
+    }
+  });
+  out += "</div></details>".repeat(open.length);
+  return [
+    '<nav class="side-pane export-outline" aria-label="Outline">',
+    '<div class="side-pane-header"><div class="side-pane-title">Outline</div></div>',
+    `<div class="outline">${out}</div>`,
+    "</nav>",
+  ].join("\n");
+}
 
 /**
  * Export as HTML: one self-contained file that looks like the reading view (current theme).
@@ -397,6 +456,7 @@ async function exportHtml() {
   }
   const css = await (await fetch("/static/app.css")).text();
   const name = title();
+  const outline = exportOutline(box);
   const html = [
     "<!DOCTYPE html>",
     '<html lang="en">',
@@ -407,9 +467,12 @@ async function exportHtml() {
     `<style>${css}${EXPORT_CSS}</style>`,
     "</head>",
     `<body class="theme-${isDark() ? "dark" : "light"}">`,
+    '<div class="export-layout">',
     '<div class="export-page">',
     `<div class="inline-title">${escHtml(name)}</div>`,
     box.outerHTML,
+    "</div>",
+    outline,
     "</div>",
     "</body>",
     "</html>",
