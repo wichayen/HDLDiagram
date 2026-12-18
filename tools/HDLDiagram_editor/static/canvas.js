@@ -9,6 +9,7 @@
 //   - Drag from a pin to another pin (or onto a diagram port) to connect them with a signal
 //   - Ctrl/Shift+click blocks to select several, then right-click one to group them;
 //     right-click a group frame to rename or ungroup it
+//   - Right-click a block or a group frame: colour swatches write 'NAME ( color => blue );'
 // Uses src, state, canvas, replaceSelection, goTo and currentPct from app.js.
 "use strict";
 
@@ -615,6 +616,20 @@
 
   document.getElementById("btn-add-component").addEventListener("click", () => addComponent(null));
 
+  // ---- colours: 'NAME ( color => blue );' (same names and tints as src/core/svgStyle.ts)
+
+  const TINTS = { red: "#ef4444", orange: "#f97316", yellow: "#eab308", green: "#22c55e", cyan: "#06b6d4", blue: "#3b82f6", purple: "#a855f7", pink: "#ec4899", gray: "#6b7280" };
+  const COLORS = Object.keys(TINTS);
+
+  /** The colour set for an instance or group, or null. */
+  function colorOf(text, name) {
+    const v = findHint(text, name, "color")?.pairs.find(([k]) => k === "color")?.[1];
+    return v ? v.toLowerCase().replace(/^grey$/, "gray") : null;
+  }
+  const setColor = (text, name, color) =>
+    editHint(text, name, (pairs) => [...pairs.filter(([k]) => k !== "color"), ...(color ? [["color", color]] : [])], "color");
+  const colorItem = (name) => ({ colors: colorOf(src.value, name), run: (c) => edit((t) => setColor(t, name, c)) });
+
   // ---- groups
   // Member positions count from the group's position. When blocks join or leave a group, the
   // ones with a position are given the matching new one, so they stay where they are.
@@ -683,7 +698,7 @@
     menu = null;
   }
 
-  /** items: [{ label, run, disabled?, hint? } | "-"] */
+  /** items: [{ label, run, disabled?, hint? } | { colors: current, run(color | null) } | "-"] */
   function openMenu(x, y, title, items) {
     closeMenu();
     menu = document.createElement("div");
@@ -695,6 +710,24 @@
     for (const it of items) {
       if (it === "-") {
         menu.appendChild(Object.assign(document.createElement("div"), { className: "hdl-menu-sep" }));
+        continue;
+      }
+      if ("colors" in it) {
+        // A row of swatches; the first one (no fill) removes the colour.
+        const row = document.createElement("div");
+        row.className = "hdl-swatches";
+        for (const c of [null, ...COLORS]) {
+          const b = document.createElement("button");
+          b.className = `hdl-swatch${c ? "" : " none"}${c === it.colors ? " current" : ""}`;
+          if (c) b.style.setProperty("--sw", TINTS[c]);
+          b.title = c ? `color => ${c}` : "No colour";
+          b.addEventListener("click", () => {
+            closeMenu();
+            it.run(c);
+          });
+          row.appendChild(b);
+        }
+        menu.appendChild(row);
         continue;
       }
       const b = document.createElement("button");
@@ -755,6 +788,8 @@
       openMenu(e.clientX, e.clientY, `${insts.length} blocks selected`, [
         { label: "Group…", run: () => groupBlocks(insts) },
         { label: "Clear selection", run: clearSelection },
+        "-",
+        { colors: null, run: (c) => edit((t) => (selected.clear(), insts.reduce((acc, i) => setColor(acc, i, c), t))) },
       ]);
       return;
     }
@@ -777,6 +812,8 @@
         "-",
         { label: "Group…", run: () => groupBlocks([inst]), hint: "Ctrl+click or Shift+click blocks to group several at once" },
         ...(grp ? [{ label: `Remove from group ${grp}`, run: () => leaveGroup([inst], (t) => E.removeFromGroup(t, inst)) }] : []),
+        "-",
+        colorItem(inst),
       ]);
       return;
     }
@@ -789,6 +826,8 @@
         { label: "Ungroup", run: () => leaveGroup(g ? g.members : [], (t) => E.removeGroup(t, name)) },
         "-",
         { label: "Automatic position", run: () => applyText(clearPosition(src.value, name)), disabled: !hasPosition(code, name) },
+        "-",
+        colorItem(name),
       ]);
       return;
     }

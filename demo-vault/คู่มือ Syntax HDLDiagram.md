@@ -476,7 +476,7 @@ end layout;
 | `region =>` | `left`, `center`, `right`, `top`, `middle`, `bottom` หรือคู่ เช่น `top-left`, `bottom-right` | ตำแหน่งบนจอ: `left` = คอลัมน์แรก, `center` = คอลัมน์กลาง, `right` = คอลัมน์สุดท้าย, `top`/`bottom` = บน/ล่างสุดในคอลัมน์ |
 | `size =>` | `(W, H)` หรือ `small` / `medium` / `large` | ขนาด **ขั้นต่ำ** ถ้ามี port เยอะ กล่องจะขยายเองได้ |
 | `comment =>` | `"ข้อความ"` | หมายเหตุในกล่อง: classic, schematic, rtl แสดงตัวเอียงใต้หัว block, simple แสดงเป็น `Note: ข้อความ` ใต้ label ขึ้นบรรทัดใหม่ด้วย `\n` เช่น `U1 ( comment => "SPI master\n1 kHz" );` |
-| `color =>` | `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`, `gray` | สีพื้นกล่องโทนอ่อน ใช้ได้ทุก style (`grey` ก็ได้) เช่น `U_MCU ( color => blue );` ไม่รองรับ RGB |
+| `color =>` | `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`, `gray` | สีพื้นกล่องโทนอ่อน ใช้ได้ทุก style (`grey` ก็ได้) เช่น `U_MCU ( color => blue );` ไม่รองรับ RGB ใน editor คลิกขวา block หรือกรอบ group แล้วเลือกจากแถบสีได้ (ช่องขีดแดง = ลบสี) |
 
 กฎ:
 

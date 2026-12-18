@@ -290,6 +290,19 @@ body { overflow: hidden; }
 .hdl-menu button:hover:not(:disabled) { background: var(--accent); color: #fff; }
 .hdl-menu button:disabled { opacity: 0.45; cursor: default; }
 .hdl-menu-sep { height: 1px; margin: 4px 0; background: var(--border); }
+/* Colour swatches (light tints, as the diagram draws them) */
+.hdl-swatches { display: flex; gap: 4px; padding: 4px 8px; }
+.hdl-menu button.hdl-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--sw) 35%, #fff);
+}
+.hdl-menu button.hdl-swatch:hover:not(:disabled) { background: color-mix(in srgb, var(--sw) 55%, #fff); outline: 2px solid var(--accent); }
+.hdl-menu button.hdl-swatch.current { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hdl-menu button.hdl-swatch.none { background: linear-gradient(135deg, #fff 45%, #e5484d 45%, #e5484d 55%, #fff 55%); }
 
 .hdl-dialog-back {
   position: fixed;
