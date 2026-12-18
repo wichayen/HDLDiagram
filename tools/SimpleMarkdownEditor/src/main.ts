@@ -805,8 +805,17 @@ function setupChrome() {
 
 // ------------------------------------------------------------------ start
 
+/** Tell the server this page is open (it stops on its own when started as an app window). */
+function keepAlive() {
+  const ping = () => void api("/api/ping").catch(() => undefined);
+  ping();
+  window.setInterval(ping, 15000);
+  window.addEventListener("pagehide", () => navigator.sendBeacon("/api/bye"));
+}
+
 async function start() {
   setupChrome();
+  keepAlive();
   const theme = settings.get("theme", "");
   setTheme(theme ? theme === "dark" : !matchMedia("(prefers-color-scheme: light)").matches);
   setReadable(flag("readable", false));

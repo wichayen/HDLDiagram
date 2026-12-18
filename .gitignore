@@ -15,3 +15,6 @@ demo-vault/.obsidian/plugins/hdldiagram/manifest.json
 # Python virtual environments and caches
 .venv/
 __pycache__/
+
+# Windows launcher for the Markdown editor (built locally: tools/SimpleMarkdownEditor/launcher/build.ps1)
+tools/SimpleMarkdownEditor/SimpleMarkdownEditor.exe

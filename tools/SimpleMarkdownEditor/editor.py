@@ -6,7 +6,11 @@ HDLDiagram editor's render worker, which runs the plugin's own core, so they loo
 as they do in Obsidian.
 
 Usage (from anywhere):
-    python tools/SimpleMarkdownEditor/editor.py [note.md] [--port 8770] [--no-browser]
+    python tools/SimpleMarkdownEditor/editor.py [note.md] [--port 8770] [--no-browser] [--app]
+
+--app is how SimpleMarkdownEditor.exe starts it (Windows "Open with"): the note opens in its
+own browser window (Edge or Chrome app mode), and the server stops by itself once that window
+has been closed for a while.
 
 The server listens on 127.0.0.1 only and stops with Ctrl+C.
 """
@@ -21,6 +25,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -66,6 +71,10 @@ def hdl_page() -> bytes:
 # without a CORS preflight, which this server never approves, so other web pages
 # cannot drive the API (open/save files) through the user's browser.
 API_HEADER = "X-MD-Editor"
+
+# --app: the page pings every 15 s (browsers may slow timers of hidden pages to once a minute);
+# with no request for this long the server stops. Closing the window says so at once (/api/bye).
+IDLE_EXIT = 150.0
 
 
 # --------------------------------------------------------------------------- files
@@ -115,6 +124,7 @@ class Handler(BaseHTTPRequestHandler):
     worker: RenderWorker
     doc: Path | None = None  # the open file: its folder serves the note's images
     port: int = 0
+    last_seen = time.monotonic()  # last request from the page (--app exits when idle)
 
     def log_message(self, fmt: str, *args) -> None:  # quiet console
         pass
@@ -145,6 +155,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if not self._host_ok():
             return self._send(HTTPStatus.FORBIDDEN, b"Forbidden", "text/plain")
+        Handler.last_seen = time.monotonic()
         path = unquote(urlparse(self.path).path)
         if path == "/":
             path = "/static/index.html"
@@ -189,8 +200,14 @@ class Handler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.NOT_FOUND, b"Not found", "text/plain")
 
     def do_POST(self) -> None:
+        if self._host_ok() and urlparse(self.path).path == "/api/bye":
+            # The window is closing (sendBeacon, which cannot add headers). It only shortens
+            # the idle wait: a page that is still open pings again and keeps the server.
+            Handler.last_seen = min(Handler.last_seen, time.monotonic() - IDLE_EXIT + 8)
+            return self._send(HTTPStatus.NO_CONTENT, b"", "text/plain")
         if not self._host_ok() or self.headers.get(API_HEADER) != "1":
             return self._send(HTTPStatus.FORBIDDEN, b"Forbidden", "text/plain")
+        Handler.last_seen = time.monotonic()
         try:
             length = int(self.headers.get("Content-Length") or 0)
             req = json.loads(self.rfile.read(length) or b"{}")
@@ -212,6 +229,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"cancelled": True})
                 Handler.doc = Path(p).resolve()
                 return self._json(save_doc(Handler.doc, str(req.get("text", ""))))
+            if path == "/api/ping":
+                return self._json({"ok": True})
             if path == "/api/new":
                 Handler.doc = None
                 return self._json({"ok": True})
@@ -220,18 +239,54 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": f"{type(e).__name__}: {e}"}, 500)
 
 
+def app_browser() -> list[str] | None:
+    """Edge or Chrome, to open the editor as an app window (no tabs or address bar)."""
+    roots = [os.environ.get(k, "") for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+    names = [Path("Microsoft/Edge/Application/msedge.exe"), Path("Google/Chrome/Application/chrome.exe")]
+    for name in names:
+        for root in roots:
+            if root and (Path(root) / name).is_file():
+                return [str(Path(root) / name)]
+    return None
+
+
+def open_window(url: str, app: bool) -> None:
+    exe = app_browser() if app else None
+    if exe:
+        subprocess.Popen([*exe, f"--app={url}", "--window-size=1280,900"])
+    else:
+        webbrowser.open(url)
+
+
+def fail(message: str, gui: bool) -> None:
+    """Stop with a message; in --app mode there is no console to read it, so show a box."""
+    if gui:
+        try:
+            import tkinter as tk
+            from tkinter import messagebox
+
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showerror("Simple Markdown Editor", message)
+            root.destroy()
+        except Exception:
+            pass
+    sys.exit(message)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Simple Markdown editor with an Obsidian-style preview")
     ap.add_argument("file", nargs="?", help="a Markdown file to open (created on first save if missing)")
     ap.add_argument("--port", type=int, default=8770, help="port on 127.0.0.1 (default 8770, 0 = any free port)")
     ap.add_argument("--no-browser", action="store_true", help="do not open a browser window")
+    ap.add_argument("--app", action="store_true", help="open an app window; stop when it has been closed")
     args = ap.parse_args()
 
     missing = [p for p in LIBS.values() if not (NODE_MODULES / p).is_file()]
     if missing:
-        sys.exit(f"Missing browser libraries ({', '.join(missing)}). Run 'npm install' in {REPO} first.")
+        fail(f"Missing browser libraries ({', '.join(missing)}). Run 'npm install' in {REPO} first.", args.app)
     if not (STATIC / "editor.js").is_file():
-        sys.exit(f"Missing static/editor.js. Run 'npm install' and 'npm run build:md-editor' in {REPO} first.")
+        fail(f"Missing static/editor.js. Run 'npm install' and 'npm run build:md-editor' in {REPO} first.", args.app)
 
     Handler.worker = RenderWorker()  # starts Node on the first hdldiagram block
     if args.file:
@@ -239,18 +294,30 @@ def main() -> None:
     # On Windows SO_REUSEADDR lets a second server bind a busy port and steal requests;
     # turn it off so a busy port fails, then fall back to any free port.
     ThreadingHTTPServer.allow_reuse_address = os.name != "nt"
-    try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    except OSError:
-        if args.port == 0:
-            raise
-        print(f"Port {args.port} is in use (another editor running?); using a free port instead.")
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    # A busy port (another note open) tries the next few, then any free port. Nearby fixed
+    # ports keep the page's saved settings (theme, outline ...), which browsers keep per port.
+    tries = [0] if args.port == 0 else [*range(args.port, args.port + 20), 0]
+    for port in tries:
+        try:
+            httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+            break
+        except OSError:
+            continue
+    if port != args.port:
+        print(f"Port {args.port} is in use (another editor running?); using port {httpd.server_address[1]}.")
     Handler.port = httpd.server_address[1]
     url = f"http://127.0.0.1:{Handler.port}/"
     print(f"Markdown editor running at {url}  (Ctrl+C to stop)")
     if not args.no_browser:
-        threading.Timer(0.3, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.3, lambda: open_window(url, args.app)).start()
+    if args.app:
+        def watch() -> None:
+            Handler.last_seen = time.monotonic() + 60  # time for the window to open
+            while time.monotonic() - Handler.last_seen < IDLE_EXIT:
+                time.sleep(2)
+            httpd.shutdown()
+
+        threading.Thread(target=watch, daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

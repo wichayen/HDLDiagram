@@ -31,8 +31,31 @@ python D:\hong\github\HDLDiagram\tools\SimpleMarkdownEditor\editor.py D:\notes\m
 ```
 
 The file is optional (Open asks for one). A file that does not exist yet opens empty and is
-created on the first save. Options: `--port 8770` (default; a busy port falls back to a free
-one), `--no-browser`. Stop with `Ctrl+C`.
+created on the first save. Options: `--port 8770` (default; a busy port tries the next ones,
+then any free one), `--no-browser`, `--app` (own window; stops when it is closed). Stop with `Ctrl+C`.
+
+## Open .md files with it (Windows)
+
+`SimpleMarkdownEditor.exe` is a small launcher for Explorer's **Open with**. It opens the note
+in its own window (Edge or Chrome app mode, no tabs or address bar), without a console, and
+the editor's server stops by itself shortly after that window is closed. Each note opens in a
+window of its own.
+
+1. Build it once (uses the C# compiler that comes with Windows; nothing to install):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File D:\hong\github\HDLDiagram\tools\SimpleMarkdownEditor\launcher\build.ps1
+   ```
+
+   This writes `tools\SimpleMarkdownEditor\SimpleMarkdownEditor.exe`. Keep it there: it runs
+   `editor.py` from its own folder. Build it again after moving the repo.
+2. In Explorer, right-click a `.md` file → **Open with** → **Choose another app** → **Choose an
+   app on your PC**, pick `SimpleMarkdownEditor.exe`, then **Always** to make it the default
+   for `.md` files (or **Just once**).
+
+It needs Python 3 on `PATH` (or the `py` launcher) and `npm install` done in the repo, as for
+running `editor.py` by hand; if something is missing it says so in a message box. The same
+mode from a terminal: `python editor.py note.md --app`.
 
 ## Features
 
