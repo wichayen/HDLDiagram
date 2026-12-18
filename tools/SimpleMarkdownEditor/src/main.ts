@@ -932,6 +932,7 @@ function setReadable(on: boolean) {
 function setMono(on: boolean) {
   settings.set("mono", on ? "1" : "0");
   body.classList.toggle("mono-text", on);
+  $("btn-mono").classList.toggle("is-active", on);
   view.requestMeasure();
 }
 function setTheme(dark: boolean) {
@@ -977,7 +978,7 @@ const commands: Command[] = [
   { id: "source", name: "Toggle Live Preview / Source mode", run: () => setSource(!flag("source", false)), checked: () => flag("source", false) },
   { id: "lines", name: "Show line numbers", run: () => setNumbers(!flag("lines", false)), checked: () => flag("lines", false) },
   { id: "readable", name: "Readable line length", run: () => setReadable(!flag("readable", false)), checked: () => flag("readable", false) },
-  { id: "mono", name: "Monospace font", run: () => setMono(!flag("mono", false)), checked: () => flag("mono", false) },
+  { id: "mono", name: "Monospace font", run: () => setMono(!flag("mono", true)), checked: () => flag("mono", true) },
   { id: "outline", name: "Show outline", keys: "Ctrl+Shift+O", run: () => setOutline(!outlineOpen()), checked: () => outlineOpen() },
   { id: "reload", name: "Reload from disk", keys: "Ctrl+R", run: () => void reload() },
   { id: "reset-widths", name: "Reset column widths of the table at the cursor", run: resetTableWidths },
@@ -1108,6 +1109,7 @@ const ICON = {
   more: svg('<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>'),
   file: svg('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>'),
   check: svg('<path d="M5 12l5 5L20 7"/>'),
+  mono: svg('<path d="M4 7V4h16v3M9 20h6M12 4v16"/>'),
   outline: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
   number: svg('<path d="M10 6h11M10 12h11M10 18h11"/><path d="M4 6h1v4M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>'),
   reload: svg('<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>'),
@@ -1145,6 +1147,8 @@ function setupChrome() {
   $("tab-icon").innerHTML = ICON.file;
   $("btn-more").innerHTML = ICON.more;
   $("btn-outline").innerHTML = ICON.outline;
+  $("btn-mono").innerHTML = ICON.mono;
+  $("btn-mono").addEventListener("click", () => setMono(!flag("mono", true)));
   $("btn-number").innerHTML = ICON.number;
   buildFormatBar();
   setupPaneResize();
@@ -1210,7 +1214,7 @@ async function start() {
   const theme = settings.get("theme", "");
   setTheme(theme ? theme === "dark" : !matchMedia("(prefers-color-scheme: light)").matches);
   setReadable(flag("readable", false));
-  setMono(flag("mono", false));
+  setMono(flag("mono", true));
   $("outline-pane").hidden = !flag("outline", false);
   $("btn-outline").classList.toggle("is-active", outlineOpen());
   body.classList.toggle("source-mode", flag("source", false));
