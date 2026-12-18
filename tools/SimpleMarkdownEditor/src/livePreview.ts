@@ -200,7 +200,8 @@ const tableState = (dom: Element): TableState | undefined => (dom as unknown as 
 /**
  * A table, drawn and edited in place, as in Obsidian:
  * - click a cell to edit its text (its Markdown); Tab / Shift+Tab, Enter and the arrow keys move
- *   between cells (Tab after the last cell and Enter on the last row add a row); Escape leaves;
+ *   between cells (Tab after the last cell and Enter on the last row add a row); Shift+Enter is a
+ *   line break in the cell (stored as `<br>`); Escape leaves;
  * - right-click: insert / delete / move rows and columns, align a column, show the source;
  * - drag the right edge of a column to set its width (as Cult Wide Tables does): the widths go
  *   into a `<!-- col-widths: ... -->` line above the table.
@@ -289,7 +290,7 @@ class TableWidget extends WidgetType {
       const at = Math.max(0, Math.min(caret ?? text.length, text.length));
       const node = el.firstChild;
       const range = document.createRange();
-      if (node) range.setStart(node, at);
+      if (node) range.setStart(node, Math.min(at, node.textContent?.length ?? 0));
       else range.setStart(el, 0);
       range.collapse(true);
       const sel = getSelection()!;
@@ -308,8 +309,19 @@ class TableWidget extends WidgetType {
         const rows = rowCount(now);
         const cols = now.cols;
         const s = getSelection()!;
-        const len = (el.textContent ?? "").length;
-        const caretAt = s.rangeCount && s.isCollapsed && el.contains(s.anchorNode) ? s.getRangeAt(0).startOffset : -1;
+        const value = el.textContent ?? "";
+        const len = value.length;
+        let caretAt = -1;
+        if (s.rangeCount && s.isCollapsed && el.contains(s.anchorNode)) {
+          const pre = document.createRange();
+          pre.setStart(el, 0);
+          pre.setEnd(s.anchorNode!, s.anchorOffset);
+          caretAt = pre.toString().length;
+        }
+        // Column of the caret in its line, and whether it is on the cell's first / last line.
+        const lineStart = caretAt < 0 ? 0 : value.lastIndexOf("\n", caretAt - 1) + 1;
+        const firstLine = caretAt >= 0 && !value.slice(0, caretAt).includes("\n");
+        const lastLine = caretAt >= 0 && !value.slice(caretAt).includes("\n");
         const go = (rr: number, cc: number, car?: number) => (e.preventDefault(), st.editAt(rr, cc, car));
         const mod = e.ctrlKey || e.metaKey;
         if (e.key === "Tab" && !e.shiftKey) {
@@ -320,15 +332,19 @@ class TableWidget extends WidgetType {
           if (c > 0) go(r, c - 1);
           else if (r > 0) go(r - 1, cols - 1);
           else e.preventDefault();
+        } else if (e.key === "Enter" && e.shiftKey && !mod) {
+          // A line break in the cell (written as <br>).
+          e.preventDefault();
+          document.execCommand("insertText", false, "\n");
         } else if (e.key === "Enter" && !mod) {
           e.preventDefault();
           if (r + 1 >= rows) tableOps.insertRow(view, now, r, true);
           st.editAt(r + 1, c);
-        } else if (e.key === "ArrowUp" && !e.shiftKey) {
-          if (r > 0) go(r - 1, c, caretAt);
+        } else if (e.key === "ArrowUp" && !e.shiftKey && firstLine) {
+          if (r > 0) go(r - 1, c, caretAt - lineStart);
           else (e.preventDefault(), leave(false));
-        } else if (e.key === "ArrowDown" && !e.shiftKey) {
-          if (r + 1 < rows) go(r + 1, c, caretAt);
+        } else if (e.key === "ArrowDown" && !e.shiftKey && lastLine) {
+          if (r + 1 < rows) go(r + 1, c, caretAt - lineStart);
           else (e.preventDefault(), leave(true));
         } else if (e.key === "ArrowLeft" && !e.shiftKey && caretAt === 0) {
           if (c > 0) go(r, c - 1);
@@ -363,7 +379,7 @@ class TableWidget extends WidgetType {
         const pre = document.createRange();
         pre.setStart(cell, 0);
         pre.setEnd(hit.startContainer, hit.startOffset);
-        caret = pre.toString().length;
+        caret = pre.toString().length + pre.cloneContents().querySelectorAll("br").length;
       }
       const [r, c] = posOf(cell);
       st.editAt(r, c, caret);

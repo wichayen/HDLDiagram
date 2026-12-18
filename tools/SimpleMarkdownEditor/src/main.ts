@@ -603,8 +603,9 @@ function editHdl(line: number, source: string) {
           // Re-read the note now, so edits made since the editor opened are never overwritten.
           setText(replaceBlock(text(), block!, next));
           block = { start: block!.start, source: next };
-          if (doc.path && autosave()) await save();
-          else status("Diagram updated in the note. Save the note (Ctrl+S) to write the file.");
+          // Save (or Ctrl+S) in the diagram editor saves the note too, as Ctrl+S does in the note.
+          if (doc.path) await save(false, true);
+          else status("Diagram updated in the note. Save the note (Ctrl+S) to choose where to write it.");
           return { path: title(), kind: "text" };
         }
       }

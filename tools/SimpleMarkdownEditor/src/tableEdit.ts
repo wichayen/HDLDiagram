@@ -90,9 +90,11 @@ export const rowOf = (t: TableSrc, r: number): RowSrc => (r === 0 ? t.header : t
 export const rowCount = (t: TableSrc) => 1 + t.body.length;
 
 /** A cell's text as shown while editing it: '\|' becomes '|'. */
-export const unescapeCell = (s: string) => s.replace(/\\\|/g, "|");
+/** A cell's Markdown as edited: `\|` is `|`, and `<br>` is a line break (Shift+Enter). */
+export const unescapeCell = (s: string) => s.replace(/\\\|/g, "|").replace(/<br\s*\/?>/gi, "\n");
 /** Text typed into a cell, as it goes into the source: one line, '|' escaped. */
-export const escapeCell = (s: string) => s.replace(/\r?\n/g, " ").replace(/\\\|/g, "|").replace(/\|/g, "\\|");
+/** Back to one table line: `|` escaped, line breaks as `<br>` (a Markdown table cannot hold a newline). */
+export const escapeCell = (s: string) => s.replace(/\r?\n/g, "<br>").replace(/\\\|/g, "|").replace(/\|/g, "\\|");
 
 /** Change for setting cell (r, c) to `text` (already escaped). Missing cells are added. */
 export function setCellChange(doc: Text, t: TableSrc, r: number, c: number, text: string): ChangeSpec {
