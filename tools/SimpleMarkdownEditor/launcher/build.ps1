@@ -1,9 +1,13 @@
-# Builds tools\SimpleMarkdownEditor\SimpleMarkdownEditor.exe (next to editor.py) from Launcher.cs,
-# with the C# compiler that comes with Windows (.NET Framework 4); nothing to install.
+# Builds tools\SimpleMarkdownEditor\SimpleMarkdownEditor.exe from Launcher.cs with the C# compiler
+# that comes with Windows (.NET Framework 4). The page (static\) and its browser libraries (from the
+# repo's node_modules) are embedded, so the .exe alone is the whole editor: copy it to any Windows
+# PC with Edge or Chrome, nothing to install. Needs 'npm install' and 'npm run build:md-editor' first.
 #   powershell -ExecutionPolicy Bypass -File tools\SimpleMarkdownEditor\launcher\build.ps1
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$out = Join-Path (Split-Path -Parent $here) "SimpleMarkdownEditor.exe"
+$tool = Split-Path -Parent $here
+$repo = Split-Path -Parent (Split-Path -Parent $tool)
+$out = Join-Path $tool "SimpleMarkdownEditor.exe"
 $ico = Join-Path ([IO.Path]::GetTempPath()) "SimpleMarkdownEditor.ico"
 $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\csc.exe" }
@@ -54,7 +58,25 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
 foreach ($p in $pngs) { $f.Write($p) }
 $f.Close()
 
-& $csc /nologo /target:winexe /optimize+ "/win32icon:$ico" "/out:$out" /r:System.Windows.Forms.dll (Join-Path $here "Launcher.cs")
+# Files served by the program: static\* as static/<name>, libraries as lib/<name> (as editor.py).
+$libs = [ordered]@{
+    "markdown-it.js"           = "markdown-it\dist\browser\markdown-it.umd.min.js"
+    "purify.js"                = "dompurify\dist\purify.min.js"
+    "mermaid.js"               = "mermaid\dist\mermaid.min.js"
+    "wavedrom.js"              = "wavedrom\wavedrom.unpkg.min.js"
+    "wavedrom-skin-default.js" = "wavedrom\skins\default.js"
+    "wavedrom-skin-dark.js"    = "wavedrom\skins\dark.js"
+}
+$resources = @()
+foreach ($f in Get-ChildItem (Join-Path $tool "static") -File) { $resources += "/resource:$($f.FullName),static/$($f.Name)" }
+foreach ($name in $libs.Keys) {
+    $f = Join-Path $repo ("node_modules\" + $libs[$name])
+    if (-not (Test-Path $f)) { throw "Missing $f. Run 'npm install' in $repo first." }
+    $resources += "/resource:$f,lib/$name"
+}
+if (-not (Test-Path (Join-Path $tool "static\editor.js"))) { throw "Missing static\editor.js. Run 'npm run build:md-editor' in $repo first." }
+
+& $csc /nologo /target:winexe /optimize+ "/win32icon:$ico" "/out:$out" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll @resources (Join-Path $here "Launcher.cs")
 if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
 Remove-Item $ico
-Write-Host "Built $out"
+Write-Host ("Built {0} ({1:N1} MB)" -f $out, ((Get-Item $out).Length / 1MB))

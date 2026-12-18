@@ -1,9 +1,10 @@
 """Simple Markdown editor: one Markdown file at a time, Obsidian-style preview.
 
-Standard library only. The page (static/) renders Markdown, Mermaid and WaveDrom in the
-browser with libraries from the repo's node_modules; ```hdldiagram blocks are drawn by the
-HDLDiagram editor's render worker, which runs the plugin's own core, so they look exactly
-as they do in Obsidian.
+Standard library only, for development: SimpleMarkdownEditor.exe (launcher/Server.cs) is the same
+server in one file, with no Python. The page (static/) renders everything in the browser:
+Markdown, Mermaid and WaveDrom with libraries from the repo's node_modules, and ```hdldiagram
+blocks with the plugin's own core bundled into static/editor.js, so they look exactly as they do
+in Obsidian.
 
 Usage (from anywhere):
     python tools/SimpleMarkdownEditor/editor.py [note.md] [--port 8770] [--no-browser] [--app]
@@ -18,7 +19,6 @@ The server listens on 127.0.0.1 only and stops with Ctrl+C.
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import mimetypes
 import os
@@ -47,25 +47,16 @@ LIBS = {
     "wavedrom-skin-dark.js": "wavedrom/skins/dark.js",
 }
 
-# The render worker and file helpers of the HDLDiagram editor (same core as the plugin).
-_spec = importlib.util.spec_from_file_location("hdl_editor", HERE.parent / "HDLDiagram_editor" / "editor.py")
-hdl_editor = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(hdl_editor)
-RenderWorker = hdl_editor.RenderWorker
-read_text = hdl_editor.read_text
-write_text = hdl_editor.write_text
-HDL_STATIC = hdl_editor.STATIC
+def read_text(path: Path) -> tuple[str, str]:
+    """File text with '\n' newlines, plus the newline style to write back."""
+    raw = path.read_bytes().decode("utf-8-sig")
+    newline = "\r\n" if "\r\n" in raw else "\n"
+    return raw.replace("\r\n", "\n"), newline
 
 
-def hdl_page() -> bytes:
-    """The HDLDiagram editor page for the Edit button of hdldiagram blocks: served under /hdl/,
-    with window.HDL_HOST taken from the parent page (as the Obsidian plugin does), so its
-    calls and saves go to this note instead of the HDLDiagram editor's own server."""
-    html = (HDL_STATIC / "index.html").read_text(encoding="utf-8")
-    html = html.replace('href="/plugin.css"', 'href="/hdl/plugin.css"').replace('"/static/', '"/hdl/static/')
-    hook = '<script>window.HDL_HOST = (parent !== window && parent.__hdlHost) || null;</script>'
-    html = html.replace('<script src="/hdl/static/', hook + '<script src="/hdl/static/', 1)
-    return html.encode("utf-8")
+def write_text(path: Path, text: str, newline: str) -> None:
+    path.write_bytes(text.replace("\n", newline).encode("utf-8"))
+
 
 # Header every API POST must carry. Browsers will not send a custom header cross-origin
 # without a CORS preflight, which this server never approves, so other web pages
@@ -133,7 +124,6 @@ def save_doc(path: Path, text: str) -> dict:
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "SimpleMarkdownEditor/1.0"
-    worker: RenderWorker
     doc: Path | None = None  # the open file: its folder serves the note's images
     port: int = 0
     last_seen = time.monotonic()  # last request from the page (--app exits when idle)
@@ -175,21 +165,6 @@ class Handler(BaseHTTPRequestHandler):
             f = (STATIC / path[len("/static/"):]).resolve()
             if STATIC in f.parents and f.is_file():
                 return self._file(f)
-        if path in ("/hdl", "/hdl/"):
-            return self._send(200, hdl_page(), "text/html; charset=utf-8")
-        if path == "/hdl/plugin.css":
-            return self._file(hdl_editor.PLUGIN_CSS)
-        if path.startswith("/hdl/static/"):
-            f = (HDL_STATIC / path[len("/hdl/static/"):]).resolve()
-            if HDL_STATIC in f.parents and f.is_file():
-                return self._file(f)
-        if path == "/api/hdl-examples":
-            return self._json(hdl_editor.examples())
-        if path == "/api/hdl-library":
-            try:
-                return self._json(self.worker.library())
-            except Exception as e:
-                return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
         if path.startswith("/lib/") and path[5:] in LIBS:
             f = NODE_MODULES / LIBS[path[5:]]
             if f.is_file():
@@ -225,8 +200,6 @@ class Handler(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(length) or b"{}")
             path = urlparse(self.path).path
             here = str(Handler.doc.parent) if Handler.doc else ""
-            if path == "/api/render":
-                return self._json(self.worker.render(str(req.get("source", ""))))
             if path == "/api/open":
                 p = ask_path("open", "", here)
                 if not p:
@@ -313,7 +286,6 @@ def main() -> None:
     if not (STATIC / "editor.js").is_file():
         fail(f"Missing static/editor.js. Run 'npm install' and 'npm run build:md-editor' in {REPO} first.", args.app)
 
-    Handler.worker = RenderWorker()  # starts Node on the first hdldiagram block
     if args.file:
         Handler.doc = Path(args.file).resolve()
     # On Windows SO_REUSEADDR lets a second server bind a busy port and steal requests;
@@ -349,7 +321,6 @@ def main() -> None:
         pass
     finally:
         httpd.server_close()
-        Handler.worker.stop()
 
 
 if __name__ == "__main__":

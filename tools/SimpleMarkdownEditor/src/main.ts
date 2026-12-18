@@ -26,6 +26,8 @@ import {
 } from "./format";
 import { BlockRef, findBlock, replaceBlock } from "../../../src/noteBlock";
 import type { HdlReply } from "./globals";
+import { editorLibrary, editorRender } from "../../../src/core/editorApi";
+import { editorDocument, examples } from "../../../src/editorPage";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const body = document.body;
@@ -42,7 +44,8 @@ async function api<T = Record<string, unknown>>(path: string, payload: object = 
   if (j.error) throw new Error(j.error);
   return j;
 }
-const renderHdl = (source: string) => api<HdlReply>("/api/render", { source });
+// hdldiagram blocks are drawn right here, by the plugin's own core: the server needs no Node.
+const renderHdl = (source: string): Promise<HdlReply> => editorRender(source);
 const isDark = () => body.classList.contains("theme-dark");
 setHost({ isDark, renderHdl, editHdl: (line, source) => editHdl(line, source) });
 
@@ -516,11 +519,12 @@ $("reading").addEventListener("click", (e) => {
 });
 
 // ------------------------------------------------------------------ hdldiagram editor (Edit button)
-// The HDLDiagram editor page (served at /hdl/) in a full-window frame, as the Obsidian plugin
+// The HDLDiagram editor page (src/editorPage.ts) in a full-window frame, as the Obsidian plugin
 // shows it: its /api/* calls are answered here, and Save writes the code back into this note.
 
 type HdlPage = Window & { hdlEditor?: { isDirty(): boolean; confirmDiscard(): boolean } };
-type HostWindow = Window & { __hdlHost?: unknown };
+type HostWindow = Window & { __hdlEditorHosts?: Record<string, unknown> };
+const HDL_HOST_KEY = "md";
 
 /** Replace the whole note text with `next`, changing only the part that differs (keeps undo small). */
 function setText(next: string) {
@@ -571,7 +575,7 @@ function editHdl(line: number, source: string) {
   const finish = () => {
     back.remove();
     document.removeEventListener("keydown", onKey, true);
-    delete (window as HostWindow).__hdlHost;
+    delete (window as HostWindow).__hdlEditorHosts?.[HDL_HOST_KEY];
     view.focus();
   };
   /** Esc, the backdrop and the page's Close: ask before dropping unsaved changes. */
@@ -579,7 +583,7 @@ function editHdl(line: number, source: string) {
     if (page()?.confirmDiscard() ?? true) finish();
   };
 
-  (window as HostWindow).__hdlHost = {
+  ((window as HostWindow).__hdlEditorHosts ??= {})[HDL_HOST_KEY] = {
     dark: isDark(),
     close: finish, // the page already asked
     async call(path: string, body?: { source?: string }) {
@@ -587,9 +591,9 @@ function editHdl(line: number, source: string) {
         case "/api/render":
           return renderHdl(String(body?.source ?? ""));
         case "/api/library":
-          return getJson("/api/hdl-library");
+          return editorLibrary();
         case "/api/examples":
-          return getJson("/api/hdl-examples");
+          return examples();
         case "/api/state":
           return { file: { path: title(), kind: "text", source: block!.source + "\n" } };
         case "/api/open":
@@ -607,7 +611,8 @@ function editHdl(line: number, source: string) {
       throw new Error(`not available here: ${path}`);
     },
   };
-  frame.src = "/hdl/";
+  // The page is one document (scripts and styles inline), same-origin with this one.
+  frame.srcdoc = editorDocument(HDL_HOST_KEY);
   back.addEventListener("mousedown", (e) => e.target === back && close());
   document.addEventListener("keydown", onKey, true);
   document.body.appendChild(back);

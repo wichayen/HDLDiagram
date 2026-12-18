@@ -10,54 +10,47 @@ Source mode and the Reading view. Diagram blocks are drawn in place:
 
 Open [example.md](example.md) to see every feature.
 
-## Install (once)
+## Standalone program (Windows)
 
-The server uses only the Python standard library. The browser libraries (CodeMirror 6,
-markdown-it, DOMPurify, Mermaid, WaveDrom) and the hdldiagram renderer come from the repo's
-Node packages:
+`SimpleMarkdownEditor.exe` is the whole editor in one file of about 5 MB: no Python, no Node,
+nothing to install. Copy it to any Windows 10/11 PC with Edge or Chrome and double-click a
+`.md` file opened with it. The note opens in its own window (Edge or Chrome app mode, no tabs or
+address bar); each note gets a window of its own, and the program stops by itself shortly after
+its window is closed. Everything is drawn in the page, hdldiagram blocks too: the plugin's
+renderer is bundled into `static/editor.js`.
+
+Build it on a PC that has the repo, then copy the `.exe` wherever it is needed (it does not
+depend on the repo folder):
 
 ```powershell
-cd D:\hong\github\HDLDiagram
-npm install
+cd D:\hong\github\HDLDiagram; npm install; npm run build:md-editor
 ```
 
-The editor page (`static/editor.js`) is built from `src/` and committed. After changing `src/`,
-rebuild it with `npm run build:md-editor` (it type-checks first).
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\hong\github\HDLDiagram\tools\SimpleMarkdownEditor\launcher\build.ps1
+```
 
-## Run
+`build.ps1` uses the C# compiler that comes with Windows (.NET Framework 4) and embeds `static/`
+and the browser libraries (CodeMirror 6, markdown-it, DOMPurify, Mermaid, WaveDrom) from
+`node_modules`. Setting it as the app for `.md` files: [INSTALL.md](INSTALL.md).
+
+Command line: `SimpleMarkdownEditor.exe [note.md] [--port 8770] [--no-browser]`. The file is
+optional (Open asks for one); a file that does not exist yet opens empty and is created on the
+first save. A busy port tries the next ones, then any free one.
+
+## Development
+
+The editor page (`static/editor.js`) is built from `src/` and committed. After changing `src/`,
+rebuild it with `npm run build:md-editor` (it type-checks first), then rebuild the `.exe`.
+
+`editor.py` is the same server for development, with only the Python standard library; it serves
+the page from `static/` and the libraries from `node_modules`, so changes show on a page reload:
 
 ```powershell
 python D:\hong\github\HDLDiagram\tools\SimpleMarkdownEditor\editor.py D:\notes\my-note.md
 ```
 
-The file is optional (Open asks for one). A file that does not exist yet opens empty and is
-created on the first save. Options: `--port 8770` (default; a busy port tries the next ones,
-then any free one), `--no-browser`, `--app` (own window; stops when it is closed). Stop with `Ctrl+C`.
-
-## Open .md files with it (Windows)
-
-Step by step for a new PC (prerequisites, setup, troubleshooting): [INSTALL.md](INSTALL.md).
-
-`SimpleMarkdownEditor.exe` is a small launcher for Explorer's **Open with**. It opens the note
-in its own window (Edge or Chrome app mode, no tabs or address bar), without a console, and
-the editor's server stops by itself shortly after that window is closed. Each note opens in a
-window of its own.
-
-1. Build it once (uses the C# compiler that comes with Windows; nothing to install):
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File D:\hong\github\HDLDiagram\tools\SimpleMarkdownEditor\launcher\build.ps1
-   ```
-
-   This writes `tools\SimpleMarkdownEditor\SimpleMarkdownEditor.exe`. Keep it there: it runs
-   `editor.py` from its own folder. Build it again after moving the repo.
-2. In Explorer, right-click a `.md` file → **Open with** → **Choose another app** → **Choose an
-   app on your PC**, pick `SimpleMarkdownEditor.exe`, then **Always** to make it the default
-   for `.md` files (or **Just once**).
-
-It needs Python 3 on `PATH` (or the `py` launcher) and `npm install` done in the repo, as for
-running `editor.py` by hand; if something is missing it says so in a message box. The same
-mode from a terminal: `python editor.py note.md --app`.
+Options: `--port 8770`, `--no-browser`, `--app` (own window; stops when it is closed). Stop with `Ctrl+C`.
 
 ## Features
 
