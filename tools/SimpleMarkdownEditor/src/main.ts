@@ -12,6 +12,18 @@ import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from
 import { tags as t } from "@lezer/highlight";
 import { editButton, livePreview, refreshWidgets, setHost } from "./livePreview";
 import { applyWidths, widthsAbove, writeWidths } from "./tableWidths";
+import {
+  InlineKind,
+  LineKind,
+  codeBlockActive,
+  inlineActive,
+  lineActive,
+  linkActive,
+  toggleCodeBlock,
+  toggleInline,
+  toggleLine,
+  toggleLink,
+} from "./format";
 import { BlockRef, findBlock, replaceBlock } from "../../../src/noteBlock";
 import type { HdlReply } from "./globals";
 
@@ -62,48 +74,13 @@ const highlight = HighlightStyle.define([
 const lpConf = new Compartment();
 const numbersConf = new Compartment();
 
-/** Wrap the selections in `mark` (or take it off when already wrapped). */
-function toggleWrap(mark: string) {
-  return (view: EditorView) => {
-    const s = view.state;
-    view.dispatch(
-      s.changeByRange((r) => {
-        const before = s.sliceDoc(r.from - mark.length, r.from);
-        const after = s.sliceDoc(r.to, r.to + mark.length);
-        if (before === mark && after === mark) {
-          return {
-            changes: [
-              { from: r.from - mark.length, to: r.from },
-              { from: r.to, to: r.to + mark.length },
-            ],
-            range: EditorSelection.range(r.from - mark.length, r.to - mark.length),
-          };
-        }
-        return {
-          changes: [
-            { from: r.from, insert: mark },
-            { from: r.to, insert: mark },
-          ],
-          range: EditorSelection.range(r.from + mark.length, r.to + mark.length),
-        };
-      }),
-    );
-    return true;
-  };
-}
-
-function insertLink(view: EditorView) {
-  const r = view.state.selection.main;
-  const text = view.state.sliceDoc(r.from, r.to);
-  const at = r.from + text.length + 3;
-  view.dispatch({ changes: { from: r.from, to: r.to, insert: `[${text}](url)` }, selection: { anchor: at, head: at + 3 } });
-  return true;
-}
-
 const editKeys: KeyBinding[] = [
-  { key: "Mod-b", run: toggleWrap("**") },
-  { key: "Mod-i", run: toggleWrap("*") },
-  { key: "Mod-k", run: insertLink },
+  { key: "Mod-b", run: toggleInline("bold") },
+  { key: "Mod-i", run: toggleInline("italic") },
+  { key: "Mod-Shift-x", run: toggleInline("strike") },
+  { key: "Mod-Shift-h", run: toggleInline("highlight") },
+  { key: "Mod-`", run: toggleInline("code") },
+  { key: "Mod-k", run: toggleLink },
 ];
 
 function extensions() {
@@ -122,7 +99,10 @@ function extensions() {
     numbersConf.of(flag("lines", false) ? lineNumbers() : []),
     EditorView.updateListener.of((u) => {
       if (u.docChanged) changed();
-      if (u.docChanged || u.selectionSet) updateStatus();
+      if (u.docChanged || u.selectionSet) {
+        updateStatus();
+        updateFormatBar();
+      }
     }),
   ];
 }
@@ -172,11 +152,15 @@ function status(msg: string, error = false) {
 // in the browser until Save (Ctrl+S) gives it a file.
 let saveTimer = 0;
 let saving: Promise<void> | null = null;
+// Saving is manual (Ctrl+S) unless Auto-save is on (⋮ menu): then, as in Obsidian, a moment
+// after the last change.
+const autosave = () => flag("autosave", false);
+
 function changed() {
   updateTitle();
   clearTimeout(saveTimer);
-  if (doc.path) saveTimer = window.setTimeout(() => void save(), 1200);
-  else localStorage.setItem("md-draft", text());
+  if (doc.path && autosave()) saveTimer = window.setTimeout(() => void save(), 1200);
+  else if (!doc.path) localStorage.setItem("md-draft", text());
   if (body.classList.contains("mode-reading")) renderReading();
   scheduleOutline();
 }
@@ -291,11 +275,13 @@ function load(file: { path?: string | null; name?: string; text: string; mtime?:
 
 /** Before leaving this note: saved notes are saved now; an unsaved new note asks. */
 async function leaveOk(): Promise<boolean> {
-  if (doc.path) {
+  if (!doc.path) return !text().trim() || confirm("This new note has not been saved to a file. Discard it?");
+  if (!dirty()) return true;
+  if (autosave() || confirm(`Save the changes to "${doc.name}" first?\n\nOK: save.  Cancel: more choices.`)) {
     await save();
     return !dirty();
   }
-  return !text().trim() || confirm("This new note has not been saved to a file. Discard it?");
+  return confirm(`Discard the unsaved changes to "${doc.name}"?\n\nOK: discard them.  Cancel: stay here.`);
 }
 
 async function newNote() {
@@ -318,11 +304,13 @@ async function openNote() {
   }
 }
 
+// Closing the window (or tab) with unsaved changes: the browser asks first. An untitled note is
+// kept as a draft in the browser, so it does not need to.
 window.addEventListener("beforeunload", (e) => {
   if (dirty() && doc.path) e.preventDefault();
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden" && doc.path && dirty()) void save();
+  if (document.visibilityState === "hidden" && doc.path && dirty() && autosave()) void save();
 });
 
 // ------------------------------------------------------------------ reading view
@@ -548,7 +536,8 @@ function editHdl(line: number, source: string) {
           // Re-read the note now, so edits made since the editor opened are never overwritten.
           setText(replaceBlock(text(), block!, next));
           block = { start: block!.start, source: next };
-          if (doc.path) await save();
+          if (doc.path && autosave()) await save();
+          else status("Diagram updated in the note. Save the note (Ctrl+S) to write the file.");
           return { path: title(), kind: "text" };
         }
       }
@@ -714,6 +703,75 @@ function resetTableWidths() {
   status("Put the cursor in a table that has column widths (set by dragging a column edge).");
 }
 
+// ------------------------------------------------------------------ formatting toolbar
+
+interface FormatButton {
+  label: string; // icon (svg) or glyph html
+  title: string;
+  run: (v: EditorView) => boolean;
+  active: (s: EditorState) => boolean;
+}
+
+const glyph = (html: string) => `<span class="fmt-glyph">${html}</span>`;
+const inl = (k: InlineKind, label: string, title: string): FormatButton => ({ label, title, run: toggleInline(k), active: (s) => inlineActive(s, k) });
+const lin = (k: LineKind, label: string, title: string): FormatButton => ({ label, title, run: toggleLine(k), active: (s) => lineActive(s, k) });
+
+/** Groups of buttons, separated by a thin line. Built in setupChrome (ICON is defined below). */
+let formatGroups: FormatButton[][] = [];
+const formatEls: [HTMLElement, FormatButton][] = [];
+
+function buildFormatBar() {
+  formatGroups = [
+    [
+      inl("bold", glyph("<b>B</b>"), "Bold (Ctrl+B)"),
+      inl("italic", glyph("<i>I</i>"), "Italic (Ctrl+I)"),
+      inl("strike", glyph("<s>S</s>"), "Strikethrough (Ctrl+Shift+X)"),
+      inl("highlight", ICON.highlight, "Highlight (Ctrl+Shift+H)"),
+      inl("code", ICON.code, "Inline code (Ctrl+`)"),
+      { label: ICON.link, title: "Link (Ctrl+K)", run: toggleLink, active: linkActive },
+    ],
+    [lin("h1", glyph("H1"), "Heading 1"), lin("h2", glyph("H2"), "Heading 2"), lin("h3", glyph("H3"), "Heading 3")],
+    [
+      lin("bullet", ICON.bullets, "Bullet list"),
+      lin("numbered", ICON.number, "Numbered list"),
+      lin("task", ICON.task, "Task list"),
+      lin("quote", ICON.quote, "Quote"),
+      { label: ICON.codeBlock, title: "Code block", run: toggleCodeBlock, active: codeBlockActive },
+    ],
+  ];
+  const bar = $("format-bar");
+  bar.innerHTML = "";
+  formatGroups.forEach((group, i) => {
+    if (i) bar.appendChild(Object.assign(document.createElement("span"), { className: "fmt-sep" }));
+    for (const b of group) {
+      const el = document.createElement("button");
+      el.className = "clickable-icon fmt-btn";
+      el.innerHTML = b.label;
+      el.title = b.title;
+      el.setAttribute("aria-label", b.title);
+      el.addEventListener("mousedown", (e) => e.preventDefault()); // keep the editor's selection
+      el.addEventListener("click", () => {
+        if (body.classList.contains("mode-reading")) return;
+        b.run(view);
+        view.focus();
+      });
+      bar.appendChild(el);
+      formatEls.push([el, b]);
+    }
+  });
+  updateFormatBar();
+}
+
+/** Light the buttons whose format is at the cursor. */
+function updateFormatBar() {
+  for (const [el, b] of formatEls) el.classList.toggle("is-active", b.active(view.state));
+}
+
+function setFormatBar(on: boolean) {
+  settings.set("formatbar", on ? "1" : "0");
+  $("format-bar").hidden = !on;
+}
+
 function setOutline(on: boolean) {
   settings.set("outline", on ? "1" : "0");
   $("outline-pane").hidden = !on;
@@ -787,7 +845,18 @@ interface Command {
 const commands: Command[] = [
   { id: "new", name: "Create new note", keys: "Ctrl+N", run: () => void newNote() },
   { id: "open", name: "Open file…", keys: "Ctrl+O", run: () => void openNote() },
-  { id: "save", name: "Save now", keys: "Ctrl+S", run: () => void save() },
+  // Ctrl+S saves at once, without asking, even over a version another program saved meanwhile.
+  { id: "save", name: "Save", keys: "Ctrl+S", run: () => void save(false, true) },
+  {
+    id: "autosave",
+    name: "Auto-save",
+    run: () => {
+      settings.set("autosave", autosave() ? "0" : "1");
+      status(autosave() ? "Auto-save on: changes are saved a moment after you stop typing" : "Auto-save off: Ctrl+S saves");
+      if (autosave() && dirty()) void save();
+    },
+    checked: autosave,
+  },
   { id: "save-as", name: "Save as…", keys: "Ctrl+Shift+S", run: () => void save(true) },
   { id: "mode", name: "Toggle reading view", keys: "Ctrl+E", run: toggleMode },
   { id: "source", name: "Toggle Live Preview / Source mode", run: () => setSource(!flag("source", false)), checked: () => flag("source", false) },
@@ -796,6 +865,7 @@ const commands: Command[] = [
   { id: "outline", name: "Show outline", keys: "Ctrl+Shift+O", run: () => setOutline(!outlineOpen()), checked: () => outlineOpen() },
   { id: "reload", name: "Reload from disk", keys: "Ctrl+R", run: () => void reload() },
   { id: "reset-widths", name: "Reset column widths of the table at the cursor", run: resetTableWidths },
+  { id: "formatbar", name: "Formatting toolbar", run: () => setFormatBar(!flag("formatbar", true)), checked: () => flag("formatbar", true) },
   { id: "number", name: "Number headings", run: () => numberHeadings() },
   { id: "unnumber", name: "Remove heading numbers", run: () => numberHeadings(true) },
   { id: "theme", name: "Toggle light / dark theme", run: () => setTheme(!isDark()) },
@@ -925,6 +995,13 @@ const ICON = {
   outline: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
   number: svg('<path d="M10 6h11M10 12h11M10 18h11"/><path d="M4 6h1v4M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>'),
   reload: svg('<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>'),
+  highlight: svg('<path d="M4 20h16"/><path d="M14.5 4.5l5 5-8 8H6.5v-5z"/>'),
+  code: svg('<path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/>'),
+  link: svg('<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/>'),
+  bullets: svg('<path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>'),
+  task: svg('<rect x="3" y="4" width="6" height="6" rx="1"/><path d="M4.5 7l1.2 1.2L8 5.8"/><rect x="3" y="14" width="6" height="6" rx="1"/><path d="M12 7h9M12 17h9"/>'),
+  quote: svg('<path d="M5 4v16"/><path d="M10 7h10M10 12h10M10 17h6"/>'),
+  codeBlock: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 9.5l-2.5 2.5 2.5 2.5M14 9.5l2.5 2.5-2.5 2.5"/>'),
   chevron: svg('<path d="M6 9l6 6 6-6"/>'),
   fold: svg('<path d="M7 20l5-5 5 5M7 4l5 5 5-5"/>'),
   close: svg('<path d="M18 6L6 18M6 6l12 12"/>'),
@@ -953,6 +1030,8 @@ function setupChrome() {
   $("btn-more").innerHTML = ICON.more;
   $("btn-outline").innerHTML = ICON.outline;
   $("btn-number").innerHTML = ICON.number;
+  buildFormatBar();
+  $("format-bar").hidden = !flag("formatbar", true);
   $("btn-reload").innerHTML = ICON.reload;
   $("btn-reload").addEventListener("click", () => void reload());
   window.addEventListener("focus", () => void checkDisk());
@@ -964,7 +1043,7 @@ function setupChrome() {
   $("outline-close").addEventListener("click", () => setOutline(false));
   $("btn-mode").addEventListener("click", toggleMode);
   $("btn-more").addEventListener("click", (e) =>
-    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "number", "unnumber", "-", "reload", "source", "lines", "readable", "-", "open", "save-as", "html", "pdf", "-", "theme", "search"]),
+    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "formatbar", "number", "unnumber", "-", "reload", "source", "lines", "readable", "-", "save", "autosave", "open", "save-as", "html", "pdf", "-", "theme", "search"]),
   );
   // Click below the end of the note: put the cursor at the end, as Obsidian does.
   $("view-content").addEventListener("mousedown", (e) => {

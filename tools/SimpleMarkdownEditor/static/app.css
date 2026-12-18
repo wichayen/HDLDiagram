@@ -169,6 +169,24 @@ body {
 .view-header-title { color: var(--text-normal); overflow: hidden; text-overflow: ellipsis; }
 .view-actions { display: flex; gap: 2px; }
 
+/* formatting toolbar (toggle buttons; lit when the cursor is in that format) */
+.format-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px 8px 6px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+body.mode-reading .format-bar { display: none; }
+.fmt-btn { width: 30px; height: 28px; padding: 0; }
+.fmt-btn .svg-icon { width: 16px; height: 16px; }
+.fmt-glyph { font: 600 14px/1 var(--font-interface); }
+.fmt-glyph i { font-family: Georgia, "Times New Roman", serif; font-size: 15px; }
+.fmt-btn.is-active { color: var(--text-accent); background: rgba(var(--interactive-accent-rgb), 0.15); }
+.fmt-sep { width: 1px; height: 18px; margin: 0 6px; background: var(--background-modifier-border); }
 .view-content { flex: 1; overflow-y: auto; overflow-x: hidden; position: relative; }
 .sizer { padding: 0 clamp(16px, 5vw, 56px) 0; min-height: 100%; }
 body.readable-line-width .sizer { max-width: calc(var(--file-line-width) + 2 * clamp(16px, 5vw, 56px)); margin: 0 auto; }
