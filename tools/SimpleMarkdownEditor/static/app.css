@@ -486,7 +486,7 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .cm-lp-table table { margin: 0; }
 /* column widths (Cult Wide Tables format): fixed layout, drag handles on the column edges */
 .wt-inner { position: relative; }
-.wt-inner:has(> table.wt-sized) { width: max-content; min-width: 100%; }
+.wt-inner.wt-has-sized { width: max-content; min-width: 100%; }
 table.wt-sized { table-layout: fixed; max-width: none; }
 table.wt-sized :is(th, td) { overflow-wrap: anywhere; }
 .wt-scroll { overflow-x: auto; margin: 0 0 1em; }

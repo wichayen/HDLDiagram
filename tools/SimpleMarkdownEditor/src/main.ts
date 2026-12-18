@@ -2,16 +2,17 @@
 //   Editing view = Live Preview (livePreview.ts), or Source mode; Reading view = markdown.js.
 //   Saves by itself a moment after you stop typing, like Obsidian (a new note asks for a file once).
 //   Ctrl+P command palette, Ctrl+E reading / editing, Ctrl+O open, Ctrl+N new, Ctrl+S save now.
-import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, KeyBinding, drawSelection, keymap, lineNumbers, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { HighlightStyle, ensureSyntaxTree, indentOnInput, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { HighlightStyle, indentOnInput, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import type { SyntaxNode } from "@lezer/common";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { tags as t } from "@lezer/highlight";
 import { type MenuItem, contextMenu, editButton, livePreview, refreshWidgets, setHost } from "./livePreview";
 import { applyWidths, widthsAbove, writeWidths } from "./tableWidths";
+import { make, setHtml } from "./dom";
 import {
   InlineKind,
   LineKind,
@@ -151,7 +152,7 @@ function status(msg: string, error = false) {
   const el = $("st-save");
   el.textContent = msg;
   el.classList.toggle("mod-error", error);
-  clearTimeout(saveMsg);
+  window.clearTimeout(saveMsg);
   if (msg && !error) saveMsg = window.setTimeout(() => (el.textContent = ""), 2500);
 }
 
@@ -165,7 +166,7 @@ const autosave = () => flag("autosave", false);
 
 function changed() {
   updateTitle();
-  clearTimeout(saveTimer);
+  window.clearTimeout(saveTimer);
   if (doc.path && autosave()) saveTimer = window.setTimeout(() => void save(), 1200);
   else if (!doc.path) localStorage.setItem("md-draft", text());
   if (body.classList.contains("mode-reading")) renderReading();
@@ -173,7 +174,7 @@ function changed() {
 }
 
 async function save(as = false, force = false): Promise<void> {
-  clearTimeout(saveTimer);
+  window.clearTimeout(saveTimer);
   if (saving) await saving;
   if (!as && doc.path && !dirty()) return;
   const content = text();
@@ -228,7 +229,7 @@ async function reload(ask = true) {
     return;
   }
   if (ask && dirty() && !confirm("Discard the changes made here and load the file from disk?\n(Ctrl+Z can bring them back.)")) return;
-  clearTimeout(saveTimer);
+  window.clearTimeout(saveTimer);
   if (saving) await saving;
   let st: { file?: DiskFile | null; error?: string };
   try {
@@ -451,7 +452,7 @@ async function exportHtml() {
   const box = document.createElement("div");
   box.className = "markdown-reading-view markdown-rendered markdown-preview";
   const r = window.mdRender.render(text());
-  box.innerHTML = r.html;
+  setHtml(box, r.html);
   window.mdRender.callouts(box);
   finishRendered(box);
   // In the page while diagrams draw (they fill only attached blocks), out of sight.
@@ -510,7 +511,7 @@ function renderReading() {
   const el = $("reading");
   const r = window.mdRender.render(text());
   previous = [...el.querySelectorAll<HTMLElement>(".diagram[data-kind]")].map((d) => ({ kind: d.dataset.kind!, html: d.innerHTML }));
-  el.innerHTML = r.html;
+  setHtml(el, r.html);
   window.mdRender.callouts(el, folds);
   finishRendered(el);
   markLinks(el);
@@ -652,7 +653,7 @@ let outlineTimer = 0;
 const outlineOpen = () => !$("outline-pane").hidden;
 function scheduleOutline() {
   if (!outlineOpen()) return;
-  clearTimeout(outlineTimer);
+  window.clearTimeout(outlineTimer);
   outlineTimer = window.setTimeout(drawOutline, 300);
 }
 
@@ -673,7 +674,7 @@ function goToHeading(h: Heading, flash = false) {
   const pos = view.state.doc.line(h.line + 1).from;
   view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "start", yMargin: 24 }) });
   view.focus();
-  if (flash) requestAnimationFrame(() => blink((view.domAtPos(pos).node as HTMLElement).parentElement?.closest(".cm-line")));
+  if (flash) window.requestAnimationFrame(() => blink((view.domAtPos(pos).node as HTMLElement).parentElement?.closest(".cm-line")));
 }
 
 // ------------------------------------------------------------------ links to headings
@@ -703,7 +704,7 @@ function followLink(href: string): boolean {
       view.dispatch({ selection: { anchor: Math.min(head, view.state.doc.length) } });
       view.contentDOM.focus({ preventScroll: true });
       scroller.scrollTop = top;
-      requestAnimationFrame(() => (scroller.scrollTop = top)); // after the editor has measured
+      window.requestAnimationFrame(() => (scroller.scrollTop = top)); // after the editor has measured
     });
   }
   if (backStack.length > 50) backStack.shift();
@@ -836,9 +837,9 @@ function drawOutline() {
   if (!outlineOpen()) return;
   const root = $("outline");
   const list = headings();
-  root.innerHTML = "";
+  root.replaceChildren();
   if (!list.length) {
-    root.innerHTML = `<div class="outline-empty">No headings in this note.</div>`;
+    root.append(make("div", "outline-empty", "No headings in this note."));
     return;
   }
   // Nest by level: each heading holds the following ones with a deeper level.
@@ -854,7 +855,7 @@ function drawOutline() {
     self.title = h.text;
     const arrow = document.createElement("span");
     arrow.className = "tree-item-icon";
-    if (hasKids) arrow.innerHTML = ICON.chevron;
+    if (hasKids) setHtml(arrow, ICON.chevron);
     const label = document.createElement("span");
     label.className = "tree-item-inner";
     label.textContent = h.text;
@@ -964,13 +965,13 @@ function buildFormatBar() {
     ],
   ];
   const bar = $("format-bar");
-  bar.innerHTML = "";
+  bar.replaceChildren();
   formatGroups.forEach((group, i) => {
     if (i) bar.appendChild(Object.assign(document.createElement("span"), { className: "fmt-sep" }));
     for (const b of group) {
       const el = document.createElement("button");
       el.className = "clickable-icon fmt-btn";
-      el.innerHTML = b.label;
+      setHtml(el, b.label);
       el.title = b.title;
       el.setAttribute("aria-label", b.title);
       el.addEventListener("mousedown", (e) => e.preventDefault()); // keep the editor's selection
@@ -1059,7 +1060,7 @@ function setMode(mode: "editing" | "reading") {
   $("editor").hidden = mode === "reading";
   $("reading").hidden = mode !== "reading";
   const btn = $("btn-mode");
-  btn.innerHTML = mode === "reading" ? ICON.pencil : ICON.book;
+  setHtml(btn, mode === "reading" ? ICON.pencil : ICON.book);
   btn.setAttribute("aria-label", mode === "reading" ? "Current view: reading. Click to edit (Ctrl+E)" : "Current view: editing. Click to read (Ctrl+E)");
   btn.title = btn.getAttribute("aria-label")!;
   settings.set("mode", mode);
@@ -1102,7 +1103,7 @@ function setTheme(dark: boolean) {
 
 function exportPdf() {
   setMode("reading");
-  setTimeout(() => window.print(), 400);
+  window.setTimeout(() => window.print(), 400);
 }
 
 // ------------------------------------------------------------------ commands, menu, palette
@@ -1166,9 +1167,9 @@ function openMenu(anchor: HTMLElement, ids: string[]) { // "-" = separator
     const c = cmd(id);
     const item = document.createElement("div");
     item.className = "menu-item";
-    item.innerHTML = `<span class="menu-item-check">${c.checked?.() ? ICON.check : ""}</span><span class="menu-item-title"></span><span class="menu-item-keys"></span>`;
-    item.querySelector(".menu-item-title")!.textContent = c.name;
-    item.querySelector(".menu-item-keys")!.textContent = c.keys ?? "";
+    const check = make("span", "menu-item-check");
+    if (c.checked?.()) setHtml(check, ICON.check);
+    item.append(check, make("span", "menu-item-title", c.name), make("span", "menu-item-keys", c.keys ?? ""));
     item.addEventListener("click", () => {
       closeMenu();
       c.run();
@@ -1199,13 +1200,12 @@ function openPalette() {
     const q = input.value.toLowerCase().split(/\s+/).filter(Boolean);
     shown = commands.filter((c) => q.every((w) => c.name.toLowerCase().includes(w)));
     sel = Math.min(sel, Math.max(0, shown.length - 1));
-    list.innerHTML = "";
+    list.replaceChildren();
     shown.forEach((c, i) => {
       const row = document.createElement("div");
       row.className = `suggestion-item${i === sel ? " is-selected" : ""}`;
-      row.innerHTML = `<span class="suggestion-title"></span><span class="suggestion-keys"></span>`;
-      row.firstElementChild!.textContent = c.name + (c.checked ? (c.checked() ? "  (on)" : "  (off)") : "");
-      row.lastElementChild!.textContent = c.keys ?? "";
+      const name = c.name + (c.checked ? (c.checked() ? "  (on)" : "  (off)") : "");
+      row.append(make("span", "suggestion-title", name), make("span", "suggestion-keys", c.keys ?? ""));
       row.addEventListener("mousemove", () => {
         if (sel !== i) {
           sel = i;
@@ -1215,7 +1215,7 @@ function openPalette() {
       row.addEventListener("click", () => choose(i));
       list.appendChild(row);
     });
-    if (!shown.length) list.innerHTML = `<div class="suggestion-empty">No commands found.</div>`;
+    if (!shown.length) list.append(make("div", "suggestion-empty", "No commands found."));
   };
   const close = () => {
     back.hidden = true;
@@ -1292,30 +1292,30 @@ function setupChrome() {
   for (const [id, icon, label] of ribbon) {
     const b = document.createElement("div");
     b.className = "side-dock-ribbon-action clickable-icon";
-    b.innerHTML = icon;
+    setHtml(b, icon);
     b.setAttribute("aria-label", label);
     b.title = label;
     b.addEventListener("click", () => (id === "palette" ? openPalette() : cmd(id).run()));
     $("ribbon-top").appendChild(b);
   }
   const theme = $("ribbon-theme");
-  theme.innerHTML = ICON.theme;
+  setHtml(theme, ICON.theme);
   theme.addEventListener("click", () => setTheme(!isDark()));
-  $("tab-icon").innerHTML = ICON.file;
-  $("btn-more").innerHTML = ICON.more;
-  $("btn-outline").innerHTML = ICON.outline;
-  $("btn-mono").innerHTML = ICON.mono;
+  setHtml($("tab-icon"), ICON.file);
+  setHtml($("btn-more"), ICON.more);
+  setHtml($("btn-outline"), ICON.outline);
+  setHtml($("btn-mono"), ICON.mono);
   $("btn-mono").addEventListener("click", () => setMono(!flag(MONO, true)));
-  $("btn-number").innerHTML = ICON.number;
+  setHtml($("btn-number"), ICON.number);
   buildFormatBar();
   setupPaneResize();
   $("format-bar").hidden = !flag("formatbar", true);
-  $("btn-reload").innerHTML = ICON.reload;
+  setHtml($("btn-reload"), ICON.reload);
   $("btn-reload").addEventListener("click", () => void reload());
   window.addEventListener("focus", () => void checkDisk());
   $("btn-number").addEventListener("click", () => numberHeadings());
-  $("outline-fold").innerHTML = ICON.fold;
-  $("outline-close").innerHTML = ICON.close;
+  setHtml($("outline-fold"), ICON.fold);
+  setHtml($("outline-close"), ICON.close);
   $("btn-outline").addEventListener("click", () => setOutline(!outlineOpen()));
   $("outline-fold").addEventListener("click", foldOutline);
   $("outline-close").addEventListener("click", () => setOutline(false));

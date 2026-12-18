@@ -13,6 +13,7 @@ import { MIN_WIDTH, applyWidths, fitWidths, parseWidths, widthsAbove, writeWidth
 import { escapeCell, readTable, rowCount, rowOf, setCellChange, tableOps, unescapeCell } from "./tableEdit";
 import { redo, undo } from "@codemirror/commands";
 import { findHeadingIndex, noteHeadings } from "./links";
+import { make, setHtml } from "./dom";
 
 export interface Host {
   isDark(): boolean;
@@ -135,11 +136,11 @@ class DiagramWidget extends WidgetType {
     dom.className = `cm-lp-block diagram ${this.kind}`;
     const show = (r: { html?: string; error?: string }) => {
       dom.classList.remove("pending");
-      dom.innerHTML = r.error ? `<div class="diagram-error">${r.error}</div>` : r.html ?? "";
+      setHtml(dom, r.error ? `<div class="diagram-error">${r.error}</div>` : r.html ?? ""); // the error is HTML (escaped by markdown.js)
       if (this.kind === "hdldiagram") {
         dom.appendChild(editButton(!!r.error, () => host.editHdl(view.state.doc.lineAt(view.posAtDOM(dom)).number - 1, this.src)));
       }
-      requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
         if (dom.isConnected) heights.set(this.kind + this.src, dom.offsetHeight);
         view.requestMeasure();
       });
@@ -173,10 +174,10 @@ class HtmlWidget extends WidgetType {
   toDOM(view: EditorView) {
     const dom = document.createElement("div");
     dom.className = `cm-lp-block markdown-rendered ${this.cls}`;
-    dom.innerHTML = this.html();
+    setHtml(dom, this.html());
     window.mdRender.callouts(dom);
     editOnClick(dom, view);
-    requestAnimationFrame(() => dom.isConnected && heights.set(this.cls + this.src, dom.offsetHeight));
+    window.requestAnimationFrame(() => dom.isConnected && heights.set(this.cls + this.src, dom.offsetHeight));
     return dom;
   }
   ignoreEvent() {
@@ -204,8 +205,7 @@ export function contextMenu(x: number, y: number, items: MenuItem[]) {
     }
     const row = document.createElement("div");
     row.className = "menu-item";
-    row.innerHTML = `<span class="menu-item-check"></span><span class="menu-item-title"></span>`;
-    row.lastElementChild!.textContent = it.title;
+    row.append(make("span", "menu-item-check"), make("span", "menu-item-title", it.title));
     if (it.indent) (row.lastElementChild as HTMLElement).style.paddingLeft = `${it.indent * 14}px`;
     row.addEventListener("click", () => {
       close();
@@ -286,7 +286,7 @@ class TableWidget extends WidgetType {
       dom.textContent = "";
       const inner = document.createElement("div");
       inner.className = "wt-inner";
-      inner.innerHTML = window.mdRender.render(st.widget.src).html;
+      setHtml(inner, window.mdRender.render(st.widget.src).html);
       dom.appendChild(inner);
       const t = table();
       if (t) {
@@ -375,7 +375,11 @@ class TableWidget extends WidgetType {
         if (e.key === "Tab" && !e.shiftKey) {
           if (c + 1 < cols) go(r, c + 1);
           else if (r + 1 < rows) go(r + 1, 0);
-          else (e.preventDefault(), tableOps.insertRow(view, now, r, true), st.editAt(r + 1, 0));
+          else {
+            e.preventDefault();
+            tableOps.insertRow(view, now, r, true);
+            st.editAt(r + 1, 0);
+          }
         } else if (e.key === "Tab") {
           if (c > 0) go(r, c - 1);
           else if (r > 0) go(r - 1, cols - 1);
@@ -390,10 +394,16 @@ class TableWidget extends WidgetType {
           st.editAt(r + 1, c);
         } else if (e.key === "ArrowUp" && !e.shiftKey && firstLine) {
           if (r > 0) go(r - 1, c, caretAt - lineStart);
-          else (e.preventDefault(), leave(false));
+          else {
+            e.preventDefault();
+            leave(false);
+          }
         } else if (e.key === "ArrowDown" && !e.shiftKey && lastLine) {
           if (r + 1 < rows) go(r + 1, c, caretAt - lineStart);
-          else (e.preventDefault(), leave(true));
+          else {
+            e.preventDefault();
+            leave(true);
+          }
         } else if (e.key === "ArrowLeft" && !e.shiftKey && caretAt === 0) {
           if (c > 0) go(r, c - 1);
           else if (r > 0) go(r - 1, cols - 1);
@@ -470,7 +480,7 @@ class TableWidget extends WidgetType {
       });
       contextMenu(e.clientX, e.clientY, items);
     });
-    requestAnimationFrame(() => dom.isConnected && heights.set("table" + this.src, dom.offsetHeight));
+    window.requestAnimationFrame(() => dom.isConnected && heights.set("table" + this.src, dom.offsetHeight));
     return dom;
   }
   private handles(view: EditorView, dom: HTMLElement, inner: HTMLElement, table: HTMLTableElement, widths: () => number[] | null) {
@@ -532,7 +542,7 @@ class TableWidget extends WidgetType {
       });
     });
     new ResizeObserver(place).observe(table);
-    requestAnimationFrame(place);
+    window.requestAnimationFrame(place);
   }
   ignoreEvent() {
     return true;

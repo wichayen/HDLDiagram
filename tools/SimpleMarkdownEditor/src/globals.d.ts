@@ -31,5 +31,6 @@ export interface MdRender {
 declare global {
   interface Window {
     mdRender: MdRender;
+    DOMPurify: typeof import("dompurify").default;
   }
 }

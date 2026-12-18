@@ -60,7 +60,8 @@ export function applyWidths(table: HTMLTableElement, ws: number[] | null) {
   table.querySelector(":scope > colgroup.wt-cols")?.remove();
   if (!ws) {
     table.classList.remove("wt-sized");
-    table.style.width = "";
+    table.parentElement?.classList.remove("wt-has-sized");
+    table.style.removeProperty("width");
     return;
   }
   const fit = fitWidths(ws, columnCount(table));
@@ -68,12 +69,13 @@ export function applyWidths(table: HTMLTableElement, ws: number[] | null) {
   cols.className = "wt-cols";
   for (const w of fit) {
     const col = document.createElement("col");
-    col.style.width = `${w}px`;
+    col.style.setProperty("width", `${w}px`);
     cols.appendChild(col);
   }
   table.prepend(cols);
-  table.style.width = `${fit.reduce((a, b) => a + b, 0)}px`;
+  table.style.setProperty("width", `${fit.reduce((a, b) => a + b, 0)}px`);
   table.classList.add("wt-sized");
+  table.parentElement?.classList.add("wt-has-sized"); // its box grows to the table (CSS has no parent selector without :has)
 }
 
 /**
