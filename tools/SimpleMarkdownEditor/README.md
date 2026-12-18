@@ -75,6 +75,7 @@ mode from a terminal: `python editor.py note.md --app`.
 | Diagrams | Mermaid follows the light or dark theme; WaveDrom is drawn on a light card; hdldiagram uses the theme like Obsidian. Errors show in place of the diagram, with the line for hdldiagram |
 | Images | Relative paths (`![](img/a.png)`, `![[a.png]]`) are loaded from the note's folder |
 | Files | Saves by itself a moment after you stop typing, like Obsidian (`Ctrl+S` saves at once). New (`Ctrl+N`), Open (`Ctrl+O`), Save as (`Ctrl+Shift+S`) use the system file dialog. A new note asks for a file name on its first `Ctrl+S` and is kept in the browser until then. Keeps the file's line endings (CRLF or LF), saves UTF-8 |
+| Other programs | Edited the file in another program (Notepad++ ...)? Press the **Reload** button (or `Ctrl+R`) to load it; the cursor stays and `Ctrl+Z` goes back. When you return to the window the editor checks the file itself: with no unsaved edits here it reloads on its own, otherwise it says the file changed. It never overwrites another program's changes silently: if the file changed on disk since this editor last read or wrote it, saving asks first (OK overwrites, Cancel loads the other version) |
 | Print | **⋮ → Export to PDF / print** prints the reading view: choose "Save as PDF" |
 | Theme | Obsidian's light and dark colours; follows the system setting at first |
 

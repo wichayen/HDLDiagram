@@ -103,17 +103,26 @@ def ask_path(mode: str, initial: str = "", initialdir: str = "") -> str:
     return r.stdout.strip()
 
 
+def mtime(path: Path) -> str | None:
+    """When the file was last written, to notice changes made by other programs. A string:
+    nanoseconds do not fit a JavaScript number exactly."""
+    try:
+        return str(path.stat().st_mtime_ns)
+    except OSError:
+        return None
+
+
 def open_doc(path: Path) -> dict:
     # A file that does not exist yet opens empty and is created on the first save.
     text = read_text(path)[0] if path.exists() else ""
-    return {"path": str(path), "name": path.name, "text": text}
+    return {"path": str(path), "name": path.name, "text": text, "mtime": mtime(path)}
 
 
 def save_doc(path: Path, text: str) -> dict:
     # Keep the file's own newline style (new files: '\n').
     newline = read_text(path)[1] if path.exists() else "\n"
     write_text(path, text.replace("\r\n", "\n"), newline)
-    return {"path": str(path), "name": path.name}
+    return {"path": str(path), "name": path.name, "mtime": mtime(path)}
 
 
 # --------------------------------------------------------------------------- HTTP
@@ -223,6 +232,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(open_doc(Handler.doc))
             if path == "/api/save":
                 # Save as (or the first save of a new note) asks for a path.
+                # Another program (Notepad++ ...) wrote the file since the page loaded or saved
+                # it: do not overwrite that unless the page says so (force, after asking).
+                if not req.get("as") and Handler.doc and not req.get("force") and "mtime" in req:
+                    if mtime(Handler.doc) != req.get("mtime"):
+                        return self._json({"conflict": True})
                 p = "" if req.get("as") else (str(Handler.doc) if Handler.doc else "")
                 p = p or ask_path("save", Handler.doc.name if Handler.doc else "", here)
                 if not p:

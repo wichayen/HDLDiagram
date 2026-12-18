@@ -129,7 +129,9 @@ const view = new EditorView({ parent: $("editor"), state: EditorState.create({ d
 
 // ------------------------------------------------------------------ document and files
 
-const doc = { path: null as string | null, name: "Untitled.md", saved: "" };
+// mtime: when the file was last written, as the server last saw it (outside changes differ).
+const doc = { path: null as string | null, name: "Untitled.md", saved: "", mtime: null as string | null };
+type DiskFile = { path: string; name: string; text: string; mtime: string | null };
 const text = () => view.state.doc.toString();
 const dirty = () => text() !== doc.saved;
 const title = () => doc.name.replace(/\.(md|markdown)$/i, "");
@@ -177,19 +179,30 @@ function changed() {
   scheduleOutline();
 }
 
-async function save(as = false): Promise<void> {
+async function save(as = false, force = false): Promise<void> {
   clearTimeout(saveTimer);
   if (saving) await saving;
   if (!as && doc.path && !dirty()) return;
   const content = text();
+  let conflict = false;
   saving = (async () => {
     try {
-      const r = await api<{ cancelled?: boolean; path: string; name: string }>("/api/save", { text: content, as: as || !doc.path });
+      const r = await api<{ cancelled?: boolean; conflict?: boolean; path: string; name: string; mtime: string | null }>("/api/save", {
+        text: content,
+        as: as || !doc.path,
+        mtime: doc.mtime,
+        force,
+      });
       if (r.cancelled) return;
+      if (r.conflict) {
+        conflict = true;
+        return;
+      }
       const first = !doc.path || as;
       doc.path = r.path;
       doc.name = r.name;
       doc.saved = content;
+      doc.mtime = r.mtime;
       localStorage.removeItem("md-draft");
       updateTitle();
       status(first ? `Saved to ${r.path}` : "Saved");
@@ -199,11 +212,67 @@ async function save(as = false): Promise<void> {
       saving = null;
     }
   })();
-  return saving;
+  await saving;
+  if (conflict) {
+    // Another program saved the file after this editor last read or wrote it.
+    const overwrite = confirm(
+      `"${doc.name}" was changed on disk by another program.\n\n` +
+        "OK: overwrite it with the text in this editor.\n" +
+        "Cancel: load the other program's version here (Ctrl+Z still brings back this editor's text).",
+    );
+    if (overwrite) await save(false, true);
+    else await reload(false);
+  }
 }
 
-function load(file: { path?: string | null; name?: string; text: string }, draft = false) {
+/**
+ * Load the file again from disk (after editing it in another program). Applied as an edit, so
+ * the cursor stays where it was and Ctrl+Z goes back to the text before the reload.
+ */
+async function reload(ask = true) {
+  if (!doc.path) {
+    status("This note has not been saved to a file yet.");
+    return;
+  }
+  if (ask && dirty() && !confirm("Discard the changes made here and load the file from disk?\n(Ctrl+Z can bring them back.)")) return;
+  clearTimeout(saveTimer);
+  if (saving) await saving;
+  let st: { file?: DiskFile | null; error?: string };
+  try {
+    st = (await getJson("/api/state")) as typeof st;
+  } catch (e) {
+    status(`Cannot reload: ${(e as Error).message}`, true);
+    return;
+  }
+  if (!st.file) {
+    status(st.error ?? "Cannot read the file.", true);
+    return;
+  }
+  const same = st.file.text === text();
+  doc.saved = st.file.text; // first, so the change below is not "unsaved"
+  doc.mtime = st.file.mtime;
+  if (!same) setText(st.file.text);
+  updateTitle();
+  status(same ? "Already up to date with the file on disk" : "Reloaded from disk");
+}
+
+/** Back in this window: if another program changed the file, load it (or say so). */
+async function checkDisk() {
+  if (!doc.path || saving || document.querySelector(".hdl-edit")) return;
+  try {
+    const st = (await getJson("/api/state")) as { file?: DiskFile | null };
+    if (!st.file || st.file.mtime === doc.mtime || st.file.path !== doc.path) return;
+    if (st.file.text === doc.saved) doc.mtime = st.file.mtime; // touched, not changed
+    else if (!dirty()) await reload(false);
+    else status("The file was changed on disk by another program. Reload (Ctrl+R) to load it.", true);
+  } catch {
+    // the server is gone; nothing to check
+  }
+}
+
+function load(file: { path?: string | null; name?: string; text: string; mtime?: string | null }, draft = false) {
   doc.path = file.path ?? null;
+  doc.mtime = file.mtime ?? null;
   doc.name = file.name ?? "Untitled.md";
   doc.saved = draft ? "" : file.text;
   // Start below the front matter, so it shows as properties (Obsidian opens a note the same way).
@@ -337,7 +406,7 @@ function editHdl(line: number, source: string) {
   box.appendChild(frame);
   back.appendChild(box);
 
-  const page = () => (frame.contentWindow as HdlPage | null)?.hdlEditor; // eslint-disable-line @typescript-eslint/no-unnecessary-type-assertion
+  const page = () => (frame.contentWindow as HdlPage | null)?.hdlEditor; // eslint-disable-line @typescript-eslint/no-unnecessary-type-assertion -- adds the page's hdlEditor type
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();
@@ -607,6 +676,7 @@ const commands: Command[] = [
   { id: "lines", name: "Show line numbers", run: () => setNumbers(!flag("lines", false)), checked: () => flag("lines", false) },
   { id: "readable", name: "Readable line length", run: () => setReadable(!flag("readable", false)), checked: () => flag("readable", false) },
   { id: "outline", name: "Show outline", keys: "Ctrl+Shift+O", run: () => setOutline(!outlineOpen()), checked: () => outlineOpen() },
+  { id: "reload", name: "Reload from disk", keys: "Ctrl+R", run: () => void reload() },
   { id: "number", name: "Number headings", run: () => numberHeadings() },
   { id: "unnumber", name: "Remove heading numbers", run: () => numberHeadings(true) },
   { id: "theme", name: "Toggle light / dark theme", run: () => setTheme(!isDark()) },
@@ -734,6 +804,7 @@ const ICON = {
   check: svg('<path d="M5 12l5 5L20 7"/>'),
   outline: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
   number: svg('<path d="M10 6h11M10 12h11M10 18h11"/><path d="M4 6h1v4M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>'),
+  reload: svg('<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>'),
   chevron: svg('<path d="M6 9l6 6 6-6"/>'),
   fold: svg('<path d="M7 20l5-5 5 5M7 4l5 5 5-5"/>'),
   close: svg('<path d="M18 6L6 18M6 6l12 12"/>'),
@@ -762,6 +833,9 @@ function setupChrome() {
   $("btn-more").innerHTML = ICON.more;
   $("btn-outline").innerHTML = ICON.outline;
   $("btn-number").innerHTML = ICON.number;
+  $("btn-reload").innerHTML = ICON.reload;
+  $("btn-reload").addEventListener("click", () => void reload());
+  window.addEventListener("focus", () => void checkDisk());
   $("btn-number").addEventListener("click", () => numberHeadings());
   $("outline-fold").innerHTML = ICON.fold;
   $("outline-close").innerHTML = ICON.close;
@@ -770,7 +844,7 @@ function setupChrome() {
   $("outline-close").addEventListener("click", () => setOutline(false));
   $("btn-mode").addEventListener("click", toggleMode);
   $("btn-more").addEventListener("click", (e) =>
-    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "number", "unnumber", "-", "source", "lines", "readable", "-", "open", "save-as", "pdf", "-", "theme", "search"]),
+    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "number", "unnumber", "-", "reload", "source", "lines", "readable", "-", "open", "save-as", "pdf", "-", "theme", "search"]),
   );
   // Click below the end of the note: put the cursor at the end, as Obsidian does.
   $("view-content").addEventListener("mousedown", (e) => {
@@ -799,6 +873,7 @@ function setupChrome() {
     else if (k === "n" && !e.shiftKey) run("new");
     else if (k === "e") run("mode");
     else if (k === "p") run("palette");
+    else if (k === "r" && !e.shiftKey) run("reload"); // instead of reloading the page
     else if (k === "o" && e.shiftKey) run("outline");
   });
 }
