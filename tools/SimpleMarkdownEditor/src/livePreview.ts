@@ -69,9 +69,19 @@ export function editButton(failed: boolean, onClick: () => void): HTMLButtonElem
 }
 
 /** Click on a rendered block: put the cursor in its source. */
+/** True when the press is on the element's own scrollbar (a wide table or diagram): that drag
+ *  scrolls the block and must not open its source. A classic scrollbar sits outside the client
+ *  area; an overlay one (no width of its own) is drawn over the bottom edge. */
+function onScrollbar(el: HTMLElement, e: MouseEvent): boolean {
+  const r = el.getBoundingClientRect();
+  if (e.clientY >= r.top + el.clientTop + el.clientHeight || e.clientX >= r.left + el.clientLeft + el.clientWidth) return true;
+  return el.scrollWidth > el.clientWidth && e.clientY >= r.bottom - 16;
+}
+
 function editOnClick(dom: HTMLElement, view: EditorView) {
   dom.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return; // right-click: the block's own menu
+    if (onScrollbar(dom, e)) return; // the browser scrolls it
     const t = e.target as HTMLElement;
     if (t.closest("a, input, button, .callout.foldable > .callout-title")) return;
     e.preventDefault();

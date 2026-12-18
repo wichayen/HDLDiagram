@@ -21,7 +21,8 @@ powershell -ExecutionPolicy Bypass -File D:\hong\github\HDLDiagram\tools\SimpleM
 
 It prints `Built ...\tools\SimpleMarkdownEditor\SimpleMarkdownEditor.exe (5.1 MB)`. The build
 uses the C# compiler that comes with Windows (.NET Framework 4) and puts the editor page and its
-libraries inside the `.exe`.
+libraries inside the `.exe`. Editor windows may stay open: a running copy is renamed to
+`SimpleMarkdownEditor.old.exe` (deleted by the next build), and notes opened afterwards use the new one.
 
 ## 2. Put it on the PC
 

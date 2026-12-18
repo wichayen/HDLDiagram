@@ -76,6 +76,16 @@ foreach ($name in $libs.Keys) {
 }
 if (-not (Test-Path (Join-Path $tool "static\editor.js"))) { throw "Missing static\editor.js. Run 'npm run build:md-editor' in $repo first." }
 
+# An editor window that is still open keeps the .exe in use, but Windows lets a running program
+# be renamed: move it aside, so the new build goes in its place and open windows keep working.
+# The old copy is deleted on a later build, once nothing runs it any more.
+$old = [IO.Path]::ChangeExtension($out, ".old.exe")
+if (Test-Path $old) { Remove-Item $old -ErrorAction SilentlyContinue }
+if (Test-Path $out) {
+    try { [IO.File]::Open($out, "Open", "ReadWrite", "None").Close() }
+    catch { if (-not (Test-Path $old)) { Rename-Item $out (Split-Path -Leaf $old) } }
+}
+
 & $csc /nologo /target:winexe /optimize+ "/win32icon:$ico" "/out:$out" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll @resources (Join-Path $here "Launcher.cs")
 if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
 Remove-Item $ico
