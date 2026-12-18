@@ -1,8 +1,9 @@
-// Links to headings of the same note, as Obsidian writes them:
-//   [[#Heading]]  [[#Heading|shown text]]  [[#Parent#Heading]]  [text](#Heading)  [text](#heading-id)
-// A link finds its heading by text, ignoring case, punctuation and heading numbers ("1.2 "),
-// so it keeps working after Number headings and matches the ids of the HTML export.
-import type { EditorState, Text } from "@codemirror/state";
+// Links to headings of the same note, as Obsidian writes and resolves them:
+//   [[#Heading]]  [[#Heading|shown text]]  [[#Parent#Heading]]  [text](#Heading%20text)
+// A link finds its heading as Obsidian does: same text, ignoring case and punctuation, so a link
+// that works here works in Obsidian. Heading numbers are part of the text: when a heading's text
+// or number changes (also by Number headings), headingRenames rewrites the links to it.
+import { EditorState, type Text, type TransactionSpec } from "@codemirror/state";
 import { ensureSyntaxTree } from "@codemirror/language";
 
 export interface Heading {
@@ -32,12 +33,7 @@ export function noteHeadings(state: EditorState): Heading[] {
       if (!m) return !/^(FencedCode|CodeBlock|HTMLBlock)$/.test(n.name);
       if (n.from < fmEnd) return false; // the front matter's closing '---' reads as a heading underline
       const line = state.doc.lineAt(n.from);
-      let t = n.name.startsWith("ATX") ? line.text.replace(/^\s*#+\s*/, "").replace(/\s+#+\s*$/, "") : line.text.trim();
-      // The text as it reads: no emphasis, code or link markup.
-      t = t
-        .replace(/!?\[\[([^\]|]*)\|?([^\]]*)\]\]/g, (_m, a: string, b: string) => b || a)
-        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-        .replace(/(\*\*|__|\*|_|~~|==|`)(?=\S)(.+?)\1/g, "$2");
+      const t = headingText(line.text, n.name.startsWith("ATX"));
       out.push({ level: +m[1], text: t || "(empty heading)", line: line.number - 1 });
       return false;
     },
@@ -46,8 +42,17 @@ export function noteHeadings(state: EditorState): Heading[] {
   return out;
 }
 
-/** Text compared by links: lower case, words only (so "My Heading", "my-heading" and
- *  "my%20heading" are the same). */
+/** A heading line's text as it reads: no '#' marks, emphasis, code or link markup. */
+function headingText(line: string, atx: boolean): string {
+  const t = atx ? line.replace(/^\s*#+\s*/, "").replace(/\s+#+\s*$/, "") : line.trim();
+  return t
+    .replace(/!?\[\[([^\]|]*)\|?([^\]]*)\]\]/g, (_m, a: string, b: string) => b || a)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|\*|_|~~|==|`)(?=\S)(.+?)\1/g, "$2");
+}
+
+/** Text compared by links, as Obsidian's stripHeading: punctuation is a space, spaces are
+ *  collapsed, case is ignored; %20 in a [text](#...) link is a space. */
 export function linkKey(s: string): string {
   let t = s;
   try {
@@ -55,10 +60,12 @@ export function linkKey(s: string): string {
   } catch {
     // not URL-encoded
   }
-  return t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return t
+    .replace(/[!"#$%&()*+,.:;<=>?@^`{|}~/[\]\\\r\n]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
 }
-
-const NUMBERED = /^\d+(?: \d+)* /; // "1 2 " left of a numbered heading's key
 
 /** The heading part of a same-note link ("#A#B" → "B"), or null for a link to another note. */
 export function headingOf(href: string): string | null {
@@ -68,16 +75,12 @@ export function headingOf(href: string): string | null {
 }
 
 /** Index of the heading that `href` (a same-note link) points to, among headings with these
- *  texts, or -1. An exact match wins; otherwise heading numbers are ignored on both sides. */
+ *  texts, or -1. */
 export function findHeadingIndex(texts: string[], href: string): number {
   const target = headingOf(href);
   if (target === null) return -1;
   const key = linkKey(target);
-  const keys = texts.map(linkKey);
-  const exact = keys.indexOf(key);
-  if (exact >= 0 || !key) return exact;
-  const bare = key.replace(NUMBERED, "");
-  return keys.findIndex((k) => k.replace(NUMBERED, "") === bare);
+  return key ? texts.findIndex((t) => linkKey(t) === key) : -1;
 }
 
 export function findHeading(list: Heading[], href: string): Heading | undefined {
@@ -88,5 +91,87 @@ export function findHeading(list: Heading[], href: string): Heading | undefined 
   return i >= 0 ? list[i] : undefined;
 }
 
-/** A heading's text made safe inside [[...]]: Obsidian drops | # [ ] ^ there too. */
-export const linkText = (heading: string) => heading.replace(/[|#[\]^]+/g, " ").replace(/\s+/g, " ").trim();
+/** A heading's text as Obsidian writes it in a link (its stripHeadingForLink). */
+export const linkText = (heading: string) =>
+  heading
+    .replace(/[:#|^\\\r\n]|%%|\[\[|\]\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** The target of a [text](#...) link, as Obsidian writes it: spaces as %20. */
+export const mdTarget = (heading: string) => linkText(heading).replace(/[ ()]/g, (c) => encodeURIComponent(c));
+
+/** Same-note links in Markdown text: [[#...]] (group 1: the target) and [text](#...) (group 2). */
+export const LINK_RE = /\[\[(#[^\]|\n]*)(?:\|[^\]\n]*)?\]\]|\]\((#[^)\s]*)\)/g;
+
+/** Where the heading part of a link's target is, in the target ("#A#B" → B), with whether it is
+ *  a [text](#...) link (written URL-encoded). */
+export function targetPart(m: RegExpMatchArray): { from: number; to: number; md: boolean } {
+  const md = m[1] === undefined;
+  const target = md ? m[2] : m[1];
+  const start = m.index! + m[0].indexOf(target);
+  const last = target.lastIndexOf("#");
+  return { from: start + last + 1, to: start + target.length, md };
+}
+
+// ------------------------------------------------------------------ keeping links to renamed headings
+
+/** The user event of an edit that renumbers headings, so headingRenames follows it. */
+export const NUMBER_EVENT = "number";
+
+const HEADING_LINE = /^\s{0,3}#{1,6}(?:[ \t]|$)/;
+const SETEXT_LINE = /^\s{0,3}(?:=+|-+)\s*$/;
+
+/** When an edit changes a heading's text (typing, Number headings, Remove heading numbers), the
+ *  links to it in the note get the new text in the same edit, so one Ctrl+Z undoes both. A link
+ *  is left alone when the old or new text is shared by another heading (ambiguous), when the
+ *  heading is deleted or emptied: it then shows red until it is pointed at a heading again. */
+export const headingRenames = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || tr.isUserEvent("undo") || tr.isUserEvent("redo") || (!tr.isUserEvent("input") && !tr.isUserEvent("delete") && !tr.isUserEvent(NUMBER_EVENT))) return tr;
+  const old = tr.startState.doc;
+  // Cheap check first: does the edit touch a line that looks like a heading?
+  let touches = false;
+  tr.changes.iterChangedRanges((from, to) => {
+    for (let pos = from; !touches && pos <= to; ) {
+      const line = old.lineAt(pos);
+      const next = line.number < old.lines ? old.line(line.number + 1).text : "";
+      touches = HEADING_LINE.test(line.text) || (line.text.trim() !== "" && SETEXT_LINE.test(next));
+      pos = line.to + 1;
+    }
+  });
+  if (!touches) return tr;
+  const before = noteHeadings(tr.startState);
+  const keys = before.map((h) => linkKey(h.text));
+  const renames = new Map<string, string>(); // old key → new heading text
+  const renamed = new Set<number>();
+  for (let i = 0; i < before.length; i++) {
+    const line = old.line(before[i].line + 1);
+    if (!tr.changes.touchesRange(line.from, line.to)) continue;
+    // The line now (a deleted or joined heading lands on another line, which then is not a
+    // heading, or is one whose text another heading has: both are skipped).
+    const atx = HEADING_LINE.test(line.text);
+    const now = tr.newDoc.lineAt(tr.changes.mapPos(line.from, 1));
+    if (atx !== HEADING_LINE.test(now.text)) continue;
+    const text = headingText(now.text, atx);
+    const key = linkKey(text);
+    if (!key || key === keys[i] || keys.filter((k) => k === keys[i]).length > 1) continue;
+    renames.set(keys[i], text);
+    renamed.add(i);
+  }
+  // A new text that another (unchanged) heading has would make its links ambiguous.
+  for (const [k, text] of renames) {
+    if (keys.some((other, i) => !renamed.has(i) && other === linkKey(text))) renames.delete(k);
+  }
+  if (!renames.size) return tr;
+  const doc = tr.newDoc.toString();
+  const changes: { from: number; to: number; insert: string }[] = [];
+  for (const m of doc.matchAll(LINK_RE)) {
+    const part = targetPart(m);
+    const text = renames.get(linkKey(doc.slice(part.from, part.to)));
+    if (text === undefined) continue;
+    changes.push({ ...part, insert: part.md ? mdTarget(text) : linkText(text) });
+  }
+  if (!changes.length) return tr;
+  const extra: TransactionSpec = { changes, sequential: true };
+  return [tr, extra];
+});

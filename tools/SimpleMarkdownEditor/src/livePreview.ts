@@ -187,15 +187,26 @@ class HtmlWidget extends WidgetType {
 const renderMd = (src: string) => () => window.mdRender.render(src).html;
 
 /** A one-item-or-more context menu at the pointer (same look as the ⋮ menu). */
-export function contextMenu(x: number, y: number, items: { title: string; run: () => void }[]) {
+/** A context-menu row: an action, a separator ("-"), or a label that is not clickable. */
+export type MenuItem = { title: string; run: () => void; indent?: number } | "-" | { label: string };
+
+export function contextMenu(x: number, y: number, items: MenuItem[]) {
   document.querySelector(".menu.is-context")?.remove();
   const menu = document.createElement("div");
   menu.className = "menu is-context";
   for (const it of items) {
+    if (it === "-" || "label" in it) {
+      const el = document.createElement("div");
+      el.className = it === "-" ? "menu-separator" : "menu-label";
+      if (it !== "-") el.textContent = it.label;
+      menu.appendChild(el);
+      continue;
+    }
     const row = document.createElement("div");
     row.className = "menu-item";
     row.innerHTML = `<span class="menu-item-check"></span><span class="menu-item-title"></span>`;
     row.lastElementChild!.textContent = it.title;
+    if (it.indent) (row.lastElementChild as HTMLElement).style.paddingLeft = `${it.indent * 14}px`;
     row.addEventListener("click", () => {
       close();
       it.run();

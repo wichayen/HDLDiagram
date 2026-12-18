@@ -295,6 +295,8 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .menu-item-check .svg-icon { width: 15px; height: 15px; }
 .menu-item-title { flex: 1; }
 .menu-item-keys { color: var(--text-faint); font-size: 12px; }
+.menu-label { padding: 4px 10px 2px 6px; color: var(--text-faint); font-size: 12px; }
+.menu.is-context { max-height: 70vh; overflow-y: auto; }
 .menu-separator { height: 1px; margin: 5px 4px; background: var(--background-modifier-border); }
 
 .modal-container { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 35%); }

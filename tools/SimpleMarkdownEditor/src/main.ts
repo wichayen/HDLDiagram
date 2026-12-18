@@ -10,7 +10,7 @@ import type { SyntaxNode } from "@lezer/common";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { tags as t } from "@lezer/highlight";
-import { contextMenu, editButton, livePreview, refreshWidgets, setHost } from "./livePreview";
+import { type MenuItem, contextMenu, editButton, livePreview, refreshWidgets, setHost } from "./livePreview";
 import { applyWidths, widthsAbove, writeWidths } from "./tableWidths";
 import {
   InlineKind,
@@ -28,7 +28,7 @@ import { BlockRef, findBlock, replaceBlock } from "../../../src/noteBlock";
 import type { HdlReply } from "./globals";
 import { editorLibrary, editorRender } from "../../../src/core/editorApi";
 import { editorDocument, examples } from "../../../src/editorPage";
-import { type Heading, findHeading, findHeadingIndex, frontMatterEnd, linkText, noteHeadings } from "./links";
+import { type Heading, LINK_RE, NUMBER_EVENT, findHeading, findHeadingIndex, frontMatterEnd, headingRenames, linkText, mdTarget, noteHeadings, targetPart } from "./links";
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -100,6 +100,7 @@ function extensions() {
     highlightSelectionMatches(),
     placeholder("Start writing…"),
     autocompletion({ override: [headingCompletions], icons: false }),
+    headingRenames,
     keymap.of([...editKeys, ...searchKeymap, ...historyKeymap, indentWithTab, ...defaultKeymap]),
     lpConf.of(flag("source", false) ? [] : livePreview()),
     numbersConf.of(flag("lines", false) ? lineNumbers() : []),
@@ -730,7 +731,7 @@ function headingCompletions(ctx: CompletionContext): CompletionResult | null {
     validFor: wiki ? /^[^\]|#\n]*$/ : /^[^)\s]*$/,
     options: headings().map((h) => {
       const label = linkText(h.text);
-      const insert = wiki ? label : encodeURIComponent(label).replace(/%2F/gi, "/");
+      const insert = wiki ? label : mdTarget(h.text);
       const close = wiki ? "]]" : ")";
       return {
         label,
@@ -765,6 +766,60 @@ function outlineMenu(e: MouseEvent, h: Heading) {
     },
   ]);
 }
+
+/** Selected text as a link to a heading: [[#Heading|text]], or [[#Heading]] when the text is the
+ *  heading's; [text](#Heading) when the text has characters a wiki link cannot hold. */
+function linkSelection(h: Heading) {
+  const r = view.state.selection.main;
+  const shown = view.state.sliceDoc(r.from, r.to);
+  const target = linkText(h.text);
+  const link =
+    shown.trim() === target ? `[[#${target}]]`
+    : /[|[\]]/.test(shown) ? `[${shown.replace(/([[\]])/g, "\\$1")}](#${mdTarget(h.text)})`
+    : `[[#${target}|${shown}]]`;
+  view.dispatch({ changes: { from: r.from, to: r.to, insert: link }, selection: { anchor: r.from + link.length } });
+  view.focus();
+}
+
+/** Points the link at `pos` (in its source) to another heading. */
+function retarget(pos: number, h: Heading) {
+  const line = view.state.doc.lineAt(pos);
+  for (const m of line.text.matchAll(LINK_RE)) {
+    if (line.from + m.index > pos || line.from + m.index + m[0].length < pos) continue;
+    const part = targetPart(m);
+    const insert = part.md ? mdTarget(h.text) : linkText(h.text);
+    view.dispatch({ changes: { from: line.from + part.from, to: line.from + part.to, insert } });
+    status(`Link now goes to "${h.text}".`);
+    return;
+  }
+}
+
+/** Right-click in the note: on selected text, link it to a heading (a list of the note's
+ *  headings); on a link to a heading, go there. Elsewhere the browser's own menu shows. */
+function editorMenu(e: MouseEvent) {
+  if (e.defaultPrevented) return; // a table cell's own menu
+  const items: MenuItem[] = [];
+  const link = (e.target as HTMLElement).closest<HTMLElement>("[data-href]");
+  const list = headings();
+  const top = Math.min(...list.map((h) => h.level));
+  if (link?.classList.contains("is-unresolved")) {
+    // A broken link: pick the heading it should go to.
+    const at = view.posAtDOM(link);
+    items.push({ label: "Point this link to heading" });
+    for (const h of list) items.push({ title: h.text, indent: h.level - top, run: () => retarget(at, h) });
+  } else if (link) items.push({ title: "Go to heading", run: () => followLink(link.dataset.href!) });
+  const r = view.state.selection.main;
+  const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+  const onSelection = !r.empty && pos !== null && pos >= r.from && pos <= r.to;
+  if (!link && onSelection && !view.state.sliceDoc(r.from, r.to).includes("\n") && list.length) {
+    items.push({ label: "Link selection to heading" });
+    for (const h of list) items.push({ title: h.text, indent: h.level - top, run: () => linkSelection(h) });
+  }
+  if (!items.length) return;
+  e.preventDefault();
+  contextMenu(e.clientX, e.clientY, items);
+}
+view.contentDOM.addEventListener("contextmenu", editorMenu);
 
 /** Same-note links in rendered HTML: target as data-href, red when no heading matches. */
 function markLinks(root: HTMLElement) {
@@ -853,7 +908,8 @@ function numberHeadings(remove = false) {
     }
     if (old !== insert) changes.push({ from, to: from + old.length, insert });
   }
-  if (changes.length) view.dispatch({ changes }); // one step: Ctrl+Z undoes it all
+  // One step: Ctrl+Z undoes it all, with the links to the headings that headingRenames updates.
+  if (changes.length) view.dispatch({ changes, userEvent: NUMBER_EVENT });
   status(remove ? "Heading numbers removed" : changes.length ? "Headings numbered" : "Heading numbers are up to date");
 }
 
