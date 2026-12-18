@@ -246,38 +246,49 @@
     return { html: r.svg + (warns.length ? `<div class="diagram-error">${list(warns, "warn")}</div>` : "") };
   }
 
+  const keyOf = (kind, src, dark) => `${kind}|${kind === "mermaid" ? dark : ""}|${src}`;
+
+  /** A drawn diagram from the cache ({ html } or { error }), or undefined. */
+  const peekDiagram = (kind, src, dark) => cache.get(keyOf(kind, src, dark));
+
+  /** Draw one diagram (cached): resolves to { html } or { error }. */
+  function diagram(kind, src, { dark, renderHdl }) {
+    const key = keyOf(kind, src, dark);
+    if (cache.has(key)) return Promise.resolve(cache.get(key));
+    return draw(kind, src, dark, renderHdl)
+      .catch((e) => ({ error: `<b>${kind}</b>\n${esc(e && e.message ? e.message : String(e))}` }))
+      .then((r) => {
+        cache.set(key, r);
+        if (cache.size > 200) cache.delete(cache.keys().next().value);
+        return r;
+      });
+  }
+
   /**
    * Fill the diagram placeholders of `root`. Ready diagrams come from the cache at once; the
    * others keep what was there before (dimmed) until they are drawn, so typing does not flicker.
    */
-  function fillDiagrams(root, sources, { dark, renderHdl, previous }) {
+  function fillDiagrams(root, sources, { dark, renderHdl, previous, onShow }) {
     const jobs = [];
     root.querySelectorAll(".diagram[data-kind]").forEach((el, n) => {
       const kind = el.dataset.kind;
       const src = sources[+el.dataset.src];
-      const key = `${kind}|${kind === "mermaid" ? dark : ""}|${src}`;
+      const key = keyOf(kind, src, dark);
       const show = (r) => {
         el.classList.remove("pending");
         if (r.error) el.innerHTML = `<div class="diagram-error">${r.error}</div>`;
         else el.innerHTML = r.html;
+        if (onShow) onShow(el, kind, src, !!r.error);
       };
       if (cache.has(key)) return show(cache.get(key));
       if (previous && previous[n] && previous[n].kind === kind) {
         el.innerHTML = previous[n].html;
         el.classList.add("pending");
       }
-      jobs.push(
-        draw(kind, src, dark, renderHdl)
-          .catch((e) => ({ error: `<b>${kind}</b>\n${esc(e && e.message ? e.message : String(e))}` }))
-          .then((r) => {
-            cache.set(key, r);
-            if (cache.size > 200) cache.delete(cache.keys().next().value);
-            if (el.isConnected) show(r);
-          }),
-      );
+      jobs.push(diagram(kind, src, { dark, renderHdl }).then((r) => el.isConnected && show(r)));
     });
     return Promise.all(jobs);
   }
 
-  window.mdRender = { render, callouts, fillDiagrams };
+  window.mdRender = { render, callouts, fillDiagrams, diagram, peekDiagram, docUrl };
 })();

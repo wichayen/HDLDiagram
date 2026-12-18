@@ -3,48 +3,78 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Markdown Editor</title>
+<title>Markdown</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
-<body>
-<header class="toolbar">
-  <span class="brand">Markdown</span>
-  <button id="btn-new" title="New note (Ctrl+N)">New</button>
-  <button id="btn-open" title="Open a file (Ctrl+O)">Open</button>
-  <button id="btn-save" title="Save (Ctrl+S)">Save</button>
-  <button id="btn-save-as" title="Save to another file (Ctrl+Shift+S)">Save as</button>
-  <span id="doc-name" class="doc-name">Untitled.md</span>
-  <span class="spacer"></span>
-  <div class="modes" role="group" aria-label="View">
-    <button data-mode="source" title="Source only">Source</button>
-    <button data-mode="split" title="Source and preview side by side">Split</button>
-    <button data-mode="reading" title="Reading view (Ctrl+E toggles source / reading)">Reading</button>
-  </div>
-  <button id="btn-wrap" title="Wrap long lines (Alt+Z)">Wrap</button>
-  <button id="btn-print" title="Print or save as PDF (Ctrl+P)">Print</button>
-  <button id="btn-theme" title="Light / dark">◐</button>
-</header>
-
-<main id="main" class="mode-split">
-  <section class="pane source-pane">
-    <div class="code">
-      <div id="hl" class="hl" aria-hidden="true"></div>
-      <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="soft"></textarea>
+<body class="theme-dark">
+<div class="app-container">
+  <!-- One tab, as in Obsidian's tab bar -->
+  <div class="titlebar">
+    <div class="ribbon-corner"></div>
+    <div class="workspace-tab-header is-active">
+      <span id="tab-icon" class="workspace-tab-header-icon"></span>
+      <span id="tab-title" class="workspace-tab-header-title"></span>
+      <span id="tab-dirty" class="workspace-tab-header-dirty" title="Unsaved changes" hidden></span>
     </div>
-  </section>
-  <div id="divider" class="divider" title="Drag to resize"></div>
-  <section class="pane preview-pane">
-    <article id="preview" class="markdown-preview"></article>
-  </section>
-</main>
+  </div>
 
-<footer class="statusbar">
-  <span id="st-pos">Ln 1, Col 1</span>
-  <span id="st-words"></span>
-  <span class="spacer"></span>
-  <span id="st-msg"></span>
-  <span id="st-eol">UTF-8</span>
-</footer>
+  <div class="horizontal-main">
+    <nav class="side-dock-ribbon">
+      <div id="ribbon-top" class="side-dock-actions"></div>
+      <div class="side-dock-settings">
+        <div id="ribbon-theme" class="side-dock-ribbon-action clickable-icon" title="Toggle light / dark theme" aria-label="Toggle light / dark theme"></div>
+      </div>
+    </nav>
+
+    <div class="workspace-leaf">
+      <div id="view-header" class="view-header">
+        <div class="view-header-title-container">
+          <span id="crumb-folder" class="view-header-breadcrumb"></span>
+          <span id="crumb-sep" class="view-header-breadcrumb-separator">/</span>
+          <span id="crumb-title" class="view-header-title"></span>
+        </div>
+        <div class="view-actions">
+          <button id="btn-number" class="clickable-icon view-action" title="Number headings (1, 1.1, 1.2 ...)" aria-label="Number headings"></button>
+          <button id="btn-outline" class="clickable-icon view-action" title="Show outline (headings)" aria-label="Show outline"></button>
+          <button id="btn-mode" class="clickable-icon view-action"></button>
+          <button id="btn-more" class="clickable-icon view-action" title="More options" aria-label="More options"></button>
+        </div>
+      </div>
+      <div id="view-content" class="view-content">
+        <div id="sizer" class="sizer">
+          <div id="inline-title" class="inline-title" title="File name"></div>
+          <div id="editor" class="markdown-source-view"></div>
+          <div id="reading" class="markdown-reading-view markdown-rendered markdown-preview" hidden></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Outline (headings), as in Obsidian's right sidebar -->
+    <aside id="outline-pane" class="side-pane" hidden>
+      <div class="side-pane-header">
+        <span class="side-pane-title">Outline</span>
+        <button id="outline-fold" class="clickable-icon" title="Collapse all" aria-label="Collapse all"></button>
+        <button id="outline-close" class="clickable-icon" title="Close" aria-label="Close outline"></button>
+      </div>
+      <div id="outline" class="outline"></div>
+    </aside>
+  </div>
+
+  <div class="status-bar">
+    <span id="st-save" class="status-bar-item"></span>
+    <span id="st-words" class="status-bar-item"></span>
+    <span id="st-chars" class="status-bar-item"></span>
+  </div>
+</div>
+
+<!-- Command palette (Ctrl+P) -->
+<div id="palette" class="modal-container" hidden>
+  <div class="prompt">
+    <input id="palette-input" class="prompt-input" placeholder="Type a command…" spellcheck="false" autocomplete="off">
+    <div id="palette-list" class="prompt-results"></div>
+    <div class="prompt-instructions"><span>↑↓ to navigate</span><span>↵ to use</span><span>esc to dismiss</span></div>
+  </div>
+</div>
 
 <script src="/lib/markdown-it.js"></script>
 <script src="/lib/purify.js"></script>
@@ -53,6 +83,6 @@
 <script src="/lib/wavedrom-skin-dark.js"></script>
 <script src="/lib/wavedrom.js"></script>
 <script src="/static/markdown.js"></script>
-<script src="/static/app.js"></script>
+<script src="/static/editor.js"></script>
 </body>
 </html>

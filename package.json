@@ -10,10 +10,19 @@
     "test": "tsx --test tests/*.test.ts",
     "preview": "tsx scripts/preview.mts \"demo-vault/HDLDiagram Showcase.md\" preview.html",
     "install-demo": "node scripts/install-demo.mjs",
-    "readme-image": "tsx scripts/readme-image.mts"
+    "readme-image": "tsx scripts/readme-image.mts",
+    "build:md-editor": "tsc -p tools/SimpleMarkdownEditor && node scripts/build-md-editor.mjs"
   },
   "license": "MIT",
   "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
+    "@lezer/markdown": "^1.8.3",
     "@types/node": "^22.0.0",
     "dompurify": "^3.5.1",
     "esbuild": "^0.24.0",

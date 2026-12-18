@@ -1,0 +1,831 @@
+// Simple Markdown editor: one file in an Obsidian-like window.
+//   Editing view = Live Preview (livePreview.ts), or Source mode; Reading view = markdown.js.
+//   Saves by itself a moment after you stop typing, like Obsidian (a new note asks for a file once).
+//   Ctrl+P command palette, Ctrl+E reading / editing, Ctrl+O open, Ctrl+N new, Ctrl+S save now.
+import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
+import { EditorView, KeyBinding, drawSelection, keymap, lineNumbers, placeholder } from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { HighlightStyle, ensureSyntaxTree, indentOnInput, syntaxHighlighting } from "@codemirror/language";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
+import { tags as t } from "@lezer/highlight";
+import { editButton, livePreview, refreshWidgets, setHost } from "./livePreview";
+import { BlockRef, findBlock, replaceBlock } from "../../../src/noteBlock";
+import type { HdlReply } from "./globals";
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const body = document.body;
+
+// ------------------------------------------------------------------ server
+
+async function api<T = Record<string, unknown>>(path: string, payload: object = {}): Promise<T> {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-MD-Editor": "1" },
+    body: JSON.stringify(payload),
+  });
+  const j = (await r.json()) as T & { error?: string };
+  if (j.error) throw new Error(j.error);
+  return j;
+}
+const renderHdl = (source: string) => api<HdlReply>("/api/render", { source });
+const isDark = () => body.classList.contains("theme-dark");
+setHost({ isDark, renderHdl, editHdl: (line, source) => editHdl(line, source) });
+
+// ------------------------------------------------------------------ settings
+
+const settings = {
+  get: (k: string, d: string) => localStorage.getItem(`md-${k}`) ?? d,
+  set: (k: string, v: string) => localStorage.setItem(`md-${k}`, v),
+};
+const flag = (k: string, d: boolean) => settings.get(k, d ? "1" : "0") === "1";
+
+// ------------------------------------------------------------------ editor
+
+// Syntax classes; their look is in app.css (themes switch with CSS variables).
+const highlight = HighlightStyle.define([
+  { tag: t.heading, class: "cm-header" },
+  { tag: t.strong, class: "cm-strong" },
+  { tag: t.emphasis, class: "cm-em" },
+  { tag: t.strikethrough, class: "cm-strikethrough" },
+  { tag: t.link, class: "cm-link" },
+  { tag: t.url, class: "cm-url" },
+  { tag: t.monospace, class: "cm-inline-code" },
+  { tag: t.processingInstruction, class: "cm-formatting" },
+  { tag: t.meta, class: "cm-formatting" },
+  { tag: t.contentSeparator, class: "cm-formatting" },
+  { tag: t.comment, class: "cm-comment" },
+]);
+
+const lpConf = new Compartment();
+const numbersConf = new Compartment();
+
+/** Wrap the selections in `mark` (or take it off when already wrapped). */
+function toggleWrap(mark: string) {
+  return (view: EditorView) => {
+    const s = view.state;
+    view.dispatch(
+      s.changeByRange((r) => {
+        const before = s.sliceDoc(r.from - mark.length, r.from);
+        const after = s.sliceDoc(r.to, r.to + mark.length);
+        if (before === mark && after === mark) {
+          return {
+            changes: [
+              { from: r.from - mark.length, to: r.from },
+              { from: r.to, to: r.to + mark.length },
+            ],
+            range: EditorSelection.range(r.from - mark.length, r.to - mark.length),
+          };
+        }
+        return {
+          changes: [
+            { from: r.from, insert: mark },
+            { from: r.to, insert: mark },
+          ],
+          range: EditorSelection.range(r.from + mark.length, r.to + mark.length),
+        };
+      }),
+    );
+    return true;
+  };
+}
+
+function insertLink(view: EditorView) {
+  const r = view.state.selection.main;
+  const text = view.state.sliceDoc(r.from, r.to);
+  const at = r.from + text.length + 3;
+  view.dispatch({ changes: { from: r.from, to: r.to, insert: `[${text}](url)` }, selection: { anchor: at, head: at + 3 } });
+  return true;
+}
+
+const editKeys: KeyBinding[] = [
+  { key: "Mod-b", run: toggleWrap("**") },
+  { key: "Mod-i", run: toggleWrap("*") },
+  { key: "Mod-k", run: insertLink },
+];
+
+function extensions() {
+  return [
+    history(),
+    drawSelection(),
+    indentOnInput(),
+    EditorView.lineWrapping,
+    markdown({ base: markdownLanguage }),
+    syntaxHighlighting(highlight),
+    search({ top: true }),
+    highlightSelectionMatches(),
+    placeholder("Start writing…"),
+    keymap.of([...editKeys, ...searchKeymap, ...historyKeymap, indentWithTab, ...defaultKeymap]),
+    lpConf.of(flag("source", false) ? [] : livePreview()),
+    numbersConf.of(flag("lines", false) ? lineNumbers() : []),
+    EditorView.updateListener.of((u) => {
+      if (u.docChanged) changed();
+      if (u.docChanged || u.selectionSet) updateStatus();
+    }),
+  ];
+}
+
+const view = new EditorView({ parent: $("editor"), state: EditorState.create({ doc: "", extensions: extensions() }) });
+
+// ------------------------------------------------------------------ document and files
+
+const doc = { path: null as string | null, name: "Untitled.md", saved: "" };
+const text = () => view.state.doc.toString();
+const dirty = () => text() !== doc.saved;
+const title = () => doc.name.replace(/\.(md|markdown)$/i, "");
+
+function updateTitle() {
+  $("tab-title").textContent = title();
+  $("tab-dirty").hidden = !dirty();
+  $("crumb-title").textContent = title();
+  const parts = (doc.path ?? "").split(/[\\/]/);
+  $("crumb-folder").textContent = doc.path ? parts[parts.length - 2] ?? "" : "";
+  $("crumb-sep").hidden = !doc.path;
+  $("inline-title").textContent = title();
+  $("view-header").title = doc.path ?? "Not saved yet";
+  document.title = `${dirty() ? "● " : ""}${title()} - Markdown`;
+}
+
+function updateStatus() {
+  const s = view.state;
+  const sel = s.selection.ranges.reduce((n, r) => n + r.to - r.from, 0);
+  const src = sel ? s.selection.ranges.map((r) => s.sliceDoc(r.from, r.to)).join(" ") : s.doc.toString();
+  const words = (src.match(/[\p{L}\p{N}_]+/gu) ?? []).length;
+  $("st-words").textContent = `${words.toLocaleString()} ${words === 1 ? "word" : "words"}`;
+  $("st-chars").textContent = `${src.length.toLocaleString()} characters`;
+}
+
+let saveMsg = 0;
+function status(msg: string, error = false) {
+  const el = $("st-save");
+  el.textContent = msg;
+  el.classList.toggle("mod-error", error);
+  clearTimeout(saveMsg);
+  if (msg && !error) saveMsg = window.setTimeout(() => (el.textContent = ""), 2500);
+}
+
+// Autosave: a moment after the last change, as Obsidian does. A note never saved stays a draft
+// in the browser until Save (Ctrl+S) gives it a file.
+let saveTimer = 0;
+let saving: Promise<void> | null = null;
+function changed() {
+  updateTitle();
+  clearTimeout(saveTimer);
+  if (doc.path) saveTimer = window.setTimeout(() => void save(), 1200);
+  else localStorage.setItem("md-draft", text());
+  if (body.classList.contains("mode-reading")) renderReading();
+  scheduleOutline();
+}
+
+async function save(as = false): Promise<void> {
+  clearTimeout(saveTimer);
+  if (saving) await saving;
+  if (!as && doc.path && !dirty()) return;
+  const content = text();
+  saving = (async () => {
+    try {
+      const r = await api<{ cancelled?: boolean; path: string; name: string }>("/api/save", { text: content, as: as || !doc.path });
+      if (r.cancelled) return;
+      const first = !doc.path || as;
+      doc.path = r.path;
+      doc.name = r.name;
+      doc.saved = content;
+      localStorage.removeItem("md-draft");
+      updateTitle();
+      status(first ? `Saved to ${r.path}` : "Saved");
+    } catch (e) {
+      status(`Not saved: ${(e as Error).message}`, true);
+    } finally {
+      saving = null;
+    }
+  })();
+  return saving;
+}
+
+function load(file: { path?: string | null; name?: string; text: string }, draft = false) {
+  doc.path = file.path ?? null;
+  doc.name = file.name ?? "Untitled.md";
+  doc.saved = draft ? "" : file.text;
+  // Start below the front matter, so it shows as properties (Obsidian opens a note the same way).
+  view.setState(EditorState.create({ doc: file.text, selection: { anchor: frontMatterEnd(file.text) }, extensions: extensions() }));
+  folds.clear();
+  outlineFolds.clear();
+  updateTitle();
+  drawOutline();
+  updateStatus();
+  if (body.classList.contains("mode-reading")) renderReading();
+  view.scrollDOM.scrollTop = 0;
+  $("view-content").scrollTop = 0;
+}
+
+/** Before leaving this note: saved notes are saved now; an unsaved new note asks. */
+async function leaveOk(): Promise<boolean> {
+  if (doc.path) {
+    await save();
+    return !dirty();
+  }
+  return !text().trim() || confirm("This new note has not been saved to a file. Discard it?");
+}
+
+async function newNote() {
+  if (!(await leaveOk())) return;
+  await api("/api/new");
+  localStorage.removeItem("md-draft");
+  load({ text: "" });
+  setMode("editing");
+  view.focus();
+}
+
+async function openNote() {
+  if (!(await leaveOk())) return;
+  try {
+    const r = await api<{ cancelled?: boolean; path: string; name: string; text: string }>("/api/open");
+    if (r.cancelled) return;
+    load(r);
+  } catch (e) {
+    status((e as Error).message, true);
+  }
+}
+
+window.addEventListener("beforeunload", (e) => {
+  if (dirty() && doc.path) e.preventDefault();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && doc.path && dirty()) void save();
+});
+
+// ------------------------------------------------------------------ reading view
+
+const folds = new Map<string, boolean>();
+let previous: { kind: string; html: string }[] | null = null;
+
+function renderReading() {
+  const el = $("reading");
+  const r = window.mdRender.render(text());
+  previous = [...el.querySelectorAll<HTMLElement>(".diagram[data-kind]")].map((d) => ({ kind: d.dataset.kind!, html: d.innerHTML }));
+  el.innerHTML = r.html;
+  window.mdRender.callouts(el, folds);
+  for (const a of el.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+  }
+  void window.mdRender.fillDiagrams(el, r.sources, {
+    dark: isDark(),
+    renderHdl,
+    previous,
+    onShow: (d, kind, src, failed) => {
+      if (kind === "hdldiagram") d.appendChild(editButton(failed, () => editHdl(+(d.dataset.line ?? 0), src)));
+    },
+  });
+}
+
+$("reading").addEventListener("click", (e) => {
+  const box = (e.target as HTMLElement).closest<HTMLInputElement>('li.task > input[type="checkbox"]');
+  if (box) {
+    e.preventDefault();
+    const line = view.state.doc.line(+box.parentElement!.dataset.line! + 1);
+    const m = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\]/.exec(line.text);
+    if (m) view.dispatch({ changes: { from: line.from + m[1].length, to: line.from + m[1].length + 1, insert: m[2] === " " ? "x" : " " } });
+    return;
+  }
+  if ((e.target as HTMLElement).closest("a.internal-link")) status("Links to other notes open in Obsidian; this editor edits one file.");
+});
+
+// ------------------------------------------------------------------ hdldiagram editor (Edit button)
+// The HDLDiagram editor page (served at /hdl/) in a full-window frame, as the Obsidian plugin
+// shows it: its /api/* calls are answered here, and Save writes the code back into this note.
+
+type HdlPage = Window & { hdlEditor?: { isDirty(): boolean; confirmDiscard(): boolean } };
+type HostWindow = Window & { __hdlHost?: unknown };
+
+/** Replace the whole note text with `next`, changing only the part that differs (keeps undo small). */
+function setText(next: string) {
+  const cur = text();
+  let a = 0;
+  while (a < cur.length && a < next.length && cur[a] === next[a]) a++;
+  let b = 0;
+  while (b < cur.length - a && b < next.length - a && cur[cur.length - 1 - b] === next[next.length - 1 - b]) b++;
+  view.dispatch({ changes: { from: a, to: cur.length - b, insert: next.slice(a, next.length - b) } });
+}
+
+/** The block whose fence is on `line` with this code; anywhere in the note if it moved. */
+function locate(line: number, source: string): BlockRef | null {
+  const want = source.replace(/\s+$/, "");
+  const same = (b: BlockRef | null) => (b && b.source.replace(/\s+$/, "") === want ? b : null);
+  const all = text();
+  return same(findBlock(all, line, line, source)) ?? same(findBlock(all, 0, view.state.doc.lines, source));
+}
+
+async function getJson(path: string): Promise<unknown> {
+  const j = (await (await fetch(path)).json()) as { error?: string };
+  if (j && j.error) throw new Error(j.error);
+  return j;
+}
+
+function editHdl(line: number, source: string) {
+  let block = locate(line, source);
+  if (!block) {
+    status("Cannot find this diagram's code block in the note.", true);
+    return;
+  }
+  const back = document.createElement("div");
+  back.className = "modal-container hdl-edit";
+  const box = document.createElement("div");
+  box.className = "hdl-edit-modal";
+  const frame = document.createElement("iframe");
+  frame.title = "HDLDiagram editor";
+  box.appendChild(frame);
+  back.appendChild(box);
+
+  const page = () => (frame.contentWindow as HdlPage | null)?.hdlEditor; // eslint-disable-line @typescript-eslint/no-unnecessary-type-assertion
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+    }
+  };
+  const finish = () => {
+    back.remove();
+    document.removeEventListener("keydown", onKey, true);
+    delete (window as HostWindow).__hdlHost;
+    view.focus();
+  };
+  /** Esc, the backdrop and the page's Close: ask before dropping unsaved changes. */
+  const close = () => {
+    if (page()?.confirmDiscard() ?? true) finish();
+  };
+
+  (window as HostWindow).__hdlHost = {
+    dark: isDark(),
+    close: finish, // the page already asked
+    async call(path: string, body?: { source?: string }) {
+      switch (path) {
+        case "/api/render":
+          return renderHdl(String(body?.source ?? ""));
+        case "/api/library":
+          return getJson("/api/hdl-library");
+        case "/api/examples":
+          return getJson("/api/hdl-examples");
+        case "/api/state":
+          return { file: { path: title(), kind: "text", source: block!.source + "\n" } };
+        case "/api/open":
+          return { cancelled: true };
+        case "/api/save": {
+          const next = String(body?.source ?? "").replace(/\s+$/, "");
+          // Re-read the note now, so edits made since the editor opened are never overwritten.
+          setText(replaceBlock(text(), block!, next));
+          block = { start: block!.start, source: next };
+          if (doc.path) await save();
+          return { path: title(), kind: "text" };
+        }
+      }
+      throw new Error(`not available here: ${path}`);
+    },
+  };
+  frame.src = "/hdl/";
+  back.addEventListener("mousedown", (e) => e.target === back && close());
+  document.addEventListener("keydown", onKey, true);
+  document.body.appendChild(back);
+  frame.focus();
+}
+
+// ------------------------------------------------------------------ outline (headings)
+
+interface Heading {
+  level: number;
+  text: string;
+  line: number; // 0-based
+}
+
+/** Length of the leading '---' front matter (0 when there is none). */
+function frontMatterEnd(t: string): number {
+  const m = /^---\r?\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(t);
+  return m ? m[0].length : 0;
+}
+
+/** The note's headings, from the Markdown syntax tree (so '#' inside code is not one). */
+function headings(): Heading[] {
+  const state = view.state;
+  const fmEnd = frontMatterEnd(state.doc.sliceString(0, 20000));
+  const tree = ensureSyntaxTree(state, state.doc.length, 500);
+  const out: Heading[] = [];
+  tree?.iterate({
+    enter: (n) => {
+      const m = /^(?:ATXHeading|SetextHeading)(\d)$/.exec(n.name);
+      if (!m) return !/^(FencedCode|CodeBlock|HTMLBlock)$/.test(n.name);
+      if (n.from < fmEnd) return false; // the front matter's closing '---' reads as a heading underline
+      const line = state.doc.lineAt(n.from);
+      let t = n.name.startsWith("ATX") ? line.text.replace(/^\s*#+\s*/, "").replace(/\s+#+\s*$/, "") : line.text.trim();
+      // Show the text as it reads: no emphasis, code or link markup.
+      t = t
+        .replace(/!?\[\[([^\]|]*)\|?([^\]]*)\]\]/g, (_m, a: string, b: string) => b || a)
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/(\*\*|__|\*|_|~~|==|`)(?=\S)(.+?)\1/g, "$2");
+      out.push({ level: +m[1], text: t || "(empty heading)", line: line.number - 1 });
+      return false;
+    },
+  });
+  return out;
+}
+
+const outlineFolds = new Set<number>(); // lines of folded headings
+let outlineTimer = 0;
+const outlineOpen = () => !$("outline-pane").hidden;
+function scheduleOutline() {
+  if (!outlineOpen()) return;
+  clearTimeout(outlineTimer);
+  outlineTimer = window.setTimeout(drawOutline, 300);
+}
+
+function goToHeading(h: Heading) {
+  if (body.classList.contains("mode-reading")) {
+    const el = $("reading").querySelector<HTMLElement>(`[data-line="${h.line}"]`);
+    el?.scrollIntoView({ block: "start", behavior: "smooth" });
+    return;
+  }
+  const pos = view.state.doc.line(h.line + 1).from;
+  view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "start", yMargin: 24 }) });
+  view.focus();
+}
+
+function drawOutline() {
+  if (!outlineOpen()) return;
+  const root = $("outline");
+  const list = headings();
+  root.innerHTML = "";
+  if (!list.length) {
+    root.innerHTML = `<div class="outline-empty">No headings in this note.</div>`;
+    return;
+  }
+  // Nest by level: each heading holds the following ones with a deeper level.
+  const stack: { level: number; box: HTMLElement }[] = [{ level: 0, box: root }];
+  list.forEach((h, i) => {
+    while (stack[stack.length - 1].level >= h.level) stack.pop();
+    const parent = stack[stack.length - 1].box;
+    const hasKids = i + 1 < list.length && list[i + 1].level > h.level;
+    const item = document.createElement("div");
+    item.className = "tree-item";
+    const self = document.createElement("div");
+    self.className = "tree-item-self";
+    self.title = h.text;
+    const arrow = document.createElement("span");
+    arrow.className = "tree-item-icon";
+    if (hasKids) arrow.innerHTML = ICON.chevron;
+    const label = document.createElement("span");
+    label.className = "tree-item-inner";
+    label.textContent = h.text;
+    self.append(arrow, label);
+    const kids = document.createElement("div");
+    kids.className = "tree-item-children";
+    item.append(self, kids);
+    if (outlineFolds.has(h.line)) item.classList.add("is-collapsed");
+    arrow.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (item.classList.toggle("is-collapsed")) outlineFolds.add(h.line);
+      else outlineFolds.delete(h.line);
+    });
+    self.addEventListener("click", () => goToHeading(h));
+    parent.appendChild(item);
+    stack.push({ level: h.level, box: kids });
+  });
+}
+
+// Heading numbers, as the Number Headings plugin writes them: "## 1.2 Title". Numbering starts
+// at the highest heading level in the note; when that level has a single heading (the note's
+// title), it is left out and numbering starts one level below. Numbers already there (this
+// button's, or typed by hand) are replaced, so pressing it again after editing renumbers.
+const NUMBER = /^\d+(?:\.\d+)*\.?[ \t]+/;
+
+function numberHeadings(remove = false) {
+  if (body.classList.contains("mode-reading")) setMode("editing");
+  const list = headings();
+  if (!list.length) {
+    status("No headings to number.");
+    return;
+  }
+  let top = Math.min(...list.map((h) => h.level));
+  if (list.filter((h) => h.level === top).length === 1 && list.some((h) => h.level > top)) top++;
+  const counters: number[] = [];
+  const changes: { from: number; to: number; insert: string }[] = [];
+  for (const h of list) {
+    const line = view.state.doc.line(h.line + 1);
+    // Where the heading's text starts: after '## ' (ATX) or the indent (setext).
+    const lead = /^\s*#{1,6}[ \t]+/.exec(line.text)?.[0] ?? /^\s*/.exec(line.text)![0];
+    const from = line.from + lead.length;
+    const old = NUMBER.exec(line.text.slice(lead.length))?.[0] ?? "";
+    let insert = "";
+    if (!remove && h.level >= top) {
+      const depth = h.level - top;
+      counters.length = depth + 1;
+      for (let i = 0; i < depth; i++) counters[i] ??= 0; // a skipped level counts as 0 (1.0.1)
+      counters[depth] = (counters[depth] ?? 0) + 1;
+      insert = counters.join(".") + " ";
+    }
+    if (old !== insert) changes.push({ from, to: from + old.length, insert });
+  }
+  if (changes.length) view.dispatch({ changes }); // one step: Ctrl+Z undoes it all
+  status(remove ? "Heading numbers removed" : changes.length ? "Headings numbered" : "Heading numbers are up to date");
+}
+
+function setOutline(on: boolean) {
+  settings.set("outline", on ? "1" : "0");
+  $("outline-pane").hidden = !on;
+  $("btn-outline").classList.toggle("is-active", on);
+  if (on) drawOutline();
+}
+
+/** Collapse all; when everything is collapsed already, expand all (Obsidian's toggle). */
+function foldOutline() {
+  const items = [...$("outline").querySelectorAll<HTMLElement>(".tree-item")].filter((i) => i.querySelector(".tree-item-children > .tree-item"));
+  const fold = items.some((i) => !i.classList.contains("is-collapsed"));
+  outlineFolds.clear();
+  if (fold) for (const h of headings()) outlineFolds.add(h.line);
+  drawOutline();
+}
+
+// ------------------------------------------------------------------ view state
+
+function setMode(mode: "editing" | "reading") {
+  body.classList.toggle("mode-reading", mode === "reading");
+  $("editor").hidden = mode === "reading";
+  $("reading").hidden = mode !== "reading";
+  const btn = $("btn-mode");
+  btn.innerHTML = mode === "reading" ? ICON.pencil : ICON.book;
+  btn.setAttribute("aria-label", mode === "reading" ? "Current view: reading. Click to edit (Ctrl+E)" : "Current view: editing. Click to read (Ctrl+E)");
+  btn.title = btn.getAttribute("aria-label")!;
+  settings.set("mode", mode);
+  if (mode === "reading") renderReading();
+  else view.focus();
+}
+const toggleMode = () => setMode(body.classList.contains("mode-reading") ? "editing" : "reading");
+
+function setSource(on: boolean) {
+  settings.set("source", on ? "1" : "0");
+  view.dispatch({ effects: lpConf.reconfigure(on ? [] : livePreview()) });
+  body.classList.toggle("source-mode", on);
+  status(on ? "Source mode" : "Live Preview");
+}
+function setNumbers(on: boolean) {
+  settings.set("lines", on ? "1" : "0");
+  view.dispatch({ effects: numbersConf.reconfigure(on ? lineNumbers() : []) });
+}
+function setReadable(on: boolean) {
+  settings.set("readable", on ? "1" : "0");
+  body.classList.toggle("readable-line-width", on);
+  view.requestMeasure();
+}
+function setTheme(dark: boolean) {
+  settings.set("theme", dark ? "dark" : "light");
+  body.classList.toggle("theme-dark", dark);
+  body.classList.toggle("theme-light", !dark);
+  view.dispatch({ effects: refreshWidgets.of(null) });
+  if (body.classList.contains("mode-reading")) renderReading();
+}
+
+function exportPdf() {
+  setMode("reading");
+  setTimeout(() => window.print(), 400);
+}
+
+// ------------------------------------------------------------------ commands, menu, palette
+
+interface Command {
+  id: string;
+  name: string;
+  keys?: string;
+  run: () => void;
+  checked?: () => boolean;
+}
+
+const commands: Command[] = [
+  { id: "new", name: "Create new note", keys: "Ctrl+N", run: () => void newNote() },
+  { id: "open", name: "Open file…", keys: "Ctrl+O", run: () => void openNote() },
+  { id: "save", name: "Save now", keys: "Ctrl+S", run: () => void save() },
+  { id: "save-as", name: "Save as…", keys: "Ctrl+Shift+S", run: () => void save(true) },
+  { id: "mode", name: "Toggle reading view", keys: "Ctrl+E", run: toggleMode },
+  { id: "source", name: "Toggle Live Preview / Source mode", run: () => setSource(!flag("source", false)), checked: () => flag("source", false) },
+  { id: "lines", name: "Show line numbers", run: () => setNumbers(!flag("lines", false)), checked: () => flag("lines", false) },
+  { id: "readable", name: "Readable line length", run: () => setReadable(!flag("readable", false)), checked: () => flag("readable", false) },
+  { id: "outline", name: "Show outline", keys: "Ctrl+Shift+O", run: () => setOutline(!outlineOpen()), checked: () => outlineOpen() },
+  { id: "number", name: "Number headings", run: () => numberHeadings() },
+  { id: "unnumber", name: "Remove heading numbers", run: () => numberHeadings(true) },
+  { id: "theme", name: "Toggle light / dark theme", run: () => setTheme(!isDark()) },
+  { id: "search", name: "Search in this note", keys: "Ctrl+F", run: () => (setMode("editing"), openSearchPanel(view)) },
+  { id: "pdf", name: "Export to PDF / print", run: exportPdf },
+];
+const cmd = (id: string) => commands.find((c) => c.id === id)!;
+
+let menu: HTMLElement | null = null;
+function closeMenu() {
+  menu?.remove();
+  menu = null;
+}
+function openMenu(anchor: HTMLElement, ids: string[]) { // "-" = separator
+  closeMenu();
+  menu = document.createElement("div");
+  menu.className = "menu";
+  for (const id of ids) {
+    if (id === "-") {
+      menu.appendChild(Object.assign(document.createElement("div"), { className: "menu-separator" }));
+      continue;
+    }
+    const c = cmd(id);
+    const item = document.createElement("div");
+    item.className = "menu-item";
+    item.innerHTML = `<span class="menu-item-check">${c.checked?.() ? ICON.check : ""}</span><span class="menu-item-title"></span><span class="menu-item-keys"></span>`;
+    item.querySelector(".menu-item-title")!.textContent = c.name;
+    item.querySelector(".menu-item-keys")!.textContent = c.keys ?? "";
+    item.addEventListener("click", () => {
+      closeMenu();
+      c.run();
+    });
+    menu.appendChild(item);
+  }
+  document.body.appendChild(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.top = `${r.bottom + 4}px`;
+  menu.style.left = `${Math.max(8, r.right - menu.offsetWidth)}px`;
+}
+document.addEventListener("mousedown", (e) => menu && !menu.contains(e.target as Node) && closeMenu(), true);
+document.addEventListener("keydown", (e) => {
+  if (menu && e.key === "Escape") {
+    e.preventDefault();
+    closeMenu();
+  }
+});
+
+function openPalette() {
+  closeMenu();
+  const back = $("palette");
+  const input = $<HTMLInputElement>("palette-input");
+  const list = $("palette-list");
+  let sel = 0;
+  let shown: Command[] = [];
+  const draw = () => {
+    const q = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    shown = commands.filter((c) => q.every((w) => c.name.toLowerCase().includes(w)));
+    sel = Math.min(sel, Math.max(0, shown.length - 1));
+    list.innerHTML = "";
+    shown.forEach((c, i) => {
+      const row = document.createElement("div");
+      row.className = `suggestion-item${i === sel ? " is-selected" : ""}`;
+      row.innerHTML = `<span class="suggestion-title"></span><span class="suggestion-keys"></span>`;
+      row.firstElementChild!.textContent = c.name + (c.checked ? (c.checked() ? "  (on)" : "  (off)") : "");
+      row.lastElementChild!.textContent = c.keys ?? "";
+      row.addEventListener("mousemove", () => {
+        if (sel !== i) {
+          sel = i;
+          draw();
+        }
+      });
+      row.addEventListener("click", () => choose(i));
+      list.appendChild(row);
+    });
+    if (!shown.length) list.innerHTML = `<div class="suggestion-empty">No commands found.</div>`;
+  };
+  const close = () => {
+    back.hidden = true;
+    input.onkeydown = null;
+    input.oninput = null;
+  };
+  const choose = (i: number) => {
+    const c = shown[i];
+    close();
+    c?.run();
+  };
+  input.value = "";
+  back.hidden = false;
+  input.oninput = () => {
+    sel = 0;
+    draw();
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % Math.max(1, shown.length);
+      draw();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      choose(sel);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+      view.focus();
+    }
+  };
+  back.onmousedown = (e) => e.target === back && close();
+  draw();
+  input.focus();
+}
+
+// ------------------------------------------------------------------ icons (simple line icons)
+
+const svg = (d: string) => `<svg viewBox="0 0 24 24" class="svg-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICON = {
+  newNote: svg('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 12v6M9 15h6"/>'),
+  open: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 7v11a2 2 0 0 0 2 2h13l3-9H7l-4 9"/>'),
+  save: svg('<path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v5h8"/><path d="M7 21v-7h10v7"/>'),
+  palette: svg('<path d="M9 6H7a3 3 0 1 0 3 3v6a3 3 0 1 0 3-3H9V9h6v6a3 3 0 1 0 3-3h-2V9a3 3 0 1 0-3-3v3"/>'),
+  theme: svg('<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'),
+  book: svg('<path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z"/><path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z"/>'),
+  pencil: svg('<path d="M16 3l5 5L8 21H3v-5z"/><path d="M13 6l5 5"/>'),
+  more: svg('<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>'),
+  file: svg('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>'),
+  check: svg('<path d="M5 12l5 5L20 7"/>'),
+  outline: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+  number: svg('<path d="M10 6h11M10 12h11M10 18h11"/><path d="M4 6h1v4M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>'),
+  chevron: svg('<path d="M6 9l6 6 6-6"/>'),
+  fold: svg('<path d="M7 20l5-5 5 5M7 4l5 5 5-5"/>'),
+  close: svg('<path d="M18 6L6 18M6 6l12 12"/>'),
+};
+
+function setupChrome() {
+  const ribbon: [string, string, string][] = [
+    ["new", ICON.newNote, "Create new note (Ctrl+N)"],
+    ["open", ICON.open, "Open file (Ctrl+O)"],
+    ["save-as", ICON.save, "Save as (Ctrl+Shift+S)"],
+    ["palette", ICON.palette, "Open command palette (Ctrl+P)"],
+  ];
+  for (const [id, icon, label] of ribbon) {
+    const b = document.createElement("div");
+    b.className = "side-dock-ribbon-action clickable-icon";
+    b.innerHTML = icon;
+    b.setAttribute("aria-label", label);
+    b.title = label;
+    b.addEventListener("click", () => (id === "palette" ? openPalette() : cmd(id).run()));
+    $("ribbon-top").appendChild(b);
+  }
+  const theme = $("ribbon-theme");
+  theme.innerHTML = ICON.theme;
+  theme.addEventListener("click", () => setTheme(!isDark()));
+  $("tab-icon").innerHTML = ICON.file;
+  $("btn-more").innerHTML = ICON.more;
+  $("btn-outline").innerHTML = ICON.outline;
+  $("btn-number").innerHTML = ICON.number;
+  $("btn-number").addEventListener("click", () => numberHeadings());
+  $("outline-fold").innerHTML = ICON.fold;
+  $("outline-close").innerHTML = ICON.close;
+  $("btn-outline").addEventListener("click", () => setOutline(!outlineOpen()));
+  $("outline-fold").addEventListener("click", foldOutline);
+  $("outline-close").addEventListener("click", () => setOutline(false));
+  $("btn-mode").addEventListener("click", toggleMode);
+  $("btn-more").addEventListener("click", (e) =>
+    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "number", "unnumber", "-", "source", "lines", "readable", "-", "open", "save-as", "pdf", "-", "theme", "search"]),
+  );
+  // Click below the end of the note: put the cursor at the end, as Obsidian does.
+  $("view-content").addEventListener("mousedown", (e) => {
+    if (e.target === $("view-content") || e.target === $("sizer")) {
+      e.preventDefault();
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      view.focus();
+    }
+  });
+  $("inline-title").addEventListener("click", () => {
+    view.dispatch({ selection: { anchor: 0 } });
+    view.focus();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod) return;
+    const k = e.key.toLowerCase();
+    const run = (id: string) => {
+      e.preventDefault();
+      if (id === "palette") openPalette();
+      else cmd(id).run();
+    };
+    if (k === "s") run(e.shiftKey ? "save-as" : "save");
+    else if (k === "o" && !e.shiftKey) run("open");
+    else if (k === "n" && !e.shiftKey) run("new");
+    else if (k === "e") run("mode");
+    else if (k === "p") run("palette");
+    else if (k === "o" && e.shiftKey) run("outline");
+  });
+}
+
+// ------------------------------------------------------------------ start
+
+async function start() {
+  setupChrome();
+  const theme = settings.get("theme", "");
+  setTheme(theme ? theme === "dark" : !matchMedia("(prefers-color-scheme: light)").matches);
+  setReadable(flag("readable", false));
+  $("outline-pane").hidden = !flag("outline", false);
+  $("btn-outline").classList.toggle("is-active", outlineOpen());
+  body.classList.toggle("source-mode", flag("source", false));
+  let state: { file?: { path: string; name: string; text: string } | null; error?: string } = {};
+  try {
+    state = (await (await fetch("/api/state")).json()) as typeof state;
+  } catch {
+    status("Cannot reach the editor server.", true);
+  }
+  if (state.file) load(state.file);
+  else {
+    const draft = localStorage.getItem("md-draft");
+    load({ text: draft ?? "" }, !!draft);
+  }
+  if (state.error) status(state.error, true);
+  setMode(settings.get("mode", "editing") === "reading" ? "reading" : "editing");
+}
+
+void start();

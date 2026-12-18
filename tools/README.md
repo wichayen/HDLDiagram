@@ -7,4 +7,4 @@ packages, so run `npm install` in the repo root once.
 | Tool | What it is | Start |
 |---|---|---|
 | [HDLDiagram_editor](HDLDiagram_editor/README.md) | Editor for one `hdldiagram` block with live preview, drag to place, right-click edits. Also opened by the plugin's **Edit** button inside Obsidian | `python tools/HDLDiagram_editor/editor.py [note.md]` |
-| [SimpleMarkdownEditor](SimpleMarkdownEditor/README.md) | Notepad++-style editor for one Markdown file, with an Obsidian-style preview that draws `mermaid`, `wavedrom` and `hdldiagram` blocks | `python tools/SimpleMarkdownEditor/editor.py [note.md]` |
+| [SimpleMarkdownEditor](SimpleMarkdownEditor/README.md) | Obsidian-style editor (Live Preview, reading view) for one Markdown file; draws `mermaid`, `wavedrom` and `hdldiagram` blocks | `python tools/SimpleMarkdownEditor/editor.py [note.md]` |

@@ -49,6 +49,18 @@ _spec.loader.exec_module(hdl_editor)
 RenderWorker = hdl_editor.RenderWorker
 read_text = hdl_editor.read_text
 write_text = hdl_editor.write_text
+HDL_STATIC = hdl_editor.STATIC
+
+
+def hdl_page() -> bytes:
+    """The HDLDiagram editor page for the Edit button of hdldiagram blocks: served under /hdl/,
+    with window.HDL_HOST taken from the parent page (as the Obsidian plugin does), so its
+    calls and saves go to this note instead of the HDLDiagram editor's own server."""
+    html = (HDL_STATIC / "index.html").read_text(encoding="utf-8")
+    html = html.replace('href="/plugin.css"', 'href="/hdl/plugin.css"').replace('"/static/', '"/hdl/static/')
+    hook = '<script>window.HDL_HOST = (parent !== window && parent.__hdlHost) || null;</script>'
+    html = html.replace('<script src="/hdl/static/', hook + '<script src="/hdl/static/', 1)
+    return html.encode("utf-8")
 
 # Header every API POST must carry. Browsers will not send a custom header cross-origin
 # without a CORS preflight, which this server never approves, so other web pages
@@ -140,6 +152,21 @@ class Handler(BaseHTTPRequestHandler):
             f = (STATIC / path[len("/static/"):]).resolve()
             if STATIC in f.parents and f.is_file():
                 return self._file(f)
+        if path in ("/hdl", "/hdl/"):
+            return self._send(200, hdl_page(), "text/html; charset=utf-8")
+        if path == "/hdl/plugin.css":
+            return self._file(hdl_editor.PLUGIN_CSS)
+        if path.startswith("/hdl/static/"):
+            f = (HDL_STATIC / path[len("/hdl/static/"):]).resolve()
+            if HDL_STATIC in f.parents and f.is_file():
+                return self._file(f)
+        if path == "/api/hdl-examples":
+            return self._json(hdl_editor.examples())
+        if path == "/api/hdl-library":
+            try:
+                return self._json(self.worker.library())
+            except Exception as e:
+                return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
         if path.startswith("/lib/") and path[5:] in LIBS:
             f = NODE_MODULES / LIBS[path[5:]]
             if f.is_file():
@@ -203,6 +230,8 @@ def main() -> None:
     missing = [p for p in LIBS.values() if not (NODE_MODULES / p).is_file()]
     if missing:
         sys.exit(f"Missing browser libraries ({', '.join(missing)}). Run 'npm install' in {REPO} first.")
+    if not (STATIC / "editor.js").is_file():
+        sys.exit(f"Missing static/editor.js. Run 'npm install' and 'npm run build:md-editor' in {REPO} first.")
 
     Handler.worker = RenderWorker()  # starts Node on the first hdldiagram block
     if args.file:
