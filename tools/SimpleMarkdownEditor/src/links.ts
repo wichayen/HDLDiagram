@@ -48,7 +48,9 @@ function headingText(line: string, atx: boolean): string {
   return t
     .replace(/!?\[\[([^\]|]*)\|?([^\]]*)\]\]/g, (_m, a: string, b: string) => b || a)
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/(\*\*|__|\*|_|~~|==|`)(?=\S)(.+?)\1/g, "$2");
+    .replace(/(\*\*|\*|~~|==|`)(?=\S)(.+?)\1/g, "$2")
+    // _ and __ are emphasis only at word edges, as in Markdown: CYCLE_TIME_MAX keeps its underscores.
+    .replace(/(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)\2(?![\p{L}\p{N}_])/gu, "$1$3");
 }
 
 /** Text compared by links, as Obsidian's stripHeading: punctuation is a space, spaces are
