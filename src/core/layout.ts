@@ -335,6 +335,8 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
   const isSimple = diagram.layout.style === "simple";
   const placement = placementsFor(rd);
   const sizeOf = new Map(diagram.layout.nodes.filter((n) => n.size).map((n) => [n.instance, n.size!]));
+  // ports => declared: that block keeps the component's port order (no reordering by wires).
+  const declaredOrder = new Set(diagram.layout.nodes.filter((n) => n.ports === "declared").map((n) => n.instance));
   let rankOf: Map<string, number> | undefined;
   let nbOf: Map<string, Neighbour> | undefined;
   let pass!: Awaited<ReturnType<typeof runPass>>;
@@ -344,7 +346,7 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
     const nbs = nbOf;
     const shapes = new Map<string, NodeShape>();
     for (const ri of rd.instances) {
-      const rank = ranks ? (p: PortDecl) => ranks.get(portId(ri.inst.name, p.name)) ?? Infinity : undefined;
+      const rank = ranks && !declaredOrder.has(ri.inst.name) ? (p: PortDecl) => ranks.get(portId(ri.inst.name, p.name)) ?? Infinity : undefined;
       const simple = isSimple
         ? {
             label: displayLabel(rd, ri),

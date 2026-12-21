@@ -422,6 +422,7 @@ end layout;
 | instance | `size =>` | `(W, H)`, `small`, `medium`, `large` | พอดีเนื้อหา | ขนาดขั้นต่ำของกล่อง |
 | instance | `position =>` | `(x, y)`, `auto` | `auto` | พิกัดมุมบนซ้าย (pixel) ใช้ใน mode `hybrid`/`manual` |
 | instance | `locked =>` | `true`, `false` | `false` | สำรองไว้: อ่านค่าได้ แต่ตอนนี้ยังไม่มีผลกับการวาดหรือการลากใน editor |
+| instance | `ports =>` | `auto`, `declared` | `auto` | ลำดับ port ในแต่ละด้าน: `auto` เรียงตามสายที่ต่อเพื่อลดสายไขว้, `declared` เรียงตามที่ประกาศใน component เช่น `pll_0 ( ports => declared );` |
 | instance | `label =>` | `"ข้อความ"` (`\n` ขึ้นบรรทัดใหม่) | ชื่อ instance | ชื่อที่แสดงในกล่อง: simple กลางกล่อง, style อื่นที่หัว block |
 | instance | `comment =>` | `"ข้อความ"` (`\n` ขึ้นบรรทัดใหม่) | ไม่มี | หมายเหตุในกล่อง: ตัวเอียงใต้หัว block, simple เป็น `Note: ...` |
 | instance | `color =>` | `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`, `gray` | สีพื้นปกติ | สีพื้นกล่องโทนอ่อน (dark mode เป็นโทนเข้มหม่น) |

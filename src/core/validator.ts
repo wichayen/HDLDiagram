@@ -231,7 +231,7 @@ export function validate(d: Diagram): ValidationResult {
     if (groupNames.has(n.instance)) continue; // group settings: label, comment, color, position, size, column, row, region
     if (!instNames.has(n.instance)) {
       // Signals: color => ... draws the wire in that colour; a diagram port can also be placed.
-      const blockOnly = n.column !== undefined || n.row !== undefined || n.region || n.size || n.label !== undefined || n.comment !== undefined;
+      const blockOnly = n.column !== undefined || n.row !== undefined || n.region || n.size || n.label !== undefined || n.comment !== undefined || n.ports !== undefined;
       if (terminalSignals.has(n.instance)) {
         if (blockOnly) warn(`'${n.instance}' is a diagram port: only position and color apply to it.`, n.loc);
         continue;

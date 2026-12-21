@@ -120,6 +120,7 @@ export type BlockColor = (typeof BLOCK_COLORS)[number];
 
 export type LayoutDirection = "left-to-right" | "right-to-left" | "top-to-bottom" | "bottom-to-top";
 export type LayoutMode = "auto" | "hybrid" | "manual";
+export type PortOrder = "auto" | "declared";
 export type RoutingMode = "orthogonal" | "straight" | "polyline";
 
 export interface LayoutNodeSpec {
@@ -138,6 +139,9 @@ export interface LayoutNodeSpec {
   row?: number;
   /** Named screen region; resolved to column/row ordering by the layout engine. */
   region?: Region;
+  /** Order of the ports on each side: "auto" follows the wires (fewer crossings), "declared"
+   *  keeps the component's declaration order. */
+  ports?: PortOrder;
   /** Minimum width and height of a block (built-in symbols keep their fixed size). */
   size?: { w: number; h: number };
   loc: SourceLoc;

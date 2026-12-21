@@ -424,6 +424,7 @@ class Parser {
             if (spec.row !== undefined) prev.row = spec.row;
             if (spec.region !== undefined) prev.region = spec.region;
             if (spec.size !== undefined) prev.size = spec.size;
+            if (spec.ports !== undefined) prev.ports = spec.ports;
           } else layout.nodes.push(spec);
         } else if (this.isPunct(":")) {
           this.next();
@@ -481,7 +482,7 @@ class Parser {
     if (!this.isPunct(")")) {
       do {
         if (this.isPunct(",")) this.next();
-        const key = this.expectIdent("instance setting (row, column, region, size, label, comment, color, position, locked)");
+        const key = this.expectIdent("instance setting (row, column, region, size, label, comment, color, position, locked, ports)");
         this.expectPunct("=>", `Write ${key.value} => <value>, as in a port map.`);
         this.parseNodeSetting(node, key);
       } while (this.isPunct(","));
@@ -583,9 +584,14 @@ class Parser {
       const b = v.value.toLowerCase();
       if (b !== "true" && b !== "false") throw new SyntaxError_(`Expected true or false.`, v.loc);
       node.locked = b === "true";
+    } else if (k === "ports") {
+      const v = this.expectIdent("auto or declared");
+      const o = v.value.toLowerCase();
+      if (o !== "auto" && o !== "declared") throw new SyntaxError_(`Unknown port order '${v.value}'. Use declared (the component's order) or auto.`, v.loc);
+      node.ports = o;
     } else {
       throw new SyntaxError_(
-        `Unknown instance setting '${key.value}'. Use row, column, region, size, label, comment, color, position or locked.`,
+        `Unknown instance setting '${key.value}'. Use row, column, region, size, label, comment, color, position, locked or ports.`,
         key.loc,
       );
     }

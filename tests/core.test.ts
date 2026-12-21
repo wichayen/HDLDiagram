@@ -464,6 +464,32 @@ describe("layout and rendering", () => {
     assert.throws(() => { const r = parse(src.replace("side => top );\n      U1.irq", "side => up );\n      U1.irq")); if (r.diagnostics.length) throw new Error(r.diagnostics[0].message); }, /Unknown side 'up'/);
   });
 
+  it("keeps the declared port order with ports => declared", async () => {
+    // o1..o3 cross over to c..a of K, whose own order is fixed: auto reorders U's ports to
+    // follow the wires, declared keeps o1, o2, o3 from the top.
+    const src = (extra: string) => `diagram "T" is
+      component P is port ( o1, o2, o3 : out std_logic ); end component;
+      component Q is port ( a, b, c : in std_logic ); end component;
+      signal s1, s2, s3 : std_logic;
+    begin
+      U : P port map ( o1 => s1, o2 => s2, o3 => s3 );
+      K : Q port map ( a => s3, b => s2, c => s1 );
+    end diagram;
+    layout is K ( ports => declared ); ${extra} end layout;`;
+    const order = async (extra: string, inst = "U") => {
+      const g = await layoutDiagram(validate(parse(src(extra)).diagram!).resolved);
+      const n = g.nodes.find((x) => x.id === inst);
+      assert.ok(n?.kind === "instance");
+      return [...n.shape.ports].sort((a, b) => a.y - b.y).map((p) => p.port.name);
+    };
+    assert.deepEqual(await order("", "K"), ["a", "b", "c"]);
+    assert.deepEqual(await order(""), ["o3", "o2", "o1"]);
+    assert.deepEqual(await order("U ( ports => declared );"), ["o1", "o2", "o3"]);
+    assert.deepEqual(await order("U ( ports => auto );"), ["o3", "o2", "o1"]);
+    const bad = parse(src("U ( ports => sorted );"));
+    assert.match(bad.diagnostics[0]?.message ?? "", /Unknown port order 'sorted'/);
+  });
+
   it("keeps a terminal's direction when its port is moved to another side", async () => {
     const src = `diagram "T" is
       component C is port ( a, b, c : in std_logic; x, y : out std_logic ); end component;
