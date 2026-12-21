@@ -464,15 +464,31 @@ function selectedLines() {
   return { start, end, lines: v.slice(start, end).split("\n") };
 }
 
-src.addEventListener("keydown", (e) => {
-  const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key.toLowerCase() === "s") {
+// The letter of a shortcut: the typed letter on a Latin layout, else the key's place (e.code),
+// so Ctrl+S still saves with the Thai layout on (e.key is then a Thai letter).
+function shortcutLetter(e) {
+  const k = e.key.toLowerCase();
+  if (/^[a-z]$/.test(k)) return k;
+  const m = /^Key([A-Z])$/.exec(e.code);
+  return m ? m[1].toLowerCase() : k;
+}
+
+// Ctrl+S / Ctrl+O anywhere on the page (code, diagram or a panel), never the browser's own.
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = shortcutLetter(e);
+  if (k === "s") {
     e.preventDefault();
     saveFile(e.shiftKey);
-  } else if (mod && e.key.toLowerCase() === "o") {
+  } else if (k === "o" && !e.shiftKey) {
     e.preventDefault();
     openFile();
-  } else if (mod && e.key === "/") {
+  }
+});
+
+src.addEventListener("keydown", (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key === "/") {
     // Toggle '-- ' comments on the selected lines.
     e.preventDefault();
     const { start, end, lines } = selectedLines();

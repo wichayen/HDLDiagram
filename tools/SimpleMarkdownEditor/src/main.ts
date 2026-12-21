@@ -1357,7 +1357,7 @@ function setupChrome() {
   document.addEventListener("keydown", (e) => {
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;
-    const k = e.key.toLowerCase();
+    const k = shortcutLetter(e);
     const run = (id: string) => {
       e.preventDefault();
       if (id === "palette") openPalette();
@@ -1371,6 +1371,16 @@ function setupChrome() {
     else if (k === "r" && !e.shiftKey) run("reload"); // instead of reloading the page
     else if (k === "o" && e.shiftKey) run("outline");
   });
+}
+
+/** The letter of a shortcut: the typed letter on a Latin layout, else the key's place (e.code),
+ *  so Ctrl+S still saves with the Thai layout on (e.key is then "ห"), instead of the browser's
+ *  "Save page as". */
+function shortcutLetter(e: KeyboardEvent): string {
+  const k = e.key.toLowerCase();
+  if (/^[a-z]$/.test(k)) return k;
+  const m = /^Key([A-Z])$/.exec(e.code);
+  return m ? m[1].toLowerCase() : k;
 }
 
 // ------------------------------------------------------------------ start
