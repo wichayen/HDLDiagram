@@ -43,15 +43,24 @@ first save. A busy port tries the next ones, then any free one.
 `SimpleMarkdownEditor.exe --diff OLD.md NEW.md [--names "old name" "new name"]` shows what
 changed between two versions of a note, read-only (`editor.py` takes the same options):
 
-- **Rendered** (default): the note as it reads, with the changes marked. Changed words show as
-  struck-through red, then green. Added and deleted list items and table rows are tinted, and a
-  line rewritten more than changed shows old, then new. Changed code blocks, diagrams and math
-  show **Before** and **After** side by side. A bar on the left marks each changed block.
-  Unchanged parts fold to a "⋯ N unchanged blocks" bar; click it to show them.
+- **Rendered** (default): the note as it reads, with the changes marked. Changed words are red
+  on the old side and green on the new. A line rewritten more than changed shows whole, old
+  and new. Changed code blocks, diagrams and math show old and new in full.
 - **Source**: the Markdown text line by line, with line numbers and the changed words marked.
 
-`Ctrl+E` switches between the two. `Alt+↓` and `Alt+↑` go to the next and previous change. The
-marks beside the scrollbar show where the changes are, and clicking one goes there.
+Each comes in two layouts:
+
+- **Side by side** (default): old on the left, new on the right, one row per block (a
+  paragraph, a whole list or table) or per line (Source), so the two sides stay level. A block or
+  line on one side only sits next to a hatched empty cell.
+- **Inline**: one column, the old words struck through before the new ones.
+
+Unchanged parts fold to a "⋯ N unchanged blocks" (or lines) bar; click it to show them.
+
+The **navigation bar** on the left shows the whole note: a mark for each change, in the old lane
+(deleted, changed) and the new lane (added, changed), and a box for the part on screen. Click or
+drag it to move. `Alt+↓` and `Alt+↑` go to the next and previous change, `Ctrl+E` switches
+Rendered and Source, `Ctrl+Shift+E` the layout. The view and layout are remembered.
 
 **TortoiseGit**: Settings → Diff Viewer → **Advanced…** → **Add…**, extension `.md`, external
 program:

@@ -1,7 +1,10 @@
 // --diff: the page shows what changed between two versions of a note, read-only.
 //   Rendered: the note as it reads, changed words marked, unchanged parts folded.
 //   Source:   the Markdown text, line by line.
-import { mergeMarkdown, sourceRows, type SourceRow } from "./diff";
+// Each in one column (old and new merged) or side by side (old left, new right). The
+// navigation bar on the left shows the whole note: where the changes are, on the old side and
+// on the new, and the part on screen; click or drag it to move.
+import { mergeMarkdown, sourceRows, splitRows, splitSourceRows, type SourceRow } from "./diff";
 import { make, setHtml } from "./dom";
 import type { HdlReply } from "./globals";
 
@@ -17,6 +20,7 @@ export interface DiffDeps {
 }
 
 type Mode = "rendered" | "source";
+type Kind = "add" | "del" | "mod";
 
 const CONTEXT_BLOCKS = 1; // unchanged blocks shown around a change
 const CONTEXT_LINES = 3; // unchanged lines shown around a change (source)
@@ -25,11 +29,15 @@ const $ = (id: string) => document.getElementById(id)!;
 
 let doc: DiffDoc;
 let deps: DiffDeps;
-let mode: Mode = "rendered";
+let mode: Mode = localStorage.getItem("diff-mode") === "source" ? "source" : "rendered";
+let split = localStorage.getItem("diff-split") !== "0";
+const views = new Map<string, HTMLElement>(); // built views, by mode and layout
 let changes: HTMLElement[] = [];
 let current = -1;
 let countEl: HTMLElement;
-let markers: HTMLElement;
+let nav: HTMLElement;
+let navMarks: HTMLElement;
+let navView: HTMLElement;
 
 export function showDiff(d: DiffDoc, dependencies: DiffDeps) {
   doc = d;
@@ -41,18 +49,9 @@ export function showDiff(d: DiffDoc, dependencies: DiffDeps) {
   $("crumb-folder").textContent = "";
   $("crumb-sep").hidden = true;
   $("crumb-title").textContent = title;
-  $("inline-title").textContent = title;
-  $("inline-title").removeAttribute("contenteditable");
+  $("inline-title").hidden = true;
 
-  const sizer = $("sizer");
-  const rendered = make("div", "markdown-rendered markdown-preview-view diff-view");
-  rendered.id = "diff";
-  const source = make("div", "diff-source");
-  source.id = "diff-source";
-  sizer.append(rendered, source);
-
-  // Header: change count, previous / next, view switch.
-  const actions = document.querySelector(".view-actions")!;
+  // Header: change count, previous / next, view and layout switches.
   const bar = make("div", "diff-actions");
   countEl = make("span", "diff-count");
   const btn = (label: string, title: string, run: () => void, html = false) => {
@@ -64,22 +63,50 @@ export function showDiff(d: DiffDoc, dependencies: DiffDeps) {
     b.addEventListener("click", run);
     return b;
   };
-  const seg = make("div", "diff-seg");
-  const views: [Mode, HTMLElement][] = [
-    ["rendered", btn("Rendered", "Show the note as it reads (Ctrl+E)", () => setMode("rendered"))],
-    ["source", btn("Source", "Show the Markdown text (Ctrl+E)", () => setMode("source"))],
-  ];
-  for (const [, b] of views) seg.appendChild(b);
-  bar.append(countEl, btn(deps.icon.up, "Previous change (Alt+↑)", () => go(-1), true), btn(deps.icon.down, "Next change (Alt+↓)", () => go(1), true), seg);
-  actions.prepend(bar);
-  const showMode = () => {
-    for (const [m, b] of views) b.classList.toggle("is-active", m === mode);
+  const group = (items: [string, string, () => void][]) => {
+    const seg = make("div", "diff-seg");
+    const buttons = items.map(([label, title, run]) => btn(label, title, run));
+    seg.append(...buttons);
+    return { seg, buttons };
   };
+  const modes = group([
+    ["Rendered", "Show the note as it reads (Ctrl+E)", () => show("rendered", split)],
+    ["Source", "Show the Markdown text (Ctrl+E)", () => show("source", split)],
+  ]);
+  const layouts = group([
+    ["Side by side", "Old on the left, new on the right (Ctrl+Shift+E)", () => show(mode, true)],
+    ["Inline", "Old and new in one column (Ctrl+Shift+E)", () => show(mode, false)],
+  ]);
+  bar.append(countEl, btn(deps.icon.up, "Previous change (Alt+↑)", () => go(-1), true), btn(deps.icon.down, "Next change (Alt+↓)", () => go(1), true), modes.seg, layouts.seg);
+  document.querySelector(".view-actions")!.prepend(bar);
 
-  markers = make("div", "diff-markers");
-  $("view-content").parentElement!.appendChild(markers);
-  new ResizeObserver(() => placeMarkers()).observe(sizer);
-  $("view-content").addEventListener("scroll", () => placeMarkers(false));
+  // The navigation bar: two lanes (old, new) and the part on screen.
+  nav = make("div", "diff-nav");
+  nav.title = "Changes in the whole note: click or drag to move";
+  navMarks = make("div", "diff-nav-marks");
+  navView = make("div", "diff-nav-view");
+  nav.append(navMarks, navView);
+  const scroller = $("view-content");
+  scroller.parentElement!.appendChild(nav);
+  const jump = (e: PointerEvent) => {
+    const r = navMarks.getBoundingClientRect();
+    const at = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    scroller.scrollTop = at * scroller.scrollHeight - scroller.clientHeight / 2;
+  };
+  nav.addEventListener("pointerdown", (e) => {
+    nav.setPointerCapture(e.pointerId);
+    jump(e);
+    const move = (ev: PointerEvent) => jump(ev);
+    const up = () => {
+      nav.removeEventListener("pointermove", move);
+      nav.removeEventListener("pointerup", up);
+    };
+    nav.addEventListener("pointermove", move);
+    nav.addEventListener("pointerup", up);
+  });
+  new ResizeObserver(() => placeNav()).observe($("sizer"));
+  new ResizeObserver(() => placeNav()).observe(scroller);
+  scroller.addEventListener("scroll", () => placeView());
 
   document.addEventListener("keydown", (e) => {
     if (e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
@@ -87,26 +114,41 @@ export function showDiff(d: DiffDoc, dependencies: DiffDeps) {
       go(e.key === "ArrowDown" ? 1 : -1);
     } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "e" || e.code === "KeyE")) {
       e.preventDefault();
-      setMode(mode === "rendered" ? "source" : "rendered");
+      if (e.shiftKey) show(mode, !split);
+      else show(mode === "rendered" ? "source" : "rendered", split);
     }
   });
 
-  const setMode = (m: Mode) => {
+  const show = (m: Mode, s: boolean) => {
     mode = m;
-    showMode();
-    rendered.hidden = m !== "rendered";
-    source.hidden = m !== "source";
-    if (m === "rendered" && !rendered.childElementCount) renderRendered(rendered);
-    if (m === "source" && !source.childElementCount) renderSource(source);
-    collect();
+    split = s;
+    localStorage.setItem("diff-mode", m);
+    localStorage.setItem("diff-split", s ? "1" : "0");
+    modes.buttons.forEach((b, i) => b.classList.toggle("is-active", i === (m === "rendered" ? 0 : 1)));
+    layouts.buttons.forEach((b, i) => b.classList.toggle("is-active", i === (s ? 0 : 1)));
+    document.body.classList.toggle("diff-split-mode", s);
+    const key = `${m}-${s ? "split" : "inline"}`;
+    for (const [k, v] of views) v.hidden = k !== key;
+    let el = views.get(key);
+    if (!el) {
+      el = make("div", m === "rendered" ? "diff-view" : "diff-source");
+      views.set(key, el);
+      $("sizer").appendChild(el);
+      if (m === "rendered" && s) buildRenderedSplit(el);
+      else if (m === "rendered") buildRendered(el);
+      else if (s) buildSourceSplit(el);
+      else buildSource(el);
+    }
+    collect(el);
   };
-  setMode("rendered");
+  show(mode, split);
 }
 
-// ------------------------------------------------------------------ rendered
+// ------------------------------------------------------------------ rendering Markdown
 
-function renderRendered(el: HTMLElement) {
-  const r = window.mdRender.render(mergeMarkdown(doc.old.text, doc.new.text));
+/** Renders Markdown into `el` as the reading view does (diagrams included). */
+function renderInto(el: HTMLElement, markdown: string) {
+  const r = window.mdRender.render(markdown);
   setHtml(el, r.html);
   window.mdRender.callouts(el);
   for (const a of el.querySelectorAll<HTMLAnchorElement>("a[href]")) {
@@ -114,47 +156,55 @@ function renderRendered(el: HTMLElement) {
     a.rel = "noopener noreferrer";
   }
   for (const box of el.querySelectorAll<HTMLInputElement>("input[type=checkbox]")) box.disabled = true;
-  void window.mdRender.fillDiagrams(el, r.sources, { dark: deps.isDark(), renderHdl: deps.renderHdl, previous: [] });
+  if (r.sources.length) void window.mdRender.fillDiagrams(el, r.sources, { dark: deps.isDark(), renderHdl: deps.renderHdl, previous: [] });
+}
 
+function buildRendered(el: HTMLElement) {
+  el.classList.add("markdown-rendered", "markdown-preview-view");
+  renderInto(el, mergeMarkdown(doc.old.text, doc.new.text));
   // Mark what changed: whole blocks, and list items and table rows that are all new or all gone.
   const blocks = [...el.children] as HTMLElement[];
   for (const b of blocks) {
-    const s = changeOf(b);
-    if (s) b.classList.add("diff-block", `diff-${s}`);
+    const k = changeOf(b);
+    if (k) b.classList.add("diff-block", "diff-change", `diff-${k}`);
   }
   for (const part of el.querySelectorAll<HTMLElement>("li, tr")) {
-    const s = changeOf(part);
-    if (s === "add" || s === "del") part.classList.add(`diff-part-${s}`);
+    const k = changeOf(part);
+    if (k === "add" || k === "del") part.classList.add(`diff-part-${k}`);
   }
   for (const pair of el.querySelectorAll(".diff-pair")) {
     pair.querySelector(".diff-old")?.prepend(make("div", "diff-label", "Before"));
     pair.querySelector(".diff-new")?.prepend(make("div", "diff-label", "After"));
   }
-
-  // Fold the unchanged blocks between changes.
-  if (!blocks.some((b) => b.classList.contains("diff-block"))) {
-    el.prepend(make("div", "diff-none", "No changes in the text."));
-    return;
-  }
-  let run: HTMLElement[] = [];
-  const foldRun = (atStart: boolean, atEnd: boolean) => {
-    const keepBefore = atStart ? 0 : CONTEXT_BLOCKS;
-    const keepAfter = atEnd ? 0 : CONTEXT_BLOCKS;
-    const hide = run.slice(keepBefore, run.length - keepAfter);
-    if (hide.length > 1) fold(hide, hide.length === 1 ? "1 unchanged block" : `${hide.length} unchanged blocks`);
-    run = [];
-  };
-  let first = true;
-  for (const b of blocks) {
-    if (b.classList.contains("diff-block")) {
-      foldRun(first, false);
-      first = false;
-    } else run.push(b);
-  }
-  foldRun(first, true);
+  foldUnchanged(el, blocks, (b) => b.classList.contains("diff-change"), "block");
 }
 
-function changeOf(el: HTMLElement): "add" | "del" | "mod" | null {
+function buildRenderedSplit(el: HTMLElement) {
+  el.classList.add("diff-split");
+  const head = make("div", "diff-row diff-head");
+  head.append(make("div", "diff-cell", doc.old.name), make("div", "diff-cell", doc.new.name));
+  el.appendChild(head);
+  const rows: HTMLElement[] = [];
+  for (const r of splitRows(doc.old.text, doc.new.text)) {
+    const row = make("div", "diff-row");
+    const kind: Kind | null = r.op === 1 ? "del" : r.op === 2 ? "add" : r.op === 3 ? "mod" : null;
+    if (kind) row.classList.add("diff-change", `diff-${kind}`);
+    for (const side of [r.left, r.right]) {
+      const cell = make("div", "diff-cell");
+      if (side === undefined) cell.classList.add("diff-empty");
+      else {
+        cell.classList.add("markdown-rendered", "markdown-preview-view");
+        renderInto(cell, side);
+      }
+      row.appendChild(cell);
+    }
+    rows.push(row);
+    el.appendChild(row);
+  }
+  foldUnchanged(el, rows, (r) => r.classList.contains("diff-change"), "block");
+}
+
+function changeOf(el: HTMLElement): Kind | null {
   if (el.classList.contains("diff-pair")) return "mod";
   if (el.classList.contains("diff-new")) return "add";
   if (el.classList.contains("diff-old")) return "del";
@@ -170,85 +220,127 @@ function changeOf(el: HTMLElement): "add" | "del" | "mod" | null {
 
 const chars = (el: Element) => (el.textContent ?? "").replace(/\s+/g, "").length;
 
-/** Hides these elements behind a bar that shows them again when clicked. */
-function fold(hide: HTMLElement[], label: string) {
-  const bar = make("button", "diff-fold", label);
+/** Folds runs of unchanged items (more than a little context around the changes) behind a bar
+ *  that shows them again when clicked. */
+function foldUnchanged(el: HTMLElement, items: HTMLElement[], changed: (x: HTMLElement) => boolean, unit: "block" | "line") {
+  if (!items.some(changed)) {
+    el.prepend(make("div", "diff-none", "No changes in the text."));
+    return;
+  }
+  const context = unit === "block" ? CONTEXT_BLOCKS : CONTEXT_LINES;
+  let run: HTMLElement[] = [];
+  let first = true;
+  const end = (last: boolean) => {
+    const hide = run.slice(first ? 0 : context, run.length - (last ? 0 : context));
+    if (hide.length > 1) fold(hide, `${hide.length} unchanged ${unit}s`, unit === "line");
+    run = [];
+  };
+  for (const x of items) {
+    if (changed(x)) {
+      end(false);
+      first = false;
+    } else run.push(x);
+  }
+  end(true);
+}
+
+function fold(hide: HTMLElement[], label: string, tableRow: boolean) {
+  let bar: HTMLElement;
+  if (tableRow) {
+    bar = make("tr", "diff-fold-row");
+    const td = make("td", "", label);
+    td.colSpan = 4; // both line tables have four columns
+    bar.appendChild(td);
+  } else bar = make("button", "diff-fold", label);
   bar.title = "Show";
   for (const h of hide) h.hidden = true;
   hide[0].before(bar);
   bar.addEventListener("click", () => {
     for (const h of hide) h.hidden = false;
     bar.remove();
-    collect();
+    placeNav();
   });
 }
 
 // ------------------------------------------------------------------ source
 
-function renderSource(el: HTMLElement) {
-  const rows = sourceRows(doc.old.text, doc.new.text);
+function buildSource(el: HTMLElement) {
   const table = make("table", "diff-lines");
   const body = document.createElement("tbody");
   table.appendChild(body);
-  const near = rows.map(() => false);
-  rows.forEach((r, i) => {
-    if (r.op) for (let j = Math.max(0, i - CONTEXT_LINES); j <= Math.min(rows.length - 1, i + CONTEXT_LINES); j++) near[j] = true;
-  });
-  const anyChange = rows.some((r) => r.op);
-  let hidden: HTMLElement[] = [];
-  const flush = () => {
-    if (hidden.length > 1) {
-      const tr = document.createElement("tr");
-      tr.className = "diff-fold-row";
-      const td = make("td", "", `${hidden.length} unchanged lines`);
-      td.colSpan = 4;
-      tr.appendChild(td);
-      const rowsHidden = hidden;
-      for (const h of rowsHidden) h.hidden = true;
-      rowsHidden[0].before(tr);
-      tr.addEventListener("click", () => {
-        for (const h of rowsHidden) h.hidden = false;
-        tr.remove();
-        collect();
-      });
-    }
-    hidden = [];
-  };
-  rows.forEach((r, i) => {
-    const tr = lineRow(r);
+  const rows = sourceRows(doc.old.text, doc.new.text).map((r, i, all) => {
+    const tr = document.createElement("tr");
+    if (r.op) tr.className = r.op === 1 ? "diff-line-del" : "diff-line-add";
+    if (r.op && !all[i - 1]?.op) tr.classList.add("diff-change", hunkKind(all, i));
+    tr.append(num(r.oldNo), num(r.newNo), make("td", "diff-sign", r.op === 1 ? "−" : r.op === 2 ? "+" : ""), code(r));
     body.appendChild(tr);
-    if (anyChange && !near[i]) hidden.push(tr);
-    else flush();
+    return tr;
   });
-  flush();
   el.appendChild(table);
-  if (!anyChange) el.prepend(make("div", "diff-none", "No changes in the text."));
+  foldUnchanged(el, rows, (r) => r.className !== "", "line");
 }
 
-function lineRow(r: SourceRow): HTMLTableRowElement {
-  const tr = document.createElement("tr");
-  tr.className = r.op === 1 ? "diff-line-del" : r.op === 2 ? "diff-line-add" : "";
-  tr.append(make("td", "diff-no", r.oldNo ? String(r.oldNo) : ""), make("td", "diff-no", r.newNo ? String(r.newNo) : ""), make("td", "diff-sign", r.op === 1 ? "−" : r.op === 2 ? "+" : ""));
-  const code = make("td", "diff-code");
+function buildSourceSplit(el: HTMLElement) {
+  const table = make("table", "diff-lines diff-lines-split");
+  const cols = document.createElement("colgroup");
+  for (const c of ["diff-no", "", "diff-no", ""]) cols.appendChild(make("col", c));
+  table.appendChild(cols);
+  const body = document.createElement("tbody");
+  table.appendChild(body);
+  const pairs = splitSourceRows(doc.old.text, doc.new.text);
+  const rows = pairs.map(([l, r], i) => {
+    const tr = document.createElement("tr");
+    const changed = !l || !r || l.op !== 0;
+    const before = pairs[i - 1];
+    if (changed) {
+      tr.className = "diff-line";
+      const startsHunk = !before || (before[0] && before[1] && before[0].op === 0);
+      if (startsHunk) tr.classList.add("diff-change", !l ? "diff-add" : !r ? "diff-del" : "diff-mod");
+    }
+    for (const side of [l, r]) {
+      if (!side) {
+        tr.append(make("td", "diff-no diff-empty"), make("td", "diff-code diff-empty"));
+        continue;
+      }
+      const c = code(side);
+      if (side.op === 1) c.classList.add("diff-old-line");
+      if (side.op === 2) c.classList.add("diff-new-line");
+      tr.append(num(side === l ? side.oldNo : side.newNo), c);
+    }
+    body.appendChild(tr);
+    return tr;
+  });
+  el.appendChild(table);
+  foldUnchanged(el, rows, (r) => r.className !== "", "line");
+}
+
+function hunkKind(rows: SourceRow[], start: number): string {
+  let del = false;
+  let add = false;
+  for (let i = start; i < rows.length && rows[i].op; i++) {
+    if (rows[i].op === 1) del = true;
+    else add = true;
+  }
+  return del && add ? "diff-mod" : add ? "diff-add" : "diff-del";
+}
+
+const num = (n?: number) => make("td", "diff-no", n ? String(n) : "");
+
+function code(r: SourceRow): HTMLElement {
+  const td = make("td", "diff-code");
   if (r.parts) {
-    for (const [op, t] of r.parts) code.appendChild(op ? make(op === 1 ? "del" : "ins", "", t) : document.createTextNode(t));
-  } else code.textContent = r.text;
-  tr.appendChild(code);
-  return tr;
+    for (const [op, t] of r.parts) td.appendChild(op ? make(op === 1 ? "del" : "ins", "", t) : document.createTextNode(t));
+  } else td.textContent = r.text;
+  return td;
 }
 
 // ------------------------------------------------------------------ moving between changes
 
-/** The changes shown now, in order: blocks (rendered) or the first line of each change (source). */
-function collect() {
-  if (mode === "rendered") changes = [...$("diff").children].filter((b): b is HTMLElement => b instanceof HTMLElement && b.classList.contains("diff-block"));
-  else {
-    const rows = [...$("diff-source").querySelectorAll<HTMLElement>("tr")];
-    changes = rows.filter((r, i) => r.className.startsWith("diff-line") && !rows[i - 1]?.className.startsWith("diff-line"));
-  }
+function collect(view: HTMLElement) {
+  changes = [...view.querySelectorAll<HTMLElement>(".diff-change")];
   current = -1;
   showCount();
-  placeMarkers();
+  placeNav();
 }
 
 function showCount() {
@@ -267,27 +359,37 @@ function go(step: number) {
   showCount();
 }
 
-/** Marks beside the scrollbar where the changes are; click one to go there. */
-function placeMarkers(rebuild = true) {
+/** The navigation bar: a mark per change, in the old lane (deleted, changed) and the new lane
+ *  (added, changed), where it is in the whole note. */
+function placeNav() {
   const scroller = $("view-content");
-  markers.style.top = `${scroller.offsetTop}px`;
-  markers.style.height = `${scroller.clientHeight}px`;
-  if (!rebuild) return;
-  markers.replaceChildren();
+  nav.style.top = `${scroller.offsetTop}px`;
+  nav.style.height = `${scroller.clientHeight}px`;
+  navMarks.replaceChildren();
   const total = scroller.scrollHeight || 1;
   const top = scroller.getBoundingClientRect().top - scroller.scrollTop;
-  changes.forEach((el, i) => {
+  for (const el of changes) {
     const r = el.getBoundingClientRect();
-    if (!r.height) return;
-    const m = make("div", "diff-marker");
-    const kind = /diff-(add|del)\b|diff-line-(add|del)/.exec(el.className);
-    m.classList.add(kind ? `is-${kind[1] ?? kind[2]}` : "is-mod");
-    m.style.top = `${((r.top - top) / total) * 100}%`;
-    m.style.height = `${Math.max(3, (r.height / total) * scroller.clientHeight)}px`;
-    m.addEventListener("click", () => {
-      current = i - 1;
-      go(1);
-    });
-    markers.appendChild(m);
-  });
+    if (!r.height) continue;
+    const kind = /\bdiff-(add|del|mod)\b/.exec(el.className)?.[1] ?? "mod";
+    const at = `${((r.top - top) / total) * 100}%`;
+    // The whole change: down to the next row that is not part of it (source lines).
+    let height = r.height;
+    for (let n = el.nextElementSibling; n && !n.classList.contains("diff-change") && /\bdiff-line/.test(n.className); n = n.nextElementSibling) height += n.getBoundingClientRect().height;
+    const h = `${Math.max(0.4, (height / total) * 100)}%`;
+    for (const lane of kind === "mod" ? ["old", "new"] : [kind === "del" ? "old" : "new"]) {
+      const m = make("div", `diff-nav-mark is-${kind} lane-${lane}`);
+      m.style.top = at;
+      m.style.height = h;
+      navMarks.appendChild(m);
+    }
+  }
+  placeView();
+}
+
+function placeView() {
+  const s = $("view-content");
+  const total = s.scrollHeight || 1;
+  navView.style.top = `${(s.scrollTop / total) * 100}%`;
+  navView.style.height = `${Math.min(100, (s.clientHeight / total) * 100)}%`;
 }

@@ -170,26 +170,33 @@ export function tokens(text: string): string[] {
   return out;
 }
 
-/** How much of the text stayed: same characters over the longer side's (spaces and line marks
- *  not counted). */
+/** How much of the text stayed: same characters over the shorter side's (spaces and line marks
+ *  not counted), so lines only added or only removed do not count as rewriting. */
 function similarity(ops: [Op, string][]): number {
   const size = [0, 0, 0];
   for (const [op, t] of ops) if (t[0] !== MARK) size[op] += t.replace(/\s+/g, "").length;
-  const longer = Math.max(size[0] + size[1], size[0] + size[2]);
-  return longer ? size[0] / longer : 1;
+  const shorter = Math.min(size[0] + size[1], size[0] + size[2]);
+  return shorter ? size[0] / shorter : 1;
 }
 
 const markKind = (t: string) => (t === MARK + "|" ? "|" : TABLE_RULE.test(t.slice(1)) ? "rule" : "lead");
 
-/** Old and new lines as one Markdown text, the changed words in <del>/<ins>. */
-export function mergeWords(oldText: string, newText: string): string {
+/** Old and new lines as one Markdown text, the changed words in <del>/<ins>. With `side` 1 or
+ *  2: only the old (or new) text, its changed words in <del> (or <ins>), for two columns. */
+export function mergeWords(oldText: string, newText: string, side: Op = 0): string {
   // As many lines as before: each line is compared with its counterpart.
   const oldLines = splitLines(oldText);
   const newLines = splitLines(newText);
-  if (oldText && newText && oldLines.length > 1 && oldLines.length === newLines.length) return oldLines.map((l, i) => mergeWords(l, newLines[i])).join("");
+  // (When each line is mostly the same as the one in its place: a line added in one place and
+  // removed in another shifts the rest, and is compared as a whole instead.)
+  if (oldText && newText && oldLines.length > 1 && oldLines.length === newLines.length && oldLines.every((l, i) => similarity(diff(tokens(l), tokens(newLines[i]))) >= 0.5))
+    return oldLines.map((l, i) => mergeWords(l, newLines[i], side)).join("");
   const ops = diff(tokens(oldText), tokens(newText));
   // Rewritten more than changed: the old lines struck through, then the new ones, whole.
-  if (oldText && newText && similarity(ops) < 0.5) return mergeWords(oldText, "") + (oldText.endsWith("\n") ? "" : "\n") + mergeWords("", newText);
+  if (oldText && newText && similarity(ops) < 0.5) {
+    if (side) return side === 1 ? mergeWords(oldText, "", 1) : mergeWords("", newText, 2);
+    return mergeWords(oldText, "") + (oldText.endsWith("\n") ? "" : "\n") + mergeWords("", newText);
+  }
   // In a run of changes, a line mark that is replaced (## → ###) is shown in its new form only.
   const drop = new Set<number>();
   for (let i = 0; i < ops.length; ) {
@@ -199,6 +206,10 @@ export function mergeWords(oldText: string, newText: string): string {
     }
     let j = i;
     while (j < ops.length && ops[j][0] !== 0) j++;
+    if (side) {
+      i = j;
+      continue;
+    }
     const added = new Set(ops.slice(i, j).filter(([op, t]) => op === 2 && t[0] === MARK).map(([, t]) => markKind(t)));
     for (let x = i; x < j; x++) if (ops[x][0] === 1 && ops[x][1][0] === MARK && added.has(markKind(ops[x][1]))) drop.add(x);
     i = j;
@@ -218,6 +229,7 @@ export function mergeWords(oldText: string, newText: string): string {
     run = "";
   };
   ops.forEach(([op, t], i) => {
+    if (side && op && op !== side) return; // the other version's text
     const mark = t[0] === MARK;
     if (op === 0 || mark || t === "\n") {
       flush();
@@ -305,4 +317,106 @@ export function sourceRows(oldText: string, newText: string): SourceRow[] {
     rows.push(...delRows, ...insRows);
   }
   return rows;
+}
+
+// ------------------------------------------------------------------ side by side
+
+export interface SplitRow {
+  /** 0 same, 1 only in the old text, 2 only in the new, 3 changed. */
+  op: 0 | 1 | 2 | 3;
+  left?: string;
+  right?: string;
+}
+
+/** The note in Markdown blocks: lines up to a blank line (a paragraph, a whole list or table),
+ *  or a code / math block. Blank lines are left out. */
+export function mdBlocks(text: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  const flush = () => {
+    if (cur) out.push(cur);
+    cur = "";
+  };
+  for (const p of pieces(text)) {
+    if (isBlock(p) || (/^---[ \t]*\n/.test(p) && p.length > 4)) {
+      flush();
+      out.push(p);
+    } else if (!p.trim()) flush();
+    else cur += p.endsWith("\n") ? p : p + "\n";
+  }
+  flush();
+  return out;
+}
+
+/** A block compared whole (code, math, front matter), not word by word. */
+const whole = (block: string) => FENCE.test(block) || /^\s*\$\$/.test(block) || /^---[ \t]*\n/.test(block);
+
+
+/** Rows for two columns, old left and new right, each row one block on each side: same
+ *  blocks once per side, a changed block with its changed words marked on each side, and a
+ *  block on one side only next to an empty cell. */
+export function splitRows(oldText: string, newText: string): SplitRow[] {
+  const rows: SplitRow[] = [];
+  const ops = diff(mdBlocks(oldText), mdBlocks(newText));
+  for (let i = 0; i < ops.length; ) {
+    if (ops[i][0] === 0) {
+      rows.push({ op: 0, left: ops[i][1], right: ops[i][1] });
+      i++;
+      continue;
+    }
+    const dels: string[] = [];
+    const inss: string[] = [];
+    for (; i < ops.length && ops[i][0] !== 0; i++) (ops[i][0] === 1 ? dels : inss).push(ops[i][1]);
+    const pairs = Math.min(dels.length, inss.length);
+    for (let p = 0; p < pairs; p++) {
+      const a = dels[p];
+      const b = inss[p];
+      if (whole(a) || whole(b)) rows.push({ op: 3, left: shown(a), right: shown(b) });
+      else {
+        rows.push({ op: 3, left: sideText(a, b, 1), right: sideText(a, b, 2) });
+      }
+    }
+    for (const a of dels.slice(pairs)) rows.push({ op: 1, left: shown(a) });
+    for (const b of inss.slice(pairs)) rows.push({ op: 2, right: shown(b) });
+  }
+  return rows;
+}
+
+/** One side of a changed block: lines compared first, then the words of the changed lines. */
+function sideText(a: string, b: string, side: 1 | 2): string {
+  const ops = diff(splitLines(a), splitLines(b));
+  let out = "";
+  for (let i = 0; i < ops.length; ) {
+    if (ops[i][0] === 0) {
+      out += ops[i++][1];
+      continue;
+    }
+    let dels = "";
+    let inss = "";
+    for (; i < ops.length && ops[i][0] !== 0; i++) {
+      if (ops[i][0] === 1) dels += ops[i][1];
+      else inss += ops[i][1];
+    }
+    out += mergeWords(dels, inss, side);
+  }
+  return out;
+}
+
+/** Source lines for two columns: [old line, new line] per row; a side is null where it has
+ *  no line (a line added or deleted). */
+export function splitSourceRows(oldText: string, newText: string): [SourceRow | null, SourceRow | null][] {
+  const rows = sourceRows(oldText, newText);
+  const out: [SourceRow | null, SourceRow | null][] = [];
+  for (let i = 0; i < rows.length; ) {
+    if (rows[i].op === 0) {
+      out.push([rows[i], rows[i]]);
+      i++;
+      continue;
+    }
+    const dels: SourceRow[] = [];
+    const inss: SourceRow[] = [];
+    for (; i < rows.length && rows[i].op !== 0; i++) (rows[i].op === 1 ? dels : inss).push(rows[i]);
+    for (let p = 0; p < Math.max(dels.length, inss.length); p++) out.push([dels[p] ?? null, inss[p] ?? null]);
+  }
+  return out;
 }

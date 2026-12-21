@@ -620,8 +620,8 @@ body.wt-resizing, body.wt-resizing * { cursor: col-resize !important; user-selec
 .cm-tooltip-autocomplete .cm-completionMatchedText { text-decoration: none; font-weight: 600; }
 
 /* ---------------------------------------------------------------- --diff (compare two versions) */
-body { --diff-add: rgba(46, 160, 67, 0.22); --diff-add-strong: #2ea043; --diff-del: rgba(248, 81, 73, 0.2); --diff-del-strong: #e5534b; --diff-mod-strong: #d29922; }
-body.theme-light { --diff-add: rgba(46, 160, 67, 0.16); --diff-del: rgba(207, 34, 46, 0.12); --diff-mod-strong: #bf8700; }
+body { --diff-add-soft: rgba(46, 160, 67, 0.1); --diff-del-soft: rgba(248, 81, 73, 0.1); --diff-add: rgba(46, 160, 67, 0.22); --diff-add-strong: #2ea043; --diff-del: rgba(248, 81, 73, 0.2); --diff-del-strong: #e5534b; --diff-mod-strong: #d29922; }
+body.theme-light { --diff-add-soft: rgba(46, 160, 67, 0.08); --diff-del-soft: rgba(207, 34, 46, 0.06); --diff-add: rgba(46, 160, 67, 0.16); --diff-del: rgba(207, 34, 46, 0.12); --diff-mod-strong: #bf8700; }
 .diff-mode #editor, .diff-mode #reading, .diff-mode #format-bar, .diff-mode #outline-pane, .diff-mode #ribbon-top,
 .diff-mode #btn-reload, .diff-mode #btn-number, .diff-mode #btn-outline, .diff-mode #btn-mode, .diff-mode #btn-more,
 .diff-mode #st-words, .diff-mode #st-chars { display: none !important; }
@@ -652,10 +652,6 @@ body.theme-light { --diff-add: rgba(46, 160, 67, 0.16); --diff-del: rgba(207, 34
 .diff-none { margin: 1em 0; color: var(--text-muted); }
 .diff-flash { animation: diff-flash 1.2s ease-out; }
 @keyframes diff-flash { from { outline: 2px solid var(--interactive-accent); outline-offset: 4px; } to { outline: 2px solid transparent; outline-offset: 4px; } }
-.diff-markers { position: absolute; right: 0; width: 8px; pointer-events: none; z-index: 5; }
-.diff-marker { position: absolute; right: 1px; width: 6px; border-radius: 2px; background: var(--diff-mod-strong); pointer-events: auto; cursor: pointer; }
-.diff-marker.is-add { background: var(--diff-add-strong); }
-.diff-marker.is-del { background: var(--diff-del-strong); }
 .workspace-leaf { position: relative; }
 .diff-source { font-family: var(--font-monospace); font-size: 13px; }
 .diff-lines { border-collapse: collapse; width: 100%; table-layout: fixed; }
@@ -668,3 +664,39 @@ body.theme-light { --diff-add: rgba(46, 160, 67, 0.16); --diff-del: rgba(207, 34
 .diff-lines tr.diff-line-del del { background: rgba(248, 81, 73, 0.4); text-decoration: none; }
 .diff-lines tr.diff-fold-row td { color: var(--text-muted); background: var(--background-secondary); cursor: pointer; padding: 2px 8px; }
 .diff-lines tr.diff-fold-row:hover td { color: var(--text-normal); }
+
+/* Navigation bar (left): the whole note, changes in an old and a new lane, the part on screen. */
+.diff-mode .view-content { margin-left: 22px; }
+.diff-nav { position: absolute; left: 0; width: 22px; z-index: 5; cursor: pointer; background: var(--background-secondary); border-right: 1px solid var(--background-modifier-border); touch-action: none; }
+.diff-nav-marks { position: absolute; inset: 4px 3px; }
+.diff-nav-mark { position: absolute; width: 7px; min-height: 2px; border-radius: 1px; }
+.diff-nav-mark.lane-old { left: 0; }
+.diff-nav-mark.lane-new { right: 0; }
+.diff-nav-mark.is-add { background: var(--diff-add-strong); }
+.diff-nav-mark.is-del { background: var(--diff-del-strong); }
+.diff-nav-mark.is-mod { background: var(--diff-mod-strong); }
+.diff-nav-view { position: absolute; left: 1px; right: 1px; border: 1px solid var(--text-muted); border-radius: 2px; background: var(--background-modifier-hover); pointer-events: none; margin-top: 4px; }
+
+/* Side by side: one row per block, old left and new right. */
+body.diff-split-mode .sizer { max-width: none; margin: 0; padding: 0 16px; }
+.diff-split { margin: 8px 0 24px; }
+.diff-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); position: relative; }
+.diff-row > .diff-cell { padding: 0 16px; min-width: 0; overflow-x: auto; }
+.diff-row > .diff-cell:first-child { border-right: 1px solid var(--background-modifier-border); }
+.diff-row.diff-head { position: sticky; top: 0; z-index: 2; background: var(--background-primary); border-bottom: 1px solid var(--background-modifier-border); font-size: 13px; color: var(--text-muted); }
+.diff-row.diff-head > .diff-cell { padding: 6px 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-row.diff-del > .diff-cell:first-child, .diff-row.diff-mod > .diff-cell:first-child { background: var(--diff-del-soft); }
+.diff-row.diff-add > .diff-cell:last-child, .diff-row.diff-mod > .diff-cell:last-child { background: var(--diff-add-soft); }
+.diff-row.diff-change::before { content: ""; position: absolute; left: -10px; top: 0; bottom: 0; width: 3px; background: var(--diff-mod-strong); }
+.diff-row.diff-add::before { background: var(--diff-add-strong); }
+.diff-row.diff-del::before { background: var(--diff-del-strong); }
+.diff-empty { background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--background-modifier-border) 6px 7px); }
+.diff-split ins { background: var(--diff-add); text-decoration: none; border-radius: 3px; }
+.diff-split del { background: var(--diff-del); text-decoration: none; border-radius: 3px; }
+.diff-split .diff-fold { margin: 4px 0; }
+.diff-lines-split col.diff-no { width: 3.2em; }
+.diff-lines-split td.diff-code { border-right: 1px solid var(--background-modifier-border); }
+.diff-lines-split td.diff-old-line { background: var(--diff-del); }
+.diff-lines-split td.diff-new-line { background: var(--diff-add); }
+.diff-lines-split td.diff-old-line del { background: rgba(248, 81, 73, 0.4); text-decoration: none; }
+.diff-lines-split td.diff-new-line ins { background: rgba(46, 160, 67, 0.4); text-decoration: none; }
