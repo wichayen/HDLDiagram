@@ -666,10 +666,10 @@ body.theme-light { --diff-add-soft: rgba(46, 160, 67, 0.08); --diff-del-soft: rg
 .diff-lines tr.diff-fold-row:hover td { color: var(--text-normal); }
 
 /* Navigation bar (right): the whole note, changes in an old and a new lane, the part on screen. */
-.diff-mode .view-content { margin-right: 22px; }
-.diff-nav { position: absolute; right: 0; width: 22px; z-index: 5; cursor: pointer; background: var(--background-secondary); border-left: 1px solid var(--background-modifier-border); touch-action: none; }
+.diff-mode .view-content { margin-right: var(--diff-nav-w, 22px); }
+.diff-nav { position: absolute; right: 0; width: var(--diff-nav-w, 22px); z-index: 5; cursor: pointer; background: var(--background-secondary); border-left: 1px solid var(--background-modifier-border); touch-action: none; }
 .diff-nav-marks { position: absolute; inset: 4px 3px; }
-.diff-nav-mark { position: absolute; width: 7px; min-height: 2px; border-radius: 1px; }
+.diff-nav-mark { position: absolute; width: calc(50% - 1px); min-height: 2px; border-radius: 1px; }
 .diff-nav-mark.lane-old { left: 0; }
 .diff-nav-mark.lane-new { right: 0; }
 .diff-nav-mark.is-add { background: var(--diff-add-strong); }
@@ -702,3 +702,5 @@ body.diff-split-mode .sizer { max-width: none; margin: 0; padding: 0 16px; }
 .diff-lines-split td.diff-new-line ins { background: rgba(46, 160, 67, 0.4); text-decoration: none; }
 .diff-btn.diff-toggle { width: auto; padding: 2px 10px; margin-left: 6px; font-size: var(--font-ui-small, 13px); border: 1px solid var(--background-modifier-border); border-radius: 6px; }
 .diff-btn.diff-toggle.is-active { background: var(--background-modifier-hover); color: var(--text-normal); }
+.diff-nav-resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: ew-resize; z-index: 1; }
+.diff-nav-resize:hover { background: var(--interactive-accent); opacity: 0.5; }

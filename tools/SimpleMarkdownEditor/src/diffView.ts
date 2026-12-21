@@ -95,7 +95,8 @@ export function showDiff(d: DiffDoc, dependencies: DiffDeps) {
   nav.title = "Changes in the whole note: click or drag to move";
   navMarks = make("div", "diff-nav-marks");
   navView = make("div", "diff-nav-view");
-  nav.append(navMarks, navView);
+  nav.append(navMarks, navView, resizeHandle());
+  setNavWidth(Number(localStorage.getItem("diff-nav-width")) || NAV_WIDTH);
   const scroller = $("view-content");
   scroller.parentElement!.appendChild(nav);
   const jump = (e: PointerEvent) => {
@@ -397,6 +398,43 @@ function placeNav() {
     }
   }
   placeView();
+}
+
+// ------------------------------------------------------------------ navigation bar width
+
+const NAV_WIDTH = 22;
+
+function setNavWidth(w: number) {
+  const width = Math.round(Math.min(160, Math.max(12, w)));
+  document.body.style.setProperty("--diff-nav-w", `${width}px`);
+  return width;
+}
+
+/** The bar's left edge: drag to widen or narrow it, double-click for the default width. */
+function resizeHandle(): HTMLElement {
+  const h = make("div", "diff-nav-resize");
+  h.title = "Drag to resize. Double-click: default width";
+  h.addEventListener("pointerdown", (e) => {
+    e.stopPropagation(); // not a click on the bar (that moves the page)
+    e.preventDefault();
+    h.setPointerCapture(e.pointerId);
+    const right = nav.getBoundingClientRect().right;
+    const move = (ev: PointerEvent) => localStorage.setItem("diff-nav-width", String(setNavWidth(right - ev.clientX)));
+    const up = () => {
+      h.removeEventListener("pointermove", move);
+      h.removeEventListener("pointerup", up);
+      placeNav();
+    };
+    h.addEventListener("pointermove", move);
+    h.addEventListener("pointerup", up);
+  });
+  h.addEventListener("dblclick", (e) => {
+    e.stopPropagation();
+    localStorage.removeItem("diff-nav-width");
+    setNavWidth(NAV_WIDTH);
+    placeNav();
+  });
+  return h;
 }
 
 function placeView() {

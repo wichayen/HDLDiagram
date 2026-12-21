@@ -61,7 +61,7 @@ what it hides.
 
 The **navigation bar** on the right shows the whole note: a mark for each change, in the old lane
 (deleted, changed) and the new lane (added, changed), and a box for the part on screen. Click or
-drag it to move. `Alt+↓` and `Alt+↑` go to the next and previous change, `Ctrl+E` switches
+drag it to move. Drag its left edge to make it wider or narrower (double-click: default width). `Alt+↓` and `Alt+↑` go to the next and previous change, `Ctrl+E` switches
 Rendered and Source, `Ctrl+Shift+E` the layout. These choices are remembered.
 
 **TortoiseGit**: Settings → Diff Viewer → **Advanced…** → **Add…**, extension `.md`, external
