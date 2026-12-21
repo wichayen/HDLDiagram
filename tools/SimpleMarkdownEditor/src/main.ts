@@ -32,7 +32,7 @@ import type { HdlReply } from "./globals";
 import { editorLibrary, editorRender } from "../../../src/core/editorApi";
 import { editorDocument, examples } from "../../../src/editorPage";
 import { type Heading, LINK_RE, NUMBER_EVENT, findHeading, findHeadingIndex, frontMatterEnd, headingRenames, linkText, mdTarget, noteHeadings, targetPart } from "./links";
-import { showDiff, type DiffDoc } from "./diffView";
+import { DiffTab, type DiffDoc } from "./diffView";
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -123,15 +123,32 @@ const view = new EditorView({ parent: $("editor"), state: EditorState.create({ d
 // ------------------------------------------------------------------ document and files
 
 // mtime: when the file was last written, as the server last saw it (outside changes differ).
-const doc = { path: null as string | null, name: "Untitled.md", saved: "", mtime: null as string | null };
-type DiskFile = { path: string; name: string; text: string; mtime: string | null };
+// dir: the server's number for the file's folder, which serves the note's images.
+interface Doc {
+  path: string | null;
+  name: string;
+  saved: string;
+  mtime: string | null;
+  dir: number | null;
+}
+type DiskFile = { path: string; name: string; text: string; mtime: string | null; dir?: number | null };
+/** The note of the active note tab (while a diff tab is active: the last note shown). */
+let doc: Doc = { path: null, name: "Untitled.md", saved: "", mtime: null, dir: null };
 const text = () => view.state.doc.toString();
 const dirty = () => text() !== doc.saved;
 const title = () => doc.name.replace(/\.(md|markdown)$/i, "");
 
 function updateTitle() {
-  $("tab-title").textContent = title();
-  $("tab-dirty").hidden = !dirty();
+  if (active) refreshTab(active);
+  if (active?.kind === "diff") {
+    const name = active.diff.title;
+    $("crumb-folder").textContent = "";
+    $("crumb-sep").hidden = true;
+    $("crumb-title").textContent = name;
+    $("view-header").title = name;
+    document.title = `Diff: ${name} - Markdown`;
+    return;
+  }
   $("crumb-title").textContent = title();
   const parts = (doc.path ?? "").split(/[\\/]/);
   $("crumb-folder").textContent = doc.path ? parts[parts.length - 2] ?? "" : "";
@@ -184,7 +201,9 @@ async function save(as = false, force = false): Promise<void> {
   let conflict = false;
   saving = (async () => {
     try {
-      const r = await api<{ cancelled?: boolean; conflict?: boolean; path: string; name: string; mtime: string | null }>("/api/save", {
+      const r = await api<{ cancelled?: boolean; conflict?: boolean; path: string; name: string; mtime: string | null; dir?: number }>("/api/save", {
+        path: doc.path,
+        name: doc.name,
         text: content,
         as: as || !doc.path,
         mtime: doc.mtime,
@@ -200,7 +219,9 @@ async function save(as = false, force = false): Promise<void> {
       doc.name = r.name;
       doc.saved = content;
       doc.mtime = r.mtime;
-      localStorage.removeItem("md-draft");
+      doc.dir = r.dir ?? null;
+      window.mdRender.setDocBase(`/doc/${doc.dir ?? "-"}/`);
+      if (first) localStorage.removeItem("md-draft");
       updateTitle();
       status(first ? `Saved to ${r.path}` : "Saved");
     } catch (e) {
@@ -234,32 +255,28 @@ async function reload(ask = true) {
   if (ask && dirty() && !confirm("Discard the changes made here and load the file from disk?\n(Ctrl+Z can bring them back.)")) return;
   window.clearTimeout(saveTimer);
   if (saving) await saving;
-  let st: { file?: DiskFile | null; error?: string };
+  let f: DiskFile;
   try {
-    st = (await getJson("/api/state")) as typeof st;
+    f = await api<DiskFile>("/api/read", { path: doc.path });
   } catch (e) {
     status(`Cannot reload: ${(e as Error).message}`, true);
     return;
   }
-  if (!st.file) {
-    status(st.error ?? "Cannot read the file.", true);
-    return;
-  }
-  const same = st.file.text === text();
-  doc.saved = st.file.text; // first, so the change below is not "unsaved"
-  doc.mtime = st.file.mtime;
-  if (!same) setText(st.file.text);
+  const same = f.text === text();
+  doc.saved = f.text; // first, so the change below is not "unsaved"
+  doc.mtime = f.mtime;
+  if (!same) setText(f.text);
   updateTitle();
   status(same ? "Already up to date with the file on disk" : "Reloaded from disk");
 }
 
 /** Back in this window: if another program changed the file, load it (or say so). */
 async function checkDisk() {
-  if (!doc.path || saving || document.querySelector(".hdl-edit")) return;
+  if (active?.kind !== "note" || !doc.path || saving || document.querySelector(".hdl-edit")) return;
   try {
-    const st = (await getJson("/api/state")) as { file?: DiskFile | null };
-    if (!st.file || st.file.mtime === doc.mtime || st.file.path !== doc.path) return;
-    if (st.file.text === doc.saved) doc.mtime = st.file.mtime; // touched, not changed
+    const f = await api<DiskFile>("/api/read", { path: doc.path });
+    if (f.mtime === doc.mtime) return;
+    if (f.text === doc.saved) doc.mtime = f.mtime; // touched, not changed
     else if (!dirty()) await reload(false);
     else status("The file was changed on disk by another program. Reload (Ctrl+R) to load it.", true);
   } catch {
@@ -267,61 +284,311 @@ async function checkDisk() {
   }
 }
 
-function load(file: { path?: string | null; name?: string; text: string; mtime?: string | null }, draft = false) {
-  doc.path = file.path ?? null;
-  doc.mtime = file.mtime ?? null;
-  doc.name = file.name ?? "Untitled.md";
-  doc.saved = draft ? "" : file.text;
+// ------------------------------------------------------------------ tabs
+// Several notes (and comparisons) in one window, as Obsidian's tabs. There is one editor view:
+// a note tab keeps its own editor state (text, cursor, undo history) while another is shown.
+
+interface NoteTab {
+  kind: "note";
+  doc: Doc;
+  state: EditorState;
+  scroll: number;
+  el: HTMLElement;
+}
+interface CompareTab {
+  kind: "diff";
+  diff: DiffTab;
+  scroll: number;
+  el: HTMLElement;
+  /** Compared tabs (Compare with): the diff follows their edits. Null: two files (--diff). */
+  sources: [NoteTab, NoteTab] | null;
+}
+type Tab = NoteTab | CompareTab;
+type InboxItem = { seq: number; file?: DiskFile; diff?: DiffDoc; error?: string };
+
+const tabs: Tab[] = [];
+let active: Tab | null = null;
+const diffActive = () => active?.kind === "diff";
+const noteText = (t: NoteTab) => (t === active ? text() : t.state.doc.toString());
+const noteDirty = (t: NoteTab) => noteText(t) !== t.doc.saved;
+const tabTitle = (t: Tab) => (t.kind === "diff" ? t.diff.title : t.doc.name.replace(/\.(md|markdown)$/i, ""));
+const folderOf = (d: Doc) => (d.path ?? "").split(/[\\/]/).slice(-2, -1)[0] ?? "";
+const samePath = (a: string | null, b: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase(); // Windows
+
+function noteState(content: string) {
   // Start below the front matter, so it shows as properties (Obsidian opens a note the same way).
-  view.setState(EditorState.create({ doc: file.text, selection: { anchor: frontMatterEnd(file.text) }, extensions: extensions() }));
-  folds.clear();
-  outlineFolds.clear();
-  updateTitle();
-  drawOutline();
-  updateStatus();
-  if (body.classList.contains("mode-reading")) renderReading();
-  view.scrollDOM.scrollTop = 0;
-  $("view-content").scrollTop = 0;
+  return EditorState.create({ doc: content, selection: { anchor: frontMatterEnd(content) }, extensions: extensions() });
 }
 
-/** Before leaving this note: saved notes are saved now; an unsaved new note asks. */
-async function leaveOk(): Promise<boolean> {
-  if (!doc.path) return !text().trim() || confirm("This new note has not been saved to a file. Discard it?");
+function tabHeader(): HTMLElement {
+  const el = make("div", "workspace-tab-header");
+  const close = make("span", "workspace-tab-header-close clickable-icon");
+  setHtml(close, ICON.close);
+  close.title = "Close (Ctrl+W)";
+  el.append(make("span", "workspace-tab-header-icon"), make("span", "workspace-tab-header-title"), make("span", "workspace-tab-header-dirty"), close);
+  return el;
+}
+
+/** Puts a new tab next to the active one (not shown yet: activate it). */
+function addTab(tab: Tab) {
+  const el = tab.el;
+  setHtml(el.firstElementChild as HTMLElement, tab.kind === "diff" ? ICON.compare : ICON.file);
+  el.addEventListener("click", (e) => {
+    if ((e.target as Element).closest(".workspace-tab-header-close")) void closeTab(tab);
+    else void activate(tab);
+  });
+  el.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault()); // no autoscroll
+  el.addEventListener("auxclick", (e) => {
+    if (e.button !== 1) return;
+    e.preventDefault();
+    void closeTab(tab); // middle click
+  });
+  el.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    tabMenu(tab, e);
+  });
+  tabs.splice(active ? tabs.indexOf(active) + 1 : tabs.length, 0, tab);
+  drawTabs();
+}
+
+function removeTab(tab: Tab) {
+  tabs.splice(tabs.indexOf(tab), 1);
+  tab.el.remove();
+  drawTabs();
+}
+
+function drawTabs() {
+  $("tab-bar").replaceChildren(...tabs.map((t) => t.el), $("tab-new")); // + after the last tab
+  for (const t of tabs) refreshTab(t);
+  // The files open in this window, to open again after a reload (F5).
+  const files = tabs.flatMap((t) => (t.kind === "note" && t.doc.path ? [t.doc.path] : []));
+  sessionStorage.setItem("md-open", JSON.stringify({ files, active: active?.kind === "note" ? active.doc.path : null }));
+}
+
+/** After a reload: the files this window had open. */
+async function restoreTabs() {
+  let saved: { files?: string[]; active?: string | null } = {};
+  try {
+    saved = JSON.parse(sessionStorage.getItem("md-open") ?? "{}") as typeof saved;
+  } catch {
+    return;
+  }
+  for (const path of saved.files ?? []) {
+    try {
+      openNoteTab(await api<DiskFile>("/api/read", { path }));
+    } catch {
+      // gone since
+    }
+  }
+  const back = tabs.find((t) => t.kind === "note" && samePath(t.doc.path, saved.active ?? null)) ?? tabs[0];
+  if (back) await activate(back);
+}
+
+function refreshTab(t: Tab) {
+  t.el.classList.toggle("is-active", t === active);
+  t.el.children[1].textContent = tabTitle(t);
+  t.el.title = t.kind === "diff" ? `Compare: ${t.diff.title}` : t.doc.path ?? "Not saved yet";
+  (t.el.children[2] as HTMLElement).hidden = t.kind === "diff" || !noteDirty(t);
+}
+
+/** Shows `tab`: the note's own editor state, or the comparison. */
+async function activate(tab: Tab) {
+  if (tab === active) return;
+  const scroller = $("view-content");
+  const prev = active;
+  if (prev?.kind === "note") {
+    window.clearTimeout(saveTimer);
+    if (doc.path && dirty() && autosave()) await save();
+    prev.state = view.state;
+    prev.scroll = scroller.scrollTop;
+  } else if (prev?.kind === "diff") {
+    prev.scroll = scroller.scrollTop;
+    prev.diff.deactivate();
+  }
+  active = tab;
+  backStack.length = 0;
+  if (tab.kind === "note") {
+    doc = tab.doc;
+    window.mdRender.setDocBase(`/doc/${doc.dir ?? "-"}/`);
+    view.setState(tab.state);
+    // Settings changed while another tab was shown.
+    view.dispatch({ effects: [lpConf.reconfigure(flag("source", false) ? [] : livePreview()), numbersConf.reconfigure(flag("lines", false) ? lineNumbers() : [])] });
+    folds.clear();
+    outlineFolds.clear();
+    previous = null;
+    updateTitle();
+    drawOutline();
+    updateStatus();
+    updateFormatBar();
+    if (body.classList.contains("mode-reading")) renderReading();
+  } else {
+    // Compared tabs: their texts now (edited since?).
+    const [a, b] = tab.sources ?? [];
+    if (a && b && tabs.includes(a) && tabs.includes(b)) tab.diff.setDoc(compareDoc(a, b));
+    tab.diff.activate();
+    updateTitle();
+  }
+  drawTabs();
+  scroller.scrollTop = tab.scroll;
+  window.requestAnimationFrame(() => (scroller.scrollTop = tab.scroll)); // after the editor has measured
+}
+
+/** Before closing the active note: saved notes are saved now; an unsaved new note asks. */
+async function closeOk(): Promise<boolean> {
+  if (!doc.path) return !text().trim() || confirm("This new note has not been saved to a file. Close it and discard it?");
   if (!dirty()) return true;
   if (autosave() || confirm(`Save the changes to "${doc.name}" first?\n\nOK: save.  Cancel: more choices.`)) {
     await save();
     return !dirty();
   }
-  return confirm(`Discard the unsaved changes to "${doc.name}"?\n\nOK: discard them.  Cancel: stay here.`);
+  return confirm(`Discard the unsaved changes to "${doc.name}"?\n\nOK: discard them.  Cancel: keep the tab open.`);
 }
 
-async function newNote() {
-  if (!(await leaveOk())) return;
-  await api("/api/new");
-  localStorage.removeItem("md-draft");
-  load({ text: "" });
-  setMode("editing");
-  view.focus();
+async function closeTab(tab: Tab) {
+  if (!tabs.includes(tab)) return;
+  if (tab.kind === "note" && noteDirty(tab)) {
+    await activate(tab); // show what is about to close, then ask
+    if (!(await closeOk())) return;
+  }
+  if (tab.kind === "note" && !tab.doc.path) localStorage.removeItem("md-draft");
+  if (tab === active) {
+    const i = tabs.indexOf(tab);
+    await activate(tabs[i + 1] ?? tabs[i - 1] ?? openNoteTab({ text: "" })); // never no tab
+  }
+  removeTab(tab);
+  for (const t of tabs) {
+    if (t.kind === "diff" && t.sources?.includes(tab as NoteTab)) t.sources = null; // keeps the last texts
+  }
+}
+
+async function closeOthers(keep: Tab) {
+  for (const t of [...tabs]) if (t !== keep) await closeTab(t);
+}
+
+function stepTab(step: number) {
+  if (tabs.length < 2 || !active) return;
+  void activate(tabs[(tabs.indexOf(active) + step + tabs.length) % tabs.length]);
+}
+
+function openNoteTab(file: { path?: string | null; name?: string; text: string; mtime?: string | null; dir?: number | null }, draft = false): NoteTab {
+  const d: Doc = { path: file.path ?? null, name: file.name ?? "Untitled.md", saved: draft ? "" : file.text, mtime: file.mtime ?? null, dir: file.dir ?? null };
+  const tab: NoteTab = { kind: "note", doc: d, state: noteState(file.text), scroll: 0, el: tabHeader() };
+  addTab(tab);
+  return tab;
+}
+
+/** A file from the disk: the tab it is in already, else a new tab (in place of an empty new note). */
+async function showFile(f: DiskFile) {
+  const open = tabs.find((t): t is NoteTab => t.kind === "note" && samePath(t.doc.path, f.path));
+  if (open) return activate(open);
+  const blank = active?.kind === "note" && !doc.path && !text() ? active : null;
+  await activate(openNoteTab(f));
+  if (blank) removeTab(blank);
+}
+
+function newNote() {
+  void activate(openNoteTab({ text: "" })).then(() => {
+    setMode("editing");
+    view.focus();
+  });
 }
 
 async function openNote() {
-  if (!(await leaveOk())) return;
   try {
-    const r = await api<{ cancelled?: boolean; path: string; name: string; text: string }>("/api/open");
+    const r = await api<{ cancelled?: boolean; files?: DiskFile[] }>("/api/open", { path: active?.kind === "note" ? doc.path : null });
     if (r.cancelled) return;
-    load(r);
+    for (const f of r.files ?? []) await showFile(f);
   } catch (e) {
     status((e as Error).message, true);
   }
 }
 
+/** Files and comparisons sent by the server: given on the command line, or by a later start. */
+async function receive(item: InboxItem) {
+  if (item.file) await showFile(item.file);
+  else if (item.diff) {
+    const tab: CompareTab = { kind: "diff", diff: new DiffTab(item.diff, diffDeps()), scroll: 0, el: tabHeader(), sources: null };
+    addTab(tab);
+    await activate(tab);
+  } else if (item.error) status(item.error, true);
+}
+
+/** The last item taken from the server's inbox, and the server run it is from (kept over a
+ *  reload, which must not open them again). */
+let seen = Number(sessionStorage.getItem("md-seen")) || 0;
+let boot = sessionStorage.getItem("md-boot") ?? "";
+
+/** What the server has for this window: files and diffs given at start, or by a later start. */
+async function takeInbox(wait: boolean) {
+  const r = await api<{ boot: string; items: InboxItem[] }>("/api/inbox", { after: seen, boot, wait, title: document.title });
+  if (r.boot !== boot) {
+    boot = r.boot; // a new run of the server numbers from 1 again
+    seen = 0;
+    sessionStorage.setItem("md-boot", boot);
+  }
+  for (const item of r.items) {
+    if (item.seq <= seen) continue;
+    seen = item.seq;
+    sessionStorage.setItem("md-seen", String(seen));
+    await receive(item);
+  }
+}
+
+/** Waits for what the server sends (a long poll: answered at once when something comes). */
+async function inboxLoop() {
+  for (;;) {
+    try {
+      await takeInbox(true);
+    } catch {
+      await new Promise((done) => window.setTimeout(done, 5000)); // the server is gone or busy
+    }
+  }
+}
+
+// ------------------------------------------------------------------ compare two tabs
+
+const diffDeps = () => ({ renderHdl, isDark, icon: { up: ICON.up, down: ICON.down, swap: ICON.swap }, retitle: updateTitle });
+
+function compareDoc(a: NoteTab, b: NoteTab): DiffDoc {
+  let [na, nb] = [a.doc.name, b.doc.name];
+  if (na === nb) [na, nb] = [a, b].map((t) => (folderOf(t.doc) ? `${folderOf(t.doc)}/${t.doc.name}` : t.doc.name));
+  return { old: { name: na, text: noteText(a) }, new: { name: nb, text: noteText(b) }, dir: b.doc.dir ?? a.doc.dir };
+}
+
+/** `a` on the left, `b` on the right, in a tab of its own that follows their edits. */
+async function compareTabs(a: NoteTab, b: NoteTab) {
+  const open = tabs.find((t): t is CompareTab => t.kind === "diff" && !!t.sources && t.sources[0] === a && t.sources[1] === b);
+  if (open) return activate(open);
+  const tab: CompareTab = { kind: "diff", diff: new DiffTab(compareDoc(a, b), diffDeps()), scroll: 0, el: tabHeader(), sources: [a, b] };
+  addTab(tab);
+  await activate(tab);
+}
+
+/** The active note against another open note (asks which, when there are several). */
+function compareWith() {
+  if (active?.kind !== "note") return;
+  const me = active;
+  const others = tabs.filter((t): t is NoteTab => t.kind === "note" && t !== me);
+  if (!others.length) status("Open another note (Ctrl+O) to compare this one with.", true);
+  else if (others.length === 1) void compareTabs(me, others[0]);
+  else openPicker(others.map((t) => ({ name: tabTitle(t), keys: folderOf(t.doc), run: () => void compareTabs(me, t) })), "Compare with…", "No other notes open.");
+}
+
+function tabMenu(tab: Tab, e: MouseEvent) {
+  const items: MenuItem[] = [];
+  const me = active;
+  if (tab.kind === "note" && me?.kind === "note" && tab !== me) items.push({ title: `Compare "${tabTitle(me)}" with this`, run: () => void compareTabs(me, tab) }, "-");
+  items.push({ title: "Close", run: () => void closeTab(tab) }, { title: "Close other tabs", run: () => void closeOthers(tab) });
+  contextMenu(e.clientX, e.clientY, items);
+}
+
 // Closing the window (or tab) with unsaved changes: the browser asks first. An untitled note is
 // kept as a draft in the browser, so it does not need to.
 window.addEventListener("beforeunload", (e) => {
-  if (dirty() && doc.path) e.preventDefault();
+  if (tabs.some((t) => t.kind === "note" && t.doc.path && noteDirty(t))) e.preventDefault();
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden" && doc.path && dirty() && autosave()) void save();
+  if (document.visibilityState === "hidden" && active?.kind === "note" && doc.path && dirty() && autosave()) void save();
 });
 
 // ------------------------------------------------------------------ reading view
@@ -503,7 +770,7 @@ async function exportHtml() {
     "",
   ].join("\n");
   try {
-    const res = await api<{ cancelled?: boolean; path?: string }>("/api/export", { html, name: `${name}.html` });
+    const res = await api<{ cancelled?: boolean; path?: string }>("/api/export", { html, name: `${name}.html`, path: doc.path });
     status(res.cancelled ? "" : `Exported to ${res.path}`);
   } catch (e) {
     status(`Export failed: ${(e as Error).message}`, true);
@@ -569,12 +836,6 @@ function locate(line: number, source: string): BlockRef | null {
   const same = (b: BlockRef | null) => (b && b.source.replace(/\s+$/, "") === want ? b : null);
   const all = text();
   return same(findBlock(all, line, line, source)) ?? same(findBlock(all, 0, view.state.doc.lines, source));
-}
-
-async function getJson(path: string): Promise<unknown> {
-  const j = (await (await fetch(path)).json()) as { error?: string };
-  if (j && j.error) throw new Error(j.error);
-  return j;
 }
 
 function editHdl(line: number, source: string) {
@@ -1121,11 +1382,17 @@ interface Command {
   keys?: string;
   run: () => void;
   checked?: () => boolean;
+  /** Also for a comparison tab (the others work on a note). */
+  anyTab?: boolean;
 }
 
 const commands: Command[] = [
-  { id: "new", name: "Create new note", keys: "Ctrl+N", run: () => void newNote() },
-  { id: "open", name: "Open file…", keys: "Ctrl+O", run: () => void openNote() },
+  { id: "new", name: "Create new note", keys: "Ctrl+N", run: newNote, anyTab: true },
+  { id: "open", name: "Open file…", keys: "Ctrl+O", run: () => void openNote(), anyTab: true },
+  { id: "close", name: "Close tab", keys: "Ctrl+W", run: () => active && void closeTab(active), anyTab: true },
+  { id: "next-tab", name: "Next tab", keys: "Ctrl+Tab", run: () => stepTab(1), anyTab: true },
+  { id: "prev-tab", name: "Previous tab", keys: "Ctrl+Shift+Tab", run: () => stepTab(-1), anyTab: true },
+  { id: "compare", name: "Compare with another tab…", run: compareWith },
   // Ctrl+S saves at once, without asking, even over a version another program saved meanwhile.
   { id: "save", name: "Save", keys: "Ctrl+S", run: () => void save(false, true) },
   {
@@ -1150,12 +1417,18 @@ const commands: Command[] = [
   { id: "formatbar", name: "Formatting toolbar", run: () => setFormatBar(!flag("formatbar", true)), checked: () => flag("formatbar", true) },
   { id: "number", name: "Number headings", run: () => numberHeadings() },
   { id: "unnumber", name: "Remove heading numbers", run: () => numberHeadings(true) },
-  { id: "theme", name: "Toggle light / dark theme", run: () => setTheme(!isDark()) },
+  { id: "theme", name: "Toggle light / dark theme", run: () => setTheme(!isDark()), anyTab: true },
   { id: "search", name: "Search in this note", keys: "Ctrl+F", run: () => (setMode("editing"), openSearchPanel(view)) },
   { id: "html", name: "Export as HTML…", run: () => void exportHtml() },
   { id: "pdf", name: "Export to PDF / print", run: exportPdf },
 ];
 const cmd = (id: string) => commands.find((c) => c.id === id)!;
+
+/** Runs a command; one for notes does nothing in a comparison tab (it would act on a hidden note). */
+function runCmd(c: Command) {
+  if (diffActive() && !c.anyTab) status(`${c.name}: switch to a note tab first.`, true);
+  else c.run();
+}
 
 let menu: HTMLElement | null = null;
 function closeMenu() {
@@ -1179,7 +1452,7 @@ function openMenu(anchor: HTMLElement, ids: string[]) { // "-" = separator
     item.append(check, make("span", "menu-item-title", c.name), make("span", "menu-item-keys", c.keys ?? ""));
     item.addEventListener("click", () => {
       closeMenu();
-      c.run();
+      runCmd(c);
     });
     menu.appendChild(item);
   }
@@ -1197,22 +1470,31 @@ document.addEventListener("keydown", (e) => {
 });
 
 function openPalette() {
+  const shown = commands.filter((c) => !diffActive() || c.anyTab);
+  openPicker(
+    shown.map((c) => ({ name: c.name + (c.checked ? (c.checked() ? "  (on)" : "  (off)") : ""), keys: c.keys, run: c.run })),
+    "Type a command…",
+    "No commands found.",
+  );
+}
+
+/** A list to choose from, filtered as you type (the command palette, Compare with). */
+function openPicker(items: { name: string; keys?: string; run: () => void }[], placeholder: string, empty: string) {
   closeMenu();
   const back = $("palette");
   const input = $<HTMLInputElement>("palette-input");
   const list = $("palette-list");
   let sel = 0;
-  let shown: Command[] = [];
+  let shown: typeof items = [];
   const draw = () => {
     const q = input.value.toLowerCase().split(/\s+/).filter(Boolean);
-    shown = commands.filter((c) => q.every((w) => c.name.toLowerCase().includes(w)));
+    shown = items.filter((c) => q.every((w) => c.name.toLowerCase().includes(w)));
     sel = Math.min(sel, Math.max(0, shown.length - 1));
     list.replaceChildren();
     shown.forEach((c, i) => {
       const row = document.createElement("div");
       row.className = `suggestion-item${i === sel ? " is-selected" : ""}`;
-      const name = c.name + (c.checked ? (c.checked() ? "  (on)" : "  (off)") : "");
-      row.append(make("span", "suggestion-title", name), make("span", "suggestion-keys", c.keys ?? ""));
+      row.append(make("span", "suggestion-title", c.name), make("span", "suggestion-keys", c.keys ?? ""));
       row.addEventListener("mousemove", () => {
         if (sel !== i) {
           sel = i;
@@ -1222,7 +1504,7 @@ function openPalette() {
       row.addEventListener("click", () => choose(i));
       list.appendChild(row);
     });
-    if (!shown.length) list.append(make("div", "suggestion-empty", "No commands found."));
+    if (!shown.length) list.append(make("div", "suggestion-empty", empty));
   };
   const close = () => {
     back.hidden = true;
@@ -1235,6 +1517,7 @@ function openPalette() {
     c?.run();
   };
   input.value = "";
+  input.placeholder = placeholder;
   back.hidden = false;
   input.oninput = () => {
     sel = 0;
@@ -1251,7 +1534,7 @@ function openPalette() {
     } else if (e.key === "Escape") {
       e.preventDefault();
       close();
-      view.focus();
+      if (!diffActive()) view.focus();
     }
   };
   back.onmousedown = (e) => e.target === back && close();
@@ -1291,6 +1574,9 @@ const ICON = {
   chevron: svg('<path d="M6 9l6 6 6-6"/>'),
   fold: svg('<path d="M7 20l5-5 5 5M7 4l5 5 5-5"/>'),
   close: svg('<path d="M18 6L6 18M6 6l12 12"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  compare: svg('<rect x="3" y="4" width="7" height="16" rx="1"/><rect x="14" y="4" width="7" height="16" rx="1"/><path d="M5.5 9h2M5.5 12h2M16.5 12h2M16.5 15h2"/>'),
+  swap: svg('<path d="M4 8h15l-4-4M20 16H5l4 4"/>'),
 };
 
 function setupChrome() {
@@ -1298,6 +1584,7 @@ function setupChrome() {
     ["new", ICON.newNote, "Create new note (Ctrl+N)"],
     ["open", ICON.open, "Open file (Ctrl+O)"],
     ["save-as", ICON.save, "Save as (Ctrl+Shift+S)"],
+    ["compare", ICON.compare, "Compare with another tab"],
     ["palette", ICON.palette, "Open command palette (Ctrl+P)"],
   ];
   for (const [id, icon, label] of ribbon) {
@@ -1306,13 +1593,17 @@ function setupChrome() {
     setHtml(b, icon);
     b.setAttribute("aria-label", label);
     b.title = label;
-    b.addEventListener("click", () => (id === "palette" ? openPalette() : cmd(id).run()));
+    b.addEventListener("click", () => (id === "palette" ? openPalette() : runCmd(cmd(id))));
     $("ribbon-top").appendChild(b);
   }
   const theme = $("ribbon-theme");
   setHtml(theme, ICON.theme);
   theme.addEventListener("click", () => setTheme(!isDark()));
-  setHtml($("tab-icon"), ICON.file);
+  const plus = $("tab-new");
+  setHtml(plus, ICON.plus);
+  plus.addEventListener("click", newNote);
+  // Double-click the empty part of the tab bar: a new note, as in a browser.
+  $("tab-bar").addEventListener("dblclick", (e) => e.target === e.currentTarget && newNote());
   setHtml($("btn-more"), ICON.more);
   setHtml($("btn-outline"), ICON.outline);
   setHtml($("btn-mono"), ICON.mono);
@@ -1332,7 +1623,7 @@ function setupChrome() {
   $("outline-close").addEventListener("click", () => setOutline(false));
   $("btn-mode").addEventListener("click", toggleMode);
   $("btn-more").addEventListener("click", (e) =>
-    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "formatbar", "number", "unnumber", "-", "reload", "source", "lines", "readable", "mono", "-", "save", "autosave", "open", "save-as", "html", "pdf", "-", "theme", "search"]),
+    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "formatbar", "number", "unnumber", "-", "reload", "source", "lines", "readable", "mono", "-", "save", "autosave", "open", "save-as", "html", "pdf", "-", "compare", "close", "-", "theme", "search"]),
   );
   // Click below the end of the note: put the cursor at the end, as Obsidian does.
   $("view-content").addEventListener("mousedown", (e) => {
@@ -1359,16 +1650,27 @@ function setupChrome() {
   );
   document.addEventListener("keydown", (e) => {
     const mod = e.ctrlKey || e.metaKey;
-    if (!mod || body.classList.contains("diff-mode")) return; // a diff has nothing to save or open
+    // Tabs: Ctrl+Tab and Ctrl+Shift+Tab, or Ctrl+PageDown and Ctrl+PageUp.
+    if (mod && !e.altKey && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) {
+      e.preventDefault();
+      stepTab(e.key === "PageUp" || (e.key === "Tab" && e.shiftKey) ? -1 : 1);
+      return;
+    }
+    if (active?.kind === "diff" && active.diff.onKey(e)) {
+      e.preventDefault();
+      return;
+    }
+    if (!mod) return;
     const k = shortcutLetter(e);
     const run = (id: string) => {
       e.preventDefault();
       if (id === "palette") openPalette();
-      else cmd(id).run();
+      else runCmd(cmd(id));
     };
     if (k === "s") run(e.shiftKey ? "save-as" : "save");
     else if (k === "o" && !e.shiftKey) run("open");
     else if (k === "n" && !e.shiftKey) run("new");
+    else if (k === "w" && !e.shiftKey) run("close");
     else if (k === "e") run("mode");
     else if (k === "p") run("palette");
     else if (k === "r" && !e.shiftKey) run("reload"); // instead of reloading the page
@@ -1406,24 +1708,20 @@ async function start() {
   $("outline-pane").hidden = !flag("outline", false);
   $("btn-outline").classList.toggle("is-active", outlineOpen());
   body.classList.toggle("source-mode", flag("source", false));
-  let state: { file?: { path: string; name: string; text: string } | null; diff?: DiffDoc; error?: string } = {};
+  setMode(settings.get("mode", "editing") === "reading" ? "reading" : "editing");
+  // What the window had open (a reload), what it opens with (files, or --diff), then what later
+  // starts of the program send.
+  await restoreTabs();
   try {
-    state = (await (await fetch("/api/state")).json()) as typeof state;
+    await takeInbox(false);
   } catch {
     status("Cannot reach the editor server.", true);
   }
-  if (state.diff) {
-    // --diff: a read-only comparison of two files; the editor stays hidden.
-    showDiff(state.diff, { renderHdl, isDark, icon: { up: ICON.up, down: ICON.down } });
-    return;
-  }
-  if (state.file) load(state.file);
-  else {
+  if (!tabs.length) {
     const draft = localStorage.getItem("md-draft");
-    load({ text: draft ?? "" }, !!draft);
+    await activate(openNoteTab({ text: draft ?? "" }, !!draft));
   }
-  if (state.error) status(state.error, true);
-  setMode(settings.get("mode", "editing") === "reading" ? "reading" : "editing");
+  void inboxLoop();
 }
 
 void start();

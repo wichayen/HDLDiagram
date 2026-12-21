@@ -9,13 +9,11 @@
 </head>
 <body class="theme-dark">
 <div class="app-container">
-  <!-- One tab, as in Obsidian's tab bar -->
+  <!-- Tabs, as in Obsidian's tab bar: one per open note or comparison -->
   <div class="titlebar">
     <div class="ribbon-corner"></div>
-    <div class="workspace-tab-header is-active">
-      <span id="tab-icon" class="workspace-tab-header-icon"></span>
-      <span id="tab-title" class="workspace-tab-header-title"></span>
-      <span id="tab-dirty" class="workspace-tab-header-dirty" title="Unsaved changes" hidden></span>
+    <div id="tab-bar" class="tab-bar">
+      <button id="tab-new" class="clickable-icon tab-new" title="New note (Ctrl+N)" aria-label="New note"></button>
     </div>
   </div>
 

@@ -1,4 +1,4 @@
-"""Simple Markdown editor: one Markdown file at a time, Obsidian-style preview.
+"""Simple Markdown editor: Markdown files in tabs, Obsidian-style preview.
 
 Standard library only, for development: SimpleMarkdownEditor.exe (launcher/Server.cs) is the same
 server in one file, with no Python. The page (static/) renders everything in the browser:
@@ -7,7 +7,8 @@ blocks with the plugin's own core bundled into static/editor.js, so they look ex
 in Obsidian.
 
 Usage (from anywhere):
-    python tools/SimpleMarkdownEditor/editor.py [note.md] [--port 8770] [--no-browser] [--app]
+    python tools/SimpleMarkdownEditor/editor.py [note.md ...] [--port 8770] [--no-browser] [--app]
+    python tools/SimpleMarkdownEditor/editor.py --diff OLD NEW [--names OLD_NAME NEW_NAME]
 
 --app is how SimpleMarkdownEditor.exe starts it (Windows "Open with"): the note opens in its
 own browser window (Edge or Chrome app mode), and the server stops by itself once that window
@@ -80,7 +81,7 @@ if mode == "export":
     p = filedialog.asksaveasfilename(parent=root, title="Export as HTML", filetypes=[("HTML", "*.html *.htm"), ("All files", "*.*")],
                                      initialdir=initialdir or None, initialfile=initial or "note.html", defaultextension=".html")
 elif mode == "open":
-    p = filedialog.askopenfilename(parent=root, title="Open", filetypes=types, initialdir=initialdir or None)
+    p = "\n".join(filedialog.askopenfilenames(parent=root, title="Open", filetypes=types, initialdir=initialdir or None))
 else:
     p = filedialog.asksaveasfilename(parent=root, title="Save as", filetypes=types, initialdir=initialdir or None,
                                      initialfile=initial or "Untitled.md", defaultextension=".md")
@@ -89,7 +90,8 @@ sys.stdout.write(p or "")
 
 
 def ask_path(mode: str, initial: str = "", initialdir: str = "") -> str:
-    """Native file dialog in a separate process (tkinter must own its own main thread)."""
+    """Native file dialog in a separate process (tkinter must own its own main thread).
+    "open" may give several paths, one per line."""
     r = subprocess.run(
         [sys.executable, "-c", DIALOG_SCRIPT, mode, initial, initialdir],
         capture_output=True, text=True, encoding="utf-8", timeout=600,
@@ -106,27 +108,102 @@ def mtime(path: Path) -> str | None:
         return None
 
 
+# Folders whose images the page may show (/doc/<number>/...): those of the files it has opened.
+DIRS: list[Path] = []
+DIRS_LOCK = threading.Lock()
+
+
+def dir_id(folder: Path) -> int:
+    with DIRS_LOCK:
+        if folder not in DIRS:
+            DIRS.append(folder)
+        return DIRS.index(folder)
+
+
 def open_doc(path: Path) -> dict:
     # A file that does not exist yet opens empty and is created on the first save.
     text = read_text(path)[0] if path.exists() else ""
-    return {"path": str(path), "name": path.name, "text": text, "mtime": mtime(path)}
+    return {"path": str(path), "name": path.name, "text": text, "mtime": mtime(path), "dir": dir_id(path.parent)}
 
 
 def save_doc(path: Path, text: str) -> dict:
     # Keep the file's own newline style (new files: '\n').
     newline = read_text(path)[1] if path.exists() else "\n"
     write_text(path, text.replace("\r\n", "\n"), newline)
-    return {"path": str(path), "name": path.name, "mtime": mtime(path)}
+    return {"path": str(path), "name": path.name, "mtime": mtime(path), "dir": dir_id(path.parent)}
+
+
+def file_item(p: str) -> dict:
+    """A file for the page to open in a tab (or why it cannot)."""
+    try:
+        return {"file": open_doc(Path(p).resolve())}
+    except (OSError, ValueError) as e:
+        return {"error": f"Cannot open {p}: {e}"}
+
+
+def diff_item(old: str, new: str, names: list[str] | None = None) -> dict:
+    """Two versions for the page to compare in a tab (read-only)."""
+    a, b = Path(old).resolve(), Path(new).resolve()
+    names = names or [a.name, b.name]
+    try:
+        return {"diff": {
+            "old": {"name": names[0], "text": read_text(a)[0]},
+            "new": {"name": names[1], "text": read_text(b)[0]},
+            "dir": dir_id(b.parent),
+        }}
+    except (OSError, ValueError) as e:
+        return {"error": f"Cannot read the files to compare: {e}"}
+
+
+class Inbox:
+    """Files and diffs for the page to open. The page asks (/api/inbox) and the server answers
+    as soon as there is something, or after a while with nothing (a long poll), so a file sent
+    by another start of the program opens at once, even in a window the browser has slowed.
+    Items are numbered and kept a while: the page asks for those after the last it has seen, so
+    a request left over from before a reload cannot take them away from the page."""
+
+    cond = threading.Condition()
+    items: list[dict] = []
+    seq = 0
+    boot = os.urandom(8).hex()  # this run: numbers from an earlier run mean nothing
+    waiting = 0
+    last = 0.0  # when the page last asked
+    gone = False  # the window said it was closing
+    title = ""  # the page's title (its window's), to bring that window to the front
+
+    @classmethod
+    def put(cls, items: list[dict]) -> None:
+        with cls.cond:
+            for item in items:
+                cls.seq += 1
+                cls.items.append({**item, "seq": cls.seq})
+            del cls.items[:-20]
+            cls.cond.notify_all()
+
+    @classmethod
+    def take(cls, after: int, wait: bool, title: str) -> list[dict]:
+        with cls.cond:
+            cls.gone = False
+            cls.title = title or cls.title
+            if wait and not any(i["seq"] > after for i in cls.items):
+                cls.waiting += 1
+                cls.cond.wait(25)
+                cls.waiting -= 1
+            cls.last = time.monotonic()
+            return [i for i in cls.items if i["seq"] > after]
+
+    @classmethod
+    def live(cls) -> bool:
+        """A page is open and asking, so what is put now reaches it."""
+        with cls.cond:
+            return not cls.gone and (cls.waiting > 0 or time.monotonic() - cls.last < 5)
 
 
 # --------------------------------------------------------------------------- HTTP
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "SimpleMarkdownEditor/1.0"
-    doc: Path | None = None  # the open file: its folder serves the note's images
-    diff: dict | None = None  # --diff: the two versions to compare (read-only, nothing is saved)
-    images: Path | None = None  # --diff: the folder that serves images (the newer file's)
+    server_version = "SimpleMarkdownEditor/2.0"
     port: int = 0
     last_seen = time.monotonic()  # last request from the page (--app exits when idle)
 
@@ -172,23 +249,15 @@ class Handler(BaseHTTPRequestHandler):
             if f.is_file():
                 return self._file(f, cache=True)
             return self._send(HTTPStatus.NOT_FOUND, f"Missing {f}: run 'npm install' in {REPO}".encode(), "text/plain")
-        folder = Handler.doc.parent if Handler.doc else Handler.images
-        if path.startswith("/doc/") and folder:
-            # Images and other files next to the note (only inside the note's folder).
-            base = folder.resolve()
-            f = (base / path[len("/doc/"):]).resolve()
-            if base in f.parents and f.is_file() and f.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".bmp"}:
-                return self._file(f)
-        if path == "/api/state":
-            state: dict = {"file": None}
-            if Handler.diff:
-                state["diff"] = Handler.diff
-            elif Handler.doc:
-                try:
-                    state["file"] = open_doc(Handler.doc)
-                except OSError as e:
-                    state["error"] = str(e)
-            return self._json(state)
+        if path.startswith("/doc/"):
+            # Images next to a note: /doc/<folder number>/<path inside that folder>.
+            num, _, rel = path[len("/doc/"):].partition("/")
+            with DIRS_LOCK:
+                base = DIRS[int(num)] if num.isdigit() and int(num) < len(DIRS) else None
+            if base:
+                f = (base / rel).resolve()
+                if base.resolve() in f.parents and f.is_file() and f.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".bmp"}:
+                    return self._file(f)
         self._send(HTTPStatus.NOT_FOUND, b"Not found", "text/plain")
 
     def do_POST(self) -> None:
@@ -196,6 +265,8 @@ class Handler(BaseHTTPRequestHandler):
             # The window is closing (sendBeacon, which cannot add headers). It only shortens
             # the idle wait: a page that is still open pings again and keeps the server.
             Handler.last_seen = min(Handler.last_seen, time.monotonic() - IDLE_EXIT + 8)
+            with Inbox.cond:
+                Inbox.gone = True
             return self._send(HTTPStatus.NO_CONTENT, b"", "text/plain")
         if not self._host_ok() or self.headers.get(API_HEADER) != "1":
             return self._send(HTTPStatus.FORBIDDEN, b"Forbidden", "text/plain")
@@ -204,26 +275,39 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
             req = json.loads(self.rfile.read(length) or b"{}")
             path = urlparse(self.path).path
-            here = str(Handler.doc.parent) if Handler.doc else ""
+            # The tab's file (null: a new note), sent with each request: the server keeps no
+            # "open file", since the page has several in tabs.
+            doc = Path(str(req["path"])).resolve() if req.get("path") else None
+            here = str(doc.parent) if doc else ""
+            if path == "/api/inbox":
+                after = int(req.get("after") or 0) if req.get("boot") == Inbox.boot else 0
+                return self._json({"boot": Inbox.boot, "items": Inbox.take(after, bool(req.get("wait")), str(req.get("title") or ""))})
+            if path == "/api/forward":
+                # Another start of the program hands over its files (see the exe's Forward).
+                if not Inbox.live():
+                    return self._json({"ok": False})
+                d = req.get("diff")
+                Inbox.put([diff_item(d["old"], d["new"], d.get("names"))] if d else [file_item(str(p)) for p in req.get("files") or []])
+                return self._json({"ok": True, "app": "SimpleMarkdownEditor", "title": Inbox.title})
+            if path == "/api/read":
+                return self._json(open_doc(doc)) if doc else self._json({"error": "No file"})
             if path == "/api/open":
                 p = ask_path("open", "", here)
                 if not p:
                     return self._json({"cancelled": True})
-                Handler.doc = Path(p).resolve()
-                return self._json(open_doc(Handler.doc))
+                return self._json({"files": [open_doc(Path(x).resolve()) for x in p.splitlines() if x]})
             if path == "/api/save":
                 # Save as (or the first save of a new note) asks for a path.
                 # Another program (Notepad++ ...) wrote the file since the page loaded or saved
                 # it: do not overwrite that unless the page says so (force, after asking).
-                if not req.get("as") and Handler.doc and not req.get("force") and "mtime" in req:
-                    if mtime(Handler.doc) != req.get("mtime"):
+                if not req.get("as") and doc and not req.get("force") and "mtime" in req:
+                    if mtime(doc) != req.get("mtime"):
                         return self._json({"conflict": True})
-                p = "" if req.get("as") else (str(Handler.doc) if Handler.doc else "")
-                p = p or ask_path("save", Handler.doc.name if Handler.doc else "", here)
+                p = "" if req.get("as") or not doc else str(doc)
+                p = p or ask_path("save", str(req.get("name") or (doc.name if doc else "")), here)
                 if not p:
                     return self._json({"cancelled": True})
-                Handler.doc = Path(p).resolve()
-                return self._json(save_doc(Handler.doc, str(req.get("text", ""))))
+                return self._json(save_doc(Path(p).resolve(), str(req.get("text", ""))))
             if path == "/api/export":
                 # A self-contained HTML page made by the page (Export as HTML): ask where to write it.
                 name = Path(str(req.get("name") or "note.html")).name
@@ -233,9 +317,6 @@ class Handler(BaseHTTPRequestHandler):
                 Path(p).write_bytes(str(req.get("html", "")).encode("utf-8"))
                 return self._json({"path": str(Path(p).resolve())})
             if path == "/api/ping":
-                return self._json({"ok": True})
-            if path == "/api/new":
-                Handler.doc = None
                 return self._json({"ok": True})
             self._send(HTTPStatus.NOT_FOUND, b"Not found", "text/plain")
         except Exception as e:  # report to the page instead of dropping the connection
@@ -279,7 +360,7 @@ def fail(message: str, gui: bool) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Simple Markdown editor with an Obsidian-style preview")
-    ap.add_argument("file", nargs="?", help="a Markdown file to open (created on first save if missing)")
+    ap.add_argument("files", nargs="*", help="Markdown files to open, each in a tab (created on first save if missing)")
     ap.add_argument("--port", type=int, default=8770, help="port on 127.0.0.1 (default 8770, 0 = any free port)")
     ap.add_argument("--no-browser", action="store_true", help="do not open a browser window")
     ap.add_argument("--app", action="store_true", help="open an app window; stop when it has been closed")
@@ -293,19 +374,13 @@ def main() -> None:
     if not (STATIC / "editor.js").is_file():
         fail(f"Missing static/editor.js. Run 'npm install' and 'npm run build:md-editor' in {REPO} first.", args.app)
 
+    # What the window opens first, in tabs.
     if args.diff:
-        old, new = (Path(p).resolve() for p in args.diff)
-        names = args.names or [old.name, new.name]
-        try:
-            Handler.diff = {
-                "old": {"name": names[0], "text": read_text(old)[0]},
-                "new": {"name": names[1], "text": read_text(new)[0]},
-            }
-        except OSError as e:
-            fail(f"Cannot read the files to compare: {e}", args.app)
-        Handler.images = new.parent
-    elif args.file:
-        Handler.doc = Path(args.file).resolve()
+        first = diff_item(args.diff[0], args.diff[1], args.names)
+        if "error" in first:
+            fail(first["error"], args.app)
+        Inbox.put([first])
+    Inbox.put([file_item(p) for p in args.files])
     # On Windows SO_REUSEADDR lets a second server bind a busy port and steal requests;
     # turn it off so a busy port fails, then fall back to any free port.
     ThreadingHTTPServer.allow_reuse_address = os.name != "nt"

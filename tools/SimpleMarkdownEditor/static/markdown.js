@@ -12,10 +12,11 @@
   const IMAGE = /\.(png|jpe?g|gif|svg|webp|bmp)$/i;
   const DIAGRAMS = new Set(["mermaid", "wavedrom", "hdldiagram"]);
 
-  /** A relative path of the note's folder -> URL served by the editor (/doc/...). */
+  /** A relative path of the note's folder -> URL served by the editor (/doc/<folder>/...). */
+  let docBase = "/doc/-/";
   function docUrl(p) {
     if (/^([a-z][\w+.-]*:|\/|#)/i.test(p)) return p;
-    return "/doc/" + p.split("/").map((s) => encodeURIComponent(decodeURIComponentSafe(s))).join("/");
+    return docBase + p.split("/").map((s) => encodeURIComponent(decodeURIComponentSafe(s))).join("/");
   }
   function decodeURIComponentSafe(s) {
     try {
@@ -292,5 +293,9 @@
     return Promise.all(jobs);
   }
 
-  window.mdRender = { render, callouts, fillDiagrams, diagram, peekDiagram, docUrl };
+  /** Where the shown note's images are: its folder's URL (each tab has its own folder). */
+  function setDocBase(base) {
+    docBase = base;
+  }
+  window.mdRender = { render, callouts, fillDiagrams, diagram, peekDiagram, docUrl, setDocBase };
 })();

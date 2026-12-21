@@ -3,8 +3,10 @@
 // with the page and its libraries embedded, and it opens the page in an Edge or Chrome app window.
 // Everything is drawn in the page, hdldiagram blocks too (the plugin's core is in editor.js).
 // The server stops by itself once the window has been closed for a while.
+// One window for everything: started again while its window is open, the program hands the
+// files (or the diff) to that window, where they open as tabs, and stops.
 //
-// Usage: SimpleMarkdownEditor.exe [note.md] [--port 8770] [--no-browser]
+// Usage: SimpleMarkdownEditor.exe [note.md ...] [--port 8770] [--no-browser]
 //        SimpleMarkdownEditor.exe --diff old.md new.md [--names "old name" "new name"]
 // Build (C# 5 and .NET Framework 4, which come with Windows):
 //   powershell -ExecutionPolicy Bypass -File tools\SimpleMarkdownEditor\launcher\build.ps1
@@ -16,6 +18,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -54,9 +57,25 @@ static class App
     static readonly object Gate = new object(); // one file operation at a time
     static readonly Dictionary<string, byte[]> Resources = new Dictionary<string, byte[]>();
 
-    static string doc; // the open file (null: a new note): its folder serves the note's images
-    static Dictionary<string, object> diff; // --diff: the two versions to compare (read-only)
-    static string images; // --diff: the folder that serves images (the newer file's)
+    // Folders whose images the page may show (/doc/<number>/...): those of the files it opened.
+    static readonly List<string> Dirs = new List<string>();
+
+    // Files and diffs for the page to open. The page asks (/api/inbox) and is answered as soon as
+    // there is something, or after a while with nothing (a long poll), so what another start of
+    // the program sends opens at once, even in a window the browser has slowed down. Items are
+    // numbered and kept a while: the page asks for those after the last it has seen, so a request
+    // left over from before a reload cannot take them away from the page.
+    static readonly object InboxLock = new object();
+    static readonly List<Dictionary<string, object>> Inbox = new List<Dictionary<string, object>>();
+    static long inboxSeq;
+    static readonly string Boot = Guid.NewGuid().ToString("N"); // this run: numbers from an earlier run mean nothing
+    static int inboxWaiting;
+    static DateTime inboxLast = DateTime.MinValue; // when the page last asked
+    static bool pageGone; // the window said it was closing
+    static string pageTitle = ""; // the page's (and its window's) title
+
+    // Where the running program writes its port, for the next start to find it.
+    static readonly string PortFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "SimpleMarkdownEditor.port");
     static int port;
     static long lastSeen = DateTime.UtcNow.Ticks; // last request from the page
 
@@ -66,6 +85,7 @@ static class App
         int want = 8770;
         bool browser = true;
         string diffOld = null, diffNew = null, nameOld = null, nameNew = null;
+        var files = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--port" && i + 1 < args.Length) want = int.Parse(args[++i]);
@@ -73,26 +93,21 @@ static class App
             else if (args[i] == "--app") { } // what editor.py's launcher passed: always so here
             else if (args[i] == "--diff" && i + 2 < args.Length) { diffOld = Path.GetFullPath(args[++i]); diffNew = Path.GetFullPath(args[++i]); }
             else if (args[i] == "--names" && i + 2 < args.Length) { nameOld = args[++i]; nameNew = args[++i]; }
-            else doc = Path.GetFullPath(args[i]);
-        }
-        if (diffOld != null)
-        {
-            try
-            {
-                string nl;
-                diff = Obj(
-                    "old", Obj("name", nameOld ?? Path.GetFileName(diffOld), "text", ReadText(diffOld, out nl)),
-                    "new", Obj("name", nameNew ?? Path.GetFileName(diffNew), "text", ReadText(diffNew, out nl)));
-            }
-            catch (Exception e)
-            {
-                return Fail("Cannot read the files to compare: " + e.Message);
-            }
-            images = Path.GetDirectoryName(diffNew);
-            doc = null;
+            else files.Add(Path.GetFullPath(args[i]));
         }
         if (Resource("static/index.html") == null)
             return Fail("This program was built without its page (static/index.html). Build it again with launcher\\build.ps1.");
+
+        // Already running with its window open: open these there, in tabs.
+        if (browser && Forward(files, diffOld, diffNew, nameOld, nameNew)) return 0;
+
+        if (diffOld != null)
+        {
+            var first = DiffItem(diffOld, diffNew, nameOld, nameNew);
+            if (first.ContainsKey("error")) return Fail((string)first["error"]);
+            PutInbox(new List<Dictionary<string, object>> { first });
+        }
+        PutInbox(files.ConvertAll(FileItem));
 
         TcpListener listener = Bind(want);
         if (listener == null) return Fail("Could not listen on 127.0.0.1.");
@@ -101,6 +116,17 @@ static class App
 
         if (browser)
         {
+            try
+            {
+                System.IO.File.WriteAllText(PortFile, port.ToString());
+            }
+            catch (IOException)
+            {
+                // the next start opens its own window instead
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
             OpenWindow(url);
             Touch(60); // time for the window to open
             var watch = new Thread(() =>
@@ -109,7 +135,17 @@ static class App
                 {
                     Thread.Sleep(2000);
                     if (new TimeSpan(DateTime.UtcNow.Ticks - Interlocked.Read(ref lastSeen)).TotalSeconds > IdleExitSeconds)
+                    {
+                        try
+                        {
+                            if (System.IO.File.ReadAllText(PortFile).Trim() == port.ToString()) System.IO.File.Delete(PortFile);
+                        }
+                        catch (Exception)
+                        {
+                            // gone already, or another start's
+                        }
                         Environment.Exit(0);
+                    }
                 }
             }) { IsBackground = true };
             watch.Start();
@@ -340,6 +376,7 @@ static class App
             // idle wait: a page that is still open pings again and keeps the program running.
             long soon = DateTime.UtcNow.AddSeconds(8 - IdleExitSeconds).Ticks;
             if (soon < Interlocked.Read(ref lastSeen)) Interlocked.Exchange(ref lastSeen, soon);
+            lock (InboxLock) pageGone = true;
             return new Reply { Status = 204 };
         }
         string api;
@@ -359,15 +396,19 @@ static class App
             byte[] data = Resource(path.Substring(1));
             if (data != null) return File(data, path, path.StartsWith("/lib/"));
         }
-        string current = doc;
-        string folder = current != null ? System.IO.Path.GetDirectoryName(current) : images;
-        if (path.StartsWith("/doc/") && folder != null)
+        if (path.StartsWith("/doc/"))
         {
-            // Images next to the note (only inside the note's folder).
+            // Images next to a note: /doc/<folder number>/<path inside that folder>.
             try
             {
-                string dir = folder;
-                string f = System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, path.Substring(5).Replace('/', '\\')));
+                string rest = path.Substring(5);
+                int slash = rest.IndexOf('/');
+                int num;
+                string dir = null;
+                if (slash > 0 && int.TryParse(rest.Substring(0, slash), out num))
+                    lock (Dirs) if (num >= 0 && num < Dirs.Count) dir = Dirs[num];
+                if (dir == null) return Text(404, "Not found");
+                string f = System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, rest.Substring(slash + 1).Replace('/', '\\')));
                 if (f.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)
                     && ImageTypes.Contains(System.IO.Path.GetExtension(f)) && System.IO.File.Exists(f))
                     return File(System.IO.File.ReadAllBytes(f), f, false);
@@ -380,40 +421,52 @@ static class App
             {
             }
         }
-        if (path == "/api/state")
-        {
-            var state = Obj("file", null);
-            if (diff != null) state["diff"] = diff;
-            else if (current != null)
-            {
-                try
-                {
-                    state["file"] = OpenDoc(current);
-                }
-                catch (Exception e)
-                {
-                    state["error"] = e.Message;
-                }
-            }
-            return Json(state);
-        }
         return Text(404, "Not found");
     }
 
     static Reply Post(string path, Dictionary<string, object> req)
     {
         if (path == "/api/ping") return Json(Obj("ok", true));
+        if (path == "/api/inbox")
+        {
+            long after = Convert.ToString(Get(req, "boot")) == Boot ? Convert.ToInt64(Get(req, "after") ?? 0) : 0;
+            return Json(Obj("boot", Boot, "items", TakeInbox(after, Truthy(Get(req, "wait")), Convert.ToString(Get(req, "title") ?? ""))));
+        }
+        if (path == "/api/forward")
+        {
+            // Another start of the program hands over its files (see Forward).
+            if (!PageLive()) return Json(Obj("ok", false));
+            var items = new List<Dictionary<string, object>>();
+            var d = Get(req, "diff") as Dictionary<string, object>;
+            var names = d != null ? Get(d, "names") as object[] : null;
+            if (d != null)
+                items.Add(DiffItem(Convert.ToString(Get(d, "old")), Convert.ToString(Get(d, "new")),
+                    names != null && names.Length == 2 ? Convert.ToString(names[0]) : null, names != null && names.Length == 2 ? Convert.ToString(names[1]) : null));
+            var list = Get(req, "files") as object[];
+            if (list != null) foreach (object f in list) items.Add(FileItem(Convert.ToString(f)));
+            string title;
+            lock (InboxLock) title = pageTitle;
+            PutInbox(items);
+            return Json(Obj("ok", true, "app", "SimpleMarkdownEditor", "title", title));
+        }
         lock (Gate)
         {
+            // The tab's file (null: a new note), sent with each request: the program keeps no
+            // "open file", since the page has several in tabs.
+            string doc = Get(req, "path") is string && (string)Get(req, "path") != "" ? System.IO.Path.GetFullPath((string)Get(req, "path")) : null;
             string here = doc != null ? System.IO.Path.GetDirectoryName(doc) : "";
             switch (path)
             {
+                case "/api/read":
+                    if (doc == null) return Json(Obj("error", "No file"));
+                    return Json(OpenDoc(doc));
                 case "/api/open":
                 {
                     string p = Ask("open", "", here);
                     if (p == "") return Json(Obj("cancelled", true));
-                    doc = System.IO.Path.GetFullPath(p);
-                    return Json(OpenDoc(doc));
+                    var opened = new List<object>();
+                    foreach (string one in p.Split('\n')) opened.Add(OpenDoc(System.IO.Path.GetFullPath(one)));
+                    return Json(Obj("files", opened));
                 }
                 case "/api/save":
                 {
@@ -425,10 +478,10 @@ static class App
                         && !string.Equals(Mtime(doc), Get(req, "mtime") as string))
                         return Json(Obj("conflict", true));
                     string p = saveAs ? "" : (doc ?? "");
-                    if (p == "") p = Ask("save", doc != null ? System.IO.Path.GetFileName(doc) : "", here);
+                    string name = Convert.ToString(Get(req, "name") ?? "");
+                    if (p == "") p = Ask("save", name != "" ? name : doc != null ? System.IO.Path.GetFileName(doc) : "", here);
                     if (p == "") return Json(Obj("cancelled", true));
-                    doc = System.IO.Path.GetFullPath(p);
-                    return Json(SaveDoc(doc, Convert.ToString(Get(req, "text") ?? "")));
+                    return Json(SaveDoc(System.IO.Path.GetFullPath(p), Convert.ToString(Get(req, "text") ?? "")));
                 }
                 case "/api/export":
                 {
@@ -439,12 +492,165 @@ static class App
                     System.IO.File.WriteAllBytes(p, Utf8.GetBytes(Convert.ToString(Get(req, "html") ?? "")));
                     return Json(Obj("path", System.IO.Path.GetFullPath(p)));
                 }
-                case "/api/new":
-                    doc = null;
-                    return Json(Obj("ok", true));
             }
         }
         return Text(404, "Not found");
+    }
+
+    // ------------------------------------------------------------------ inbox
+
+    static void PutInbox(List<Dictionary<string, object>> items)
+    {
+        lock (InboxLock)
+        {
+            foreach (var item in items)
+            {
+                item["seq"] = ++inboxSeq;
+                Inbox.Add(item);
+            }
+            if (Inbox.Count > 20) Inbox.RemoveRange(0, Inbox.Count - 20);
+            Monitor.PulseAll(InboxLock);
+        }
+    }
+
+    static List<object> TakeInbox(long after, bool wait, string title)
+    {
+        lock (InboxLock)
+        {
+            pageGone = false;
+            if (title != "") pageTitle = title;
+            if (wait && !Inbox.Exists(i => (long)i["seq"] > after))
+            {
+                inboxWaiting++;
+                Monitor.Wait(InboxLock, 25000);
+                inboxWaiting--;
+            }
+            inboxLast = DateTime.UtcNow;
+            return Inbox.FindAll(i => (long)i["seq"] > after).ConvertAll(i => (object)i);
+        }
+    }
+
+    /// <summary>A page is open and asking, so what is put in the inbox now reaches it.</summary>
+    static bool PageLive()
+    {
+        lock (InboxLock) return !pageGone && (inboxWaiting > 0 || (DateTime.UtcNow - inboxLast).TotalSeconds < 5);
+    }
+
+    static Dictionary<string, object> FileItem(string path)
+    {
+        try
+        {
+            return Obj("file", OpenDoc(System.IO.Path.GetFullPath(path)));
+        }
+        catch (Exception e)
+        {
+            return Obj("error", "Cannot open " + path + ": " + e.Message);
+        }
+    }
+
+    static Dictionary<string, object> DiffItem(string oldPath, string newPath, string oldName, string newName)
+    {
+        try
+        {
+            string nl;
+            oldPath = System.IO.Path.GetFullPath(oldPath);
+            newPath = System.IO.Path.GetFullPath(newPath);
+            return Obj("diff", Obj(
+                "old", Obj("name", oldName ?? System.IO.Path.GetFileName(oldPath), "text", ReadText(oldPath, out nl)),
+                "new", Obj("name", newName ?? System.IO.Path.GetFileName(newPath), "text", ReadText(newPath, out nl)),
+                "dir", DirId(System.IO.Path.GetDirectoryName(newPath))));
+        }
+        catch (Exception e)
+        {
+            return Obj("error", "Cannot read the files to compare: " + e.Message);
+        }
+    }
+
+    static int DirId(string folder)
+    {
+        lock (Dirs)
+        {
+            int i = Dirs.FindIndex(d => string.Equals(d, folder, StringComparison.OrdinalIgnoreCase));
+            if (i >= 0) return i;
+            Dirs.Add(folder);
+            return Dirs.Count - 1;
+        }
+    }
+
+    // ------------------------------------------------------------------ one window
+
+    /// <summary>Hands the files to the program already running, if its window is open, and brings
+    /// that window to the front. False: none is running (or it does not answer), so open one.</summary>
+    static bool Forward(List<string> files, string diffOld, string diffNew, string nameOld, string nameNew)
+    {
+        int running;
+        try
+        {
+            if (!int.TryParse(System.IO.File.ReadAllText(PortFile).Trim(), out running)) return false;
+        }
+        catch (Exception)
+        {
+            return false; // no port file: not running
+        }
+        // This process was started by the user, so Windows lets it bring the other window forward.
+        try
+        {
+            var body = Obj("files", files);
+            if (diffOld != null)
+                body["diff"] = Obj("old", diffOld, "new", diffNew, "names", nameOld != null ? new object[] { nameOld, nameNew } : null);
+            byte[] data = Utf8.GetBytes(new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(body));
+            var http = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + running + "/api/forward");
+            http.Method = "POST";
+            http.ContentType = "application/json";
+            http.Headers[ApiHeader] = "1";
+            http.Timeout = 4000;
+            http.ReadWriteTimeout = 4000;
+            http.Proxy = null;
+            using (Stream s = http.GetRequestStream()) s.Write(data, 0, data.Length);
+            string reply;
+            using (var res = (HttpWebResponse)http.GetResponse())
+            using (var r = new StreamReader(res.GetResponseStream(), Utf8)) reply = r.ReadToEnd();
+            var j = new JavaScriptSerializer().DeserializeObject(reply) as Dictionary<string, object>;
+            if (j == null || !Truthy(Get(j, "ok")) || Convert.ToString(Get(j, "app")) != "SimpleMarkdownEditor") return false;
+            FrontWindow(Convert.ToString(Get(j, "title") ?? ""));
+            return true;
+        }
+        catch (Exception)
+        {
+            return false; // not running any more, or another program on that port
+        }
+    }
+
+    delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, StringBuilder text, int max);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int cmd);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    /// <summary>The editor's window (Edge or Chrome app window titled as the page): to the front.</summary>
+    static void FrontWindow(string title)
+    {
+        IntPtr exact = IntPtr.Zero, like = IntPtr.Zero;
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h)) return true;
+            var cls = new StringBuilder(64);
+            GetClassName(h, cls, cls.Capacity);
+            if (cls.ToString() != "Chrome_WidgetWin_1") return true;
+            var text = new StringBuilder(512);
+            GetWindowText(h, text, text.Capacity);
+            string t = text.ToString();
+            if (title != "" && t == title) exact = h;
+            else if (like == IntPtr.Zero && t.EndsWith(" - Markdown")) like = h;
+            return exact == IntPtr.Zero;
+        }, IntPtr.Zero);
+        IntPtr w = exact != IntPtr.Zero ? exact : like;
+        if (w == IntPtr.Zero) return;
+        if (IsIconic(w)) ShowWindow(w, 9); // SW_RESTORE
+        SetForegroundWindow(w);
     }
 
     static object Get(Dictionary<string, object> d, string key)
@@ -486,7 +692,7 @@ static class App
         // A file that does not exist yet opens empty and is created on the first save.
         string nl;
         string text = System.IO.File.Exists(path) ? ReadText(path, out nl) : "";
-        return Obj("path", path, "name", System.IO.Path.GetFileName(path), "text", text, "mtime", Mtime(path));
+        return Obj("path", path, "name", System.IO.Path.GetFileName(path), "text", text, "mtime", Mtime(path), "dir", DirId(System.IO.Path.GetDirectoryName(path)));
     }
 
     static Dictionary<string, object> SaveDoc(string path, string text)
@@ -495,7 +701,7 @@ static class App
         string newline = "\n";
         if (System.IO.File.Exists(path)) ReadText(path, out newline);
         System.IO.File.WriteAllBytes(path, Utf8.GetBytes(text.Replace("\r\n", "\n").Replace("\n", newline)));
-        return Obj("path", path, "name", System.IO.Path.GetFileName(path), "mtime", Mtime(path));
+        return Obj("path", path, "name", System.IO.Path.GetFileName(path), "mtime", Mtime(path), "dir", DirId(System.IO.Path.GetDirectoryName(path)));
     }
 
     /// <summary>Native file dialog on its own STA thread, above the editor window. "" when cancelled.</summary>
@@ -516,7 +722,7 @@ static class App
                 owner.Activate();
                 FileDialog d;
                 const string notes = "Markdown (*.md;*.markdown)|*.md;*.markdown|Text (*.txt)|*.txt|All files (*.*)|*.*";
-                if (mode == "open") d = new OpenFileDialog { Title = "Open", Filter = notes };
+                if (mode == "open") d = new OpenFileDialog { Title = "Open", Filter = notes, Multiselect = true };
                 else if (mode == "export")
                     d = new SaveFileDialog { Title = "Export as HTML", Filter = "HTML (*.html;*.htm)|*.html;*.htm|All files (*.*)|*.*", DefaultExt = "html", FileName = initial };
                 else
@@ -524,7 +730,8 @@ static class App
                 using (d)
                 {
                     if (dir != "" && Directory.Exists(dir)) d.InitialDirectory = dir;
-                    if (d.ShowDialog(owner) == DialogResult.OK) result = d.FileName;
+                    if (d.ShowDialog(owner) == DialogResult.OK)
+                        result = d is OpenFileDialog ? string.Join("\n", ((OpenFileDialog)d).FileNames) : d.FileName;
                 }
             }
         });

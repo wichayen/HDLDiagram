@@ -40,9 +40,9 @@ another PC), click **More info → Run anyway**. Or before running it: right-cli
 2. Click **Choose an app on your PC** and select `SimpleMarkdownEditor.exe`.
 3. Choose **Always** to make it the default for `.md` files, or **Just once** to try it first.
 
-From now on, double-clicking a `.md` file opens it in the editor. Each file gets its own
-window. Save with `Ctrl+S` (or turn on **⋮ → Auto-save**); closing the window with unsaved
-changes asks first. Obsidian keeps working as before.
+From now on, double-clicking a `.md` file opens it in the editor. With the editor's window
+open, the next file opens there as a new tab. Save with `Ctrl+S` (or turn on **⋮ → Auto-save**);
+closing a tab or the window with unsaved changes asks first. Obsidian keeps working as before.
 
 ## Updating
 

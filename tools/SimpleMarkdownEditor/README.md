@@ -1,6 +1,6 @@
 # Simple Markdown Editor
 
-Edit one Markdown file at a time in a window that looks and works like Obsidian: one tab,
+Edit Markdown files in a window that looks and works like Obsidian: a tab per note,
 **Live Preview** (the note is formatted as you type, and markup shows only where the cursor is),
 Source mode and the Reading view. Diagram blocks are drawn in place:
 
@@ -14,9 +14,10 @@ Open [example.md](example.md) to see every feature.
 
 `SimpleMarkdownEditor.exe` is the whole editor in one file of about 5 MB: no Python, no Node,
 nothing to install. Copy it to any Windows 10/11 PC with Edge or Chrome and double-click a
-`.md` file opened with it. The note opens in its own window (Edge or Chrome app mode, no tabs or
-address bar); each note gets a window of its own, and the program stops by itself shortly after
-its window is closed. Everything is drawn in the page, hdldiagram blocks too: the plugin's
+`.md` file opened with it. The note opens in a window of its own (Edge or Chrome app mode, no
+browser tabs or address bar). Open another `.md` file while that window is open and it comes in
+as a new tab of the same window, which comes to the front: one window for all your notes. The
+program stops by itself shortly after its window is closed. Everything is drawn in the page, hdldiagram blocks too: the plugin's
 renderer is bundled into `static/editor.js`.
 
 Build it on a PC that has the repo, then copy the `.exe` wherever it is needed (it does not
@@ -34,14 +35,31 @@ powershell -ExecutionPolicy Bypass -File D:\hong\github\HDLDiagram\tools\SimpleM
 and the browser libraries (CodeMirror 6, markdown-it, DOMPurify, Mermaid, WaveDrom) from
 `node_modules`. Setting it as the app for `.md` files: [INSTALL.md](INSTALL.md).
 
-Command line: `SimpleMarkdownEditor.exe [note.md] [--port 8770] [--no-browser]`. The file is
-optional (Open asks for one); a file that does not exist yet opens empty and is created on the
-first save. A busy port tries the next ones, then any free one.
+Command line: `SimpleMarkdownEditor.exe [note.md ...] [--port 8770] [--no-browser]`. Each file
+opens in a tab; none is needed (Open asks). A file that does not exist yet opens empty and is
+created on the first save. With the window already open, the files go to it (the program
+started second stops at once). A busy port tries the next ones, then any free one.
+
+## Tabs
+
+Each note (and each comparison) is a tab, as in Obsidian. New (`Ctrl+N`, or **+** after the last
+tab, or a double-click on the empty tab bar) and Open (`Ctrl+O`, several files at once) add tabs;
+a file that is open already goes to its tab. `Ctrl+Tab` / `Ctrl+Shift+Tab` (or `Ctrl+PageDown` /
+`Ctrl+PageUp`) move between tabs, `Ctrl+W`, the **×** or a middle click closes one (asking first
+if it has unsaved changes). Each tab keeps its cursor, scroll and undo history. Right-click a tab:
+**Compare** with the active note, **Close**, **Close other tabs**. Reloading the page (`F5`) opens
+the same files again.
+
+**Compare with another tab** (the ribbon button, the **⋮** menu or the palette) shows the active
+note against another open note, in a tab of its own, the same view as for git below. The active
+note is on the left. Unsaved edits are compared too, and the comparison follows later edits each
+time you come back to its tab. **⇄** swaps the sides.
 
 ## Compare versions (git diff)
 
 `SimpleMarkdownEditor.exe --diff OLD.md NEW.md [--names "old name" "new name"]` shows what
-changed between two versions of a note, read-only (`editor.py` takes the same options):
+changed between two versions of a note, read-only, in a tab (in the open window, if there is
+one). `editor.py` takes the same options:
 
 - **Rendered** (default): the note as it reads, with the changes marked. Changed words are red
   on the old side and green on the new. A line rewritten more than changed shows whole, old
@@ -61,8 +79,9 @@ what it hides.
 
 The **navigation bar** on the right shows the whole note: a mark for each change, in the old lane
 (deleted, changed) and the new lane (added, changed), and a box for the part on screen. Click or
-drag it to move. Drag its left edge to make it wider or narrower (double-click: default width). `Alt+↓` and `Alt+↑` go to the next and previous change, `Ctrl+E` switches
-Rendered and Source, `Ctrl+Shift+E` the layout. These choices are remembered.
+drag it to move. Drag its left edge to make it wider or narrower (double-click: default width).
+`Alt+↓` and `Alt+↑` go to the next and previous change, `Ctrl+E` switches Rendered and Source,
+`Ctrl+Shift+E` the layout, **⇄** swaps the sides. These choices are remembered.
 
 **TortoiseGit**: Settings → Diff Viewer → **Advanced…** → **Add…**, extension `.md`, external
 program:
@@ -90,7 +109,7 @@ rebuild it with `npm run build:md-editor` (it type-checks first), then rebuild t
 the page from `static/` and the libraries from `node_modules`, so changes show on a page reload:
 
 ```powershell
-python D:\hong\github\HDLDiagram\tools\SimpleMarkdownEditor\editor.py D:\notes\my-note.md
+python D:\hong\github\HDLDiagram\tools\SimpleMarkdownEditor\editor.py D:\notes\my-note.md D:\notes\other.md
 ```
 
 Options: `--port 8770`, `--no-browser`, `--app` (own window; stops when it is closed). Stop with `Ctrl+C`.
@@ -99,7 +118,7 @@ Options: `--port 8770`, `--no-browser`, `--app` (own window; stops when it is cl
 
 | Area | What it does |
 |---|---|
-| Window | Obsidian's layout: tab with the note's name (a dot while a save is pending), ribbon on the left (new, open, save as, command palette, theme), view header with the folder / name, the reading-view toggle and the **⋮** menu, the file name as the inline title, word and character count at the bottom right |
+| Window | Obsidian's layout: a tab per note with its name (a dot while a save is pending), ribbon on the left (new, open, save as, compare, command palette, theme), view header with the folder / name, the reading-view toggle and the **⋮** menu, the file name as the inline title, word and character count at the bottom right |
 | Live Preview | Headings, bold, italic, strikethrough, `code`, links, quotes, lists and `==highlights==` are shown formatted; their markup (`#`, `**`, `[](url)` ...) appears only on the line you are editing. Bullets, task boxes (click to tick), rules and images are drawn. Tables, callouts, front matter (as properties) and diagram blocks are rendered until you click them, which shows their source |
 | Outline | The list button in the view header (or `Ctrl+Shift+O`) shows the note's headings on the right, as Obsidian's Outline: click one to go to it, the arrows fold a section, the top button folds or opens all. Drag its left edge to make it wider or narrower (the width is kept; double-click the edge for the default) |
 | Links to headings | As in Obsidian: `[[#Heading]]`, `[[#Heading\|shown text]]` or `[text](#Heading)` link to a heading of the note. **Ctrl+click** follows one while editing, a click in the reading view; the heading flashes, and `Alt+←` goes back. Select some text and right-click it to link it to a heading picked from a list (`[[#Heading\|selected text]]`); right-click a link for **Go to heading**. Typing `[[#` (or `](#`) lists the headings to pick from; right-click a heading in the outline to insert or copy a link to it. Links are written and matched exactly as Obsidian does (same heading text, ignoring case and punctuation; heading numbers are part of the text), so they work the same in Obsidian. When a heading's text or number changes, by typing or with **Number headings**, the links to it change with it in the same step (`Ctrl+Z` undoes both); Obsidian itself does not do this. A link with no matching heading is red: right-click it to point it at a heading. In **Export as HTML** the links jump to the headings |
@@ -108,11 +127,11 @@ Options: `--port 8770`, `--no-browser`, `--app` (own window; stops when it is cl
 | Formatting toolbar | Under the header: bold, italic, strikethrough, ==highlight==, inline code, link; heading 1–3; bullet, numbered and task list, quote, code block; **insert callout** (wraps the selected lines, or adds an empty `> [!note]`) and **insert table** (2 columns, a header and one row), each with its title or first header selected to type over. The other buttons are toggles: on plain text (the selection, or the word at the cursor) it adds the format, inside formatted text it takes it off, and it is lit while the cursor is in that format. Line buttons work on every selected line and switch between heading levels or list kinds. **⋮ → Formatting toolbar** hides it |
 | Typing | `Enter` continues a list, task or quote; `Tab` / `Shift+Tab` indent; `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+Shift+X` strikethrough, `Ctrl+Shift+H` highlight, `` Ctrl+` `` inline code, `Ctrl+K` link (all toggles); `Ctrl+Z` / `Ctrl+Y` undo and redo; `Ctrl+F` search and replace |
 | Commands | `Ctrl+P` opens the command palette: type part of a command's name and press `Enter` |
-| Obsidian Markdown | Front matter (properties), `==highlight==`, `[[wiki links]]` (to other notes: shown, not followed, as the editor edits one file), `![[image.png]]` and `![[image.png\|300]]`, `#tags`, `%%comments%%`, `> [!note] Title` callouts (`-` folded, `+` foldable), `- [ ]` tasks, tables, strikethrough |
+| Obsidian Markdown | Front matter (properties), `==highlight==`, `[[wiki links]]` (to other notes: shown, not followed), `![[image.png]]` and `![[image.png\|300]]`, `#tags`, `%%comments%%`, `> [!note] Title` callouts (`-` folded, `+` foldable), `- [ ]` tasks, tables, strikethrough |
 | Edit hdldiagram | Hover an hdldiagram block and press **Edit** (always shown when the block has errors) to open the HDLDiagram editor over the note, as the Obsidian plugin does: code with autocomplete, live diagram, drag to place blocks. **Save** (or `Ctrl+S`) writes the code back into the block and saves the note, as `Ctrl+S` does in the note (a new note that has no file yet is saved with `Ctrl+S` afterwards); **Close** or a click outside closes it, asking first if there are unsaved changes |
 | Diagrams | Mermaid follows the light or dark theme; WaveDrom is drawn on a light card; hdldiagram uses the theme like Obsidian. Errors show in place of the diagram, with the line for hdldiagram |
 | Images | Relative paths (`![](img/a.png)`, `![[a.png]]`) are loaded from the note's folder |
-| Files | `Ctrl+S` saves at once, without asking (also over a version another program saved meanwhile; use **Reload** first to keep that one); until then the file is not touched (a dot in the tab and ● in the title mark unsaved changes). **⋮ → Auto-save** turns on saving a moment after you stop typing, as in Obsidian. Closing the window, New or Open with unsaved changes asks first. New (`Ctrl+N`), Open (`Ctrl+O`), Save as (`Ctrl+Shift+S`) use the system file dialog. A new note asks for a file name on its first `Ctrl+S` and is kept in the browser until then. Keeps the file's line endings (CRLF or LF), saves UTF-8 |
+| Files | `Ctrl+S` saves at once, without asking (also over a version another program saved meanwhile; use **Reload** first to keep that one); until then the file is not touched (a dot in the tab and ● in the title mark unsaved changes). **⋮ → Auto-save** turns on saving a moment after you stop typing, as in Obsidian. Closing a tab or the window with unsaved changes asks first. Open (`Ctrl+O`) and Save as (`Ctrl+Shift+S`) use the system file dialog; New (`Ctrl+N`) and Open add a tab. A new note asks for a file name on its first `Ctrl+S` and is kept in the browser until then. Keeps the file's line endings (CRLF or LF), saves UTF-8 |
 | Other programs | Edited the file in another program (Notepad++ ...)? Press the **Reload** button (or `Ctrl+R`) to load it; the cursor stays and `Ctrl+Z` goes back. When you return to the window the editor checks the file itself: with no unsaved edits here it reloads on its own, otherwise it says the file changed. It never overwrites another program's changes silently: if the file changed on disk since this editor last read or wrote it, saving asks first (OK overwrites, Cancel loads the other version) |
 | Tables | Edited in place, as in Obsidian: click a cell and type (you edit its Markdown; the note changes as you type). `Tab` / `Shift+Tab` go to the next / previous cell (`Tab` after the last cell adds a row), `Enter` to the cell below (adds a row on the last one), `Shift+Enter` starts a new line in the cell (written as `<br>`), the arrow keys move between cells and out of the table, `Escape` leaves it, `Ctrl+Z` undoes in the note. Right-click a cell: insert, delete or move rows and columns, align a column, or **Edit table source** for the raw text. Inserting or moving a column keeps the stored column widths in step. Row and column edits write the table again in a tidy `| a | b |` form |
 | Arrow keys | `Up` / `Down` go into a drawn block instead of over it: into a table's nearest row, or into the source of a diagram or callout |
@@ -127,4 +146,4 @@ Not supported: math (`$...$`), footnotes, embedding other notes, syntax colours 
 The server answers only on `127.0.0.1`, checks the `Host` header, and needs a custom header on
 every API call, so other web pages cannot open or save files through it. HTML inside a note is
 cleaned with DOMPurify (no scripts or event handlers), Mermaid runs in its strict mode, and
-WaveDrom code is read as data, never run. Only image files inside the note's folder are served.
+WaveDrom code is read as data, never run. Only image files inside the folders of the notes it opened are served.

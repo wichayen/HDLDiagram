@@ -26,6 +26,7 @@ export interface MdRender {
   diagram(kind: string, src: string, opts: DiagramOptions): Promise<DiagramResult>;
   peekDiagram(kind: string, src: string, dark: boolean): DiagramResult | undefined;
   docUrl(path: string): string;
+  setDocBase(base: string): void;
 }
 
 declare global {
