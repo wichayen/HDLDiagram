@@ -168,7 +168,7 @@ Per-instance keys:
 | `locked` | `true`/`false` | keep the position |
 | `ports` | `auto`/`declared` | order of the ports on each side: `auto` (default) follows the wires to cut crossings; `declared` keeps the component's declaration order (e.g. a PLL's `c0`, `c1`, `c2` top to bottom) |
 
-Bus ports sit further apart on a block than other ports (34 px instead of 22) and parallel bus wires keep about 28 px apart, so the hollow arrows never overlap: no dummy ports or spacing settings are needed.
+Bus ports sit further apart on a block than other ports (34 px instead of 22) and parallel bus wires keep about 28 px apart, so the hollow arrows never overlap: no dummy ports or spacing settings are needed. A signal feeding several blocks is drawn as one trunk with branches (junction dots), in auto layout and with hand-placed blocks alike, so the instance declaration order does not change the drawing.
 
 Port sides: `INST.PORT ( side => top | bottom | left | right );` puts one port of one instance on that edge, as seen on screen (not relative to `direction`). Other ports follow their direction. Works in every style and for library parts. Unknown instance or port, or a port set twice (last wins), gives a warning. Typical use: clock/reset on top, interrupts or power at the bottom.
 

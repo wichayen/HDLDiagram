@@ -992,6 +992,15 @@ function finish(
   const wideNet = (net: string) => busNets.has(net);
   /** Segments of every wire routed so far, so later wires keep off other nets' runs. */
   const occupied: Seg[] = [];
+  // A net's wires all leave one port. With several, they share one trunk (the run across the gap,
+  // found on the wire to the farthest block), as ELK draws them: no crossing among them, whatever
+  // order the blocks were declared in.
+  const edgesOf = new Map<string, ElkExtendedEdge[]>();
+  for (const e of edgeList) {
+    const net = edgeNet.get(e.id)!;
+    edgesOf.set(net, [...(edgesOf.get(net) ?? []), e]);
+  }
+  const trunkOf = new Map<string, number | null>();
   for (const e of edgeList) {
     const net = edgeNet.get(e.id)!;
     let pts: Point[];
@@ -1003,7 +1012,27 @@ function finish(
       // Spread the vertical runs into lanes so parallel wires do not overlap.
       const total = edgeList.length || 1;
       const lane = (lanes++ - (total - 1) / 2) * (wireGap(rd) - 2);
-      pts = routeOrthogonal(a.p, a.side, b.p, b.side, lane, obstacles, occupied.filter((g) => g.net !== net), wideNet(net));
+      const others = occupied.filter((g) => g.net !== net);
+      const group = edgesOf.get(net)!;
+      let shared: Point[] | undefined;
+      if (group.length > 1) {
+        if (!trunkOf.has(net)) {
+          // The wire to the farthest block (across the trunk) sets where the trunk runs.
+          const across = (x: ElkExtendedEdge) => {
+            const q = portAbs.get(x.targets[0])!.p;
+            return a.side === "EAST" || a.side === "WEST" ? Math.abs(q.y - a.p.y) : Math.abs(q.x - a.p.x);
+          };
+          const far = group.reduce((m, x) => (across(x) > across(m) ? x : m));
+          const fb = portAbs.get(far.targets[0])!;
+          trunkOf.set(net, trunkAt(routeOrthogonal(a.p, a.side, fb.p, fb.side, lane, obstacles, others, wideNet(net)), a.side));
+        }
+        const t = trunkOf.get(net);
+        if (t != null) {
+          const via = viaTrunk(a.p, a.side, b.p, b.side, t);
+          if (routeFaults(via, obstacles, others, wideNet(net)) < 3000) shared = via;
+        }
+      }
+      pts = shared ?? routeOrthogonal(a.p, a.side, b.p, b.side, lane, obstacles, others, wideNet(net));
       for (let i = 0; i < pts.length - 1; i++) occupied.push({ net, a: pts[i], b: pts[i + 1], wide: wideNet(net) });
     } else {
       const sec = e.sections?.[0];
@@ -1426,6 +1455,26 @@ export interface Box {
   y: number;
   w: number;
   h: number;
+}
+
+/** Where a route's first run across its port's direction lies (x for a port on the left or right
+ *  side, y for one on the top or bottom): a net's trunk. null when the route has no such run. */
+function trunkAt(pts: Point[], side: Side): number | null {
+  const horizontal = side === "EAST" || side === "WEST";
+  for (let i = 1; i < pts.length; i++) {
+    const [p, q] = [pts[i - 1], pts[i]];
+    if (horizontal && Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) > 0.5) return p.x;
+    if (!horizontal && Math.abs(p.y - q.y) < 0.5 && Math.abs(p.x - q.x) > 0.5) return p.y;
+  }
+  return null;
+}
+
+/** A wire from `a` out to the trunk `t`, along it, and in to `b` (through b's stub). */
+function viaTrunk(a: Point, sa: Side, b: Point, sb: Side, t: number): Point[] {
+  const STUB = 20;
+  const b1 = { x: b.x + (sb === "EAST" ? STUB : sb === "WEST" ? -STUB : 0), y: b.y + (sb === "SOUTH" ? STUB : sb === "NORTH" ? -STUB : 0) };
+  const pts = sa === "EAST" || sa === "WEST" ? [a, { x: t, y: a.y }, { x: t, y: b1.y }, b1, b] : [a, { x: a.x, y: t }, { x: b1.x, y: t }, b1, b];
+  return tidyRoute(pts);
 }
 
 /**

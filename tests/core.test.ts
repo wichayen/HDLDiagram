@@ -464,6 +464,30 @@ describe("layout and rendering", () => {
     assert.throws(() => { const r = parse(src.replace("side => top );\n      U1.irq", "side => up );\n      U1.irq")); if (r.diagnostics.length) throw new Error(r.diagnostics[0].message); }, /Unknown side 'up'/);
   });
 
+  it("routes a fan-out net along one trunk, whatever order its blocks are declared in", async () => {
+    // Hand-placed blocks: the override router draws the wires. One port feeds four blocks stacked
+    // below each other; every wire runs down the same trunk, so none crosses another.
+    const src = (order: string[]) => `diagram "F" is
+      component M is port ( m : out bus ); end component;
+      component S is port ( s : in bus ); end component;
+      signal b : bus;
+    begin
+      U_M : M port map ( m => b );
+    ${order.map((n) => `  ${n} : S port map ( s => b );`).join("\n")}
+    end diagram;
+    layout is mode : hybrid; U_M ( position => (0, 0) ); S1 ( position => (450, 0) ); S2 ( position => (460, 120) ); S3 ( position => (450, 240) ); S4 ( position => (455, 360) ); end layout;`;
+    const trunks = new Set<number>();
+    for (const order of [["S1", "S2", "S3", "S4"], ["S4", "S1", "S2", "S3"], ["S3", "S1", "S4", "S2"]]) {
+      const g = await layoutOf(src(order));
+      const net = g.nets.find((n) => n.signal.name === "b")!;
+      for (const w of net.wires) {
+        const v = w.findIndex((p, i) => i > 0 && Math.abs(p.x - w[i - 1].x) < 0.5 && Math.abs(p.y - w[i - 1].y) > 1);
+        if (v > 0) trunks.add(Math.round(w[v].x));
+      }
+    }
+    assert.equal(trunks.size, 1, `one trunk for every wire and order, got ${[...trunks].join(", ")}`);
+  });
+
   it("gives bus ports and parallel bus wires room for their arrows", async () => {
     // Neighbouring bus ports: arrowheads (28 wide) must not overlap, nor parallel bus wires touch.
     const src = (place: string) => `diagram "B" is
