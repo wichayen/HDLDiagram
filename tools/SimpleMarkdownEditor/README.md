@@ -38,6 +38,38 @@ Command line: `SimpleMarkdownEditor.exe [note.md] [--port 8770] [--no-browser]`.
 optional (Open asks for one); a file that does not exist yet opens empty and is created on the
 first save. A busy port tries the next ones, then any free one.
 
+## Compare versions (git diff)
+
+`SimpleMarkdownEditor.exe --diff OLD.md NEW.md [--names "old name" "new name"]` shows what
+changed between two versions of a note, read-only (`editor.py` takes the same options):
+
+- **Rendered** (default): the note as it reads, with the changes marked. Changed words show as
+  struck-through red, then green. Added and deleted list items and table rows are tinted, and a
+  line rewritten more than changed shows old, then new. Changed code blocks, diagrams and math
+  show **Before** and **After** side by side. A bar on the left marks each changed block.
+  Unchanged parts fold to a "⋯ N unchanged blocks" bar; click it to show them.
+- **Source**: the Markdown text line by line, with line numbers and the changed words marked.
+
+`Ctrl+E` switches between the two. `Alt+↓` and `Alt+↑` go to the next and previous change. The
+marks beside the scrollbar show where the changes are, and clicking one goes there.
+
+**TortoiseGit**: Settings → Diff Viewer → **Advanced…** → **Add…**, extension `.md`, external
+program:
+
+```
+"<folder>\SimpleMarkdownEditor.exe" --diff %base %mine --names %bname %yname
+```
+
+**Diff** on a `.md` file (Explorer menu, log, commit dialog) then opens this view. Other files
+keep TortoiseGit's own diff.
+
+**git difftool**:
+
+```powershell
+git config --global difftool.mdview.cmd '"<folder>/SimpleMarkdownEditor.exe" --diff "$LOCAL" "$REMOTE"'
+git difftool -t mdview -- note.md
+```
+
 ## Development
 
 The editor page (`static/editor.js`) is built from `src/` and committed. After changing `src/`,

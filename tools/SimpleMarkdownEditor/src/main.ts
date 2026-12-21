@@ -32,6 +32,7 @@ import type { HdlReply } from "./globals";
 import { editorLibrary, editorRender } from "../../../src/core/editorApi";
 import { editorDocument, examples } from "../../../src/editorPage";
 import { type Heading, LINK_RE, NUMBER_EVENT, findHeading, findHeadingIndex, frontMatterEnd, headingRenames, linkText, mdTarget, noteHeadings, targetPart } from "./links";
+import { showDiff, type DiffDoc } from "./diffView";
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -1284,6 +1285,8 @@ const ICON = {
   quote: svg('<path d="M5 4v16"/><path d="M10 7h10M10 12h10M10 17h6"/>'),
   callout: svg('<path d="M4 4h16v13H8l-4 4z"/><path d="M8 9h8M8 12.5h5"/>'),
   table: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M12 4v16"/>'),
+  up: svg('<path d="M6 15l6-6 6 6"/>'),
+  down: svg('<path d="M6 9l6 6 6-6"/>'),
   codeBlock: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 9.5l-2.5 2.5 2.5 2.5M14 9.5l2.5 2.5-2.5 2.5"/>'),
   chevron: svg('<path d="M6 9l6 6 6-6"/>'),
   fold: svg('<path d="M7 20l5-5 5 5M7 4l5 5 5-5"/>'),
@@ -1356,7 +1359,7 @@ function setupChrome() {
   );
   document.addEventListener("keydown", (e) => {
     const mod = e.ctrlKey || e.metaKey;
-    if (!mod) return;
+    if (!mod || body.classList.contains("diff-mode")) return; // a diff has nothing to save or open
     const k = shortcutLetter(e);
     const run = (id: string) => {
       e.preventDefault();
@@ -1403,11 +1406,16 @@ async function start() {
   $("outline-pane").hidden = !flag("outline", false);
   $("btn-outline").classList.toggle("is-active", outlineOpen());
   body.classList.toggle("source-mode", flag("source", false));
-  let state: { file?: { path: string; name: string; text: string } | null; error?: string } = {};
+  let state: { file?: { path: string; name: string; text: string } | null; diff?: DiffDoc; error?: string } = {};
   try {
     state = (await (await fetch("/api/state")).json()) as typeof state;
   } catch {
     status("Cannot reach the editor server.", true);
+  }
+  if (state.diff) {
+    // --diff: a read-only comparison of two files; the editor stays hidden.
+    showDiff(state.diff, { renderHdl, isDark, icon: { up: ICON.up, down: ICON.down } });
+    return;
   }
   if (state.file) load(state.file);
   else {

@@ -125,6 +125,8 @@ def save_doc(path: Path, text: str) -> dict:
 class Handler(BaseHTTPRequestHandler):
     server_version = "SimpleMarkdownEditor/1.0"
     doc: Path | None = None  # the open file: its folder serves the note's images
+    diff: dict | None = None  # --diff: the two versions to compare (read-only, nothing is saved)
+    images: Path | None = None  # --diff: the folder that serves images (the newer file's)
     port: int = 0
     last_seen = time.monotonic()  # last request from the page (--app exits when idle)
 
@@ -170,15 +172,18 @@ class Handler(BaseHTTPRequestHandler):
             if f.is_file():
                 return self._file(f, cache=True)
             return self._send(HTTPStatus.NOT_FOUND, f"Missing {f}: run 'npm install' in {REPO}".encode(), "text/plain")
-        if path.startswith("/doc/") and Handler.doc:
+        folder = Handler.doc.parent if Handler.doc else Handler.images
+        if path.startswith("/doc/") and folder:
             # Images and other files next to the note (only inside the note's folder).
-            base = Handler.doc.parent.resolve()
+            base = folder.resolve()
             f = (base / path[len("/doc/"):]).resolve()
             if base in f.parents and f.is_file() and f.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".bmp"}:
                 return self._file(f)
         if path == "/api/state":
             state: dict = {"file": None}
-            if Handler.doc:
+            if Handler.diff:
+                state["diff"] = Handler.diff
+            elif Handler.doc:
                 try:
                     state["file"] = open_doc(Handler.doc)
                 except OSError as e:
@@ -278,6 +283,8 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8770, help="port on 127.0.0.1 (default 8770, 0 = any free port)")
     ap.add_argument("--no-browser", action="store_true", help="do not open a browser window")
     ap.add_argument("--app", action="store_true", help="open an app window; stop when it has been closed")
+    ap.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="show what changed from OLD to NEW (read-only)")
+    ap.add_argument("--names", nargs=2, metavar=("OLD_NAME", "NEW_NAME"), help="with --diff: names to show for the two files")
     args = ap.parse_args()
 
     missing = [p for p in LIBS.values() if not (NODE_MODULES / p).is_file()]
@@ -286,7 +293,18 @@ def main() -> None:
     if not (STATIC / "editor.js").is_file():
         fail(f"Missing static/editor.js. Run 'npm install' and 'npm run build:md-editor' in {REPO} first.", args.app)
 
-    if args.file:
+    if args.diff:
+        old, new = (Path(p).resolve() for p in args.diff)
+        names = args.names or [old.name, new.name]
+        try:
+            Handler.diff = {
+                "old": {"name": names[0], "text": read_text(old)[0]},
+                "new": {"name": names[1], "text": read_text(new)[0]},
+            }
+        except OSError as e:
+            fail(f"Cannot read the files to compare: {e}", args.app)
+        Handler.images = new.parent
+    elif args.file:
         Handler.doc = Path(args.file).resolve()
     # On Windows SO_REUSEADDR lets a second server bind a busy port and steal requests;
     # turn it off so a busy port fails, then fall back to any free port.

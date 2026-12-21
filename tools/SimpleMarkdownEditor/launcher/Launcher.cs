@@ -5,6 +5,7 @@
 // The server stops by itself once the window has been closed for a while.
 //
 // Usage: SimpleMarkdownEditor.exe [note.md] [--port 8770] [--no-browser]
+//        SimpleMarkdownEditor.exe --diff old.md new.md [--names "old name" "new name"]
 // Build (C# 5 and .NET Framework 4, which come with Windows):
 //   powershell -ExecutionPolicy Bypass -File tools\SimpleMarkdownEditor\launcher\build.ps1
 using System;
@@ -54,6 +55,8 @@ static class App
     static readonly Dictionary<string, byte[]> Resources = new Dictionary<string, byte[]>();
 
     static string doc; // the open file (null: a new note): its folder serves the note's images
+    static Dictionary<string, object> diff; // --diff: the two versions to compare (read-only)
+    static string images; // --diff: the folder that serves images (the newer file's)
     static int port;
     static long lastSeen = DateTime.UtcNow.Ticks; // last request from the page
 
@@ -62,12 +65,31 @@ static class App
     {
         int want = 8770;
         bool browser = true;
+        string diffOld = null, diffNew = null, nameOld = null, nameNew = null;
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--port" && i + 1 < args.Length) want = int.Parse(args[++i]);
             else if (args[i] == "--no-browser") browser = false;
             else if (args[i] == "--app") { } // what editor.py's launcher passed: always so here
+            else if (args[i] == "--diff" && i + 2 < args.Length) { diffOld = Path.GetFullPath(args[++i]); diffNew = Path.GetFullPath(args[++i]); }
+            else if (args[i] == "--names" && i + 2 < args.Length) { nameOld = args[++i]; nameNew = args[++i]; }
             else doc = Path.GetFullPath(args[i]);
+        }
+        if (diffOld != null)
+        {
+            try
+            {
+                string nl;
+                diff = Obj(
+                    "old", Obj("name", nameOld ?? Path.GetFileName(diffOld), "text", ReadText(diffOld, out nl)),
+                    "new", Obj("name", nameNew ?? Path.GetFileName(diffNew), "text", ReadText(diffNew, out nl)));
+            }
+            catch (Exception e)
+            {
+                return Fail("Cannot read the files to compare: " + e.Message);
+            }
+            images = Path.GetDirectoryName(diffNew);
+            doc = null;
         }
         if (Resource("static/index.html") == null)
             return Fail("This program was built without its page (static/index.html). Build it again with launcher\\build.ps1.");
@@ -338,12 +360,13 @@ static class App
             if (data != null) return File(data, path, path.StartsWith("/lib/"));
         }
         string current = doc;
-        if (path.StartsWith("/doc/") && current != null)
+        string folder = current != null ? System.IO.Path.GetDirectoryName(current) : images;
+        if (path.StartsWith("/doc/") && folder != null)
         {
             // Images next to the note (only inside the note's folder).
             try
             {
-                string dir = System.IO.Path.GetDirectoryName(current);
+                string dir = folder;
                 string f = System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, path.Substring(5).Replace('/', '\\')));
                 if (f.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)
                     && ImageTypes.Contains(System.IO.Path.GetExtension(f)) && System.IO.File.Exists(f))
@@ -360,7 +383,8 @@ static class App
         if (path == "/api/state")
         {
             var state = Obj("file", null);
-            if (current != null)
+            if (diff != null) state["diff"] = diff;
+            else if (current != null)
             {
                 try
                 {
