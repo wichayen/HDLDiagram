@@ -97,11 +97,13 @@ class Parser {
     if (t.kind !== "ident") throw new SyntaxError_(`Expected ${what} but found ${this.describe(t)}.`, t.loc);
     return this.next();
   }
-  private expectNumber(what: string): number {
+  /** A whole number; with `fraction`, a decimal is accepted and rounded (layout coordinates). */
+  private expectNumber(what: string, fraction = false): number {
     const t = this.peek();
     if (t.kind !== "number") throw new SyntaxError_(`Expected ${what} but found ${this.describe(t)}.`, t.loc);
+    if (!fraction && t.value.includes(".")) throw new SyntaxError_(`Expected a whole number for ${what}, found ${t.value}.`, t.loc);
     this.next();
-    return parseInt(t.value, 10);
+    return Math.round(parseFloat(t.value));
   }
   /** Skip tokens until after the next ';' (or a stop keyword), for error recovery. */
   private synchronize(stopKeywords: string[]) {
@@ -540,9 +542,9 @@ class Parser {
     const k = key.value.toLowerCase();
     const pair = (what: string, example: string): [number, number] => {
       this.expectPunct("(", `Write ${k} => ${example}.`);
-      const a = this.expectNumber(`${what} (first value)`);
+      const a = this.expectNumber(`${what} (first value)`, true);
       this.expectPunct(",", `Write ${k} => ${example}.`);
-      const b = this.expectNumber(`${what} (second value)`);
+      const b = this.expectNumber(`${what} (second value)`, true);
       this.expectPunct(")");
       return [a, b];
     };

@@ -137,6 +137,9 @@
   }
 
   function setPosition(text, inst, x, y) {
+    // Whole numbers only: a group origin can be fractional, and so a member's relative position.
+    x = Math.round(x);
+    y = Math.round(y);
     let t = editHint(text, inst, (pairs) => {
       // A position replaces the placement hints (they would be ignored, with a warning).
       const kept = pairs.filter(([k]) => !["position", "row", "column", "region"].includes(k));

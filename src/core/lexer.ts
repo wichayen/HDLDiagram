@@ -75,6 +75,15 @@ export function tokenize(src: string): { tokens: Token[]; diagnostics: Diagnosti
         value += src[i];
         advance();
       }
+      // A fraction (layout coordinates such as 100.5); the parser says where it is not allowed.
+      if (src[i] === "." && isDigit(src[i + 1] ?? "")) {
+        value += ".";
+        advance();
+        while (i < src.length && isDigit(src[i])) {
+          value += src[i];
+          advance();
+        }
+      }
       tokens.push({ kind: "number", value, loc });
       continue;
     }

@@ -1237,3 +1237,26 @@ end layout;`;
     assert.ok(p.some((d) => /note's text in quotes/.test(d.message)));
   });
 });
+
+describe("decimal coordinates", () => {
+  const src = (pos: string) => `diagram "D" is
+  component A is port ( o : out std_logic ); end component;
+  signal s : std_logic;
+begin
+  U1 : A port map ( o => s );
+end diagram;
+layout is
+  U1 ( position => ${pos} );
+end layout;`;
+
+  it("rounds a decimal position", () => {
+    const r = parse(src("(100.5, -40.2)"));
+    assert.deepEqual(r.diagnostics, []);
+    assert.deepEqual(r.diagram!.layout.nodes[0].position, { x: 101, y: -40 });
+  });
+
+  it("still wants whole numbers in ranges", () => {
+    const r = parse(src("(0, 0)").replace("std_logic;\nbegin", "std_logic_vector(7.5 downto 0);\nbegin"));
+    assert.ok(r.diagnostics.some((d) => /whole number/.test(d.message)));
+  });
+});
