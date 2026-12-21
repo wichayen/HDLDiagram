@@ -613,7 +613,8 @@ button.active { background: var(--accent); color: #fff; border-color: var(--acce
 .gutter {
   flex: none;
   min-width: 44px;
-  padding: 8px 6px 8px 0;
+  /* Extra room at the bottom: see .code .highlight. */
+  padding: 8px 6px 48px 0;
   text-align: right;
   color: var(--muted);
   background: var(--bg-2);
@@ -648,6 +649,10 @@ button.active { background: var(--accent); color: #fff; border-color: var(--acce
   overflow: auto;
 }
 .code .highlight { color: var(--fg); pointer-events: none; overflow: hidden; }
+/* The textarea's scrollbars take room the highlight and the gutter do not have, so they could not
+   scroll as far: at the end of a long file the text drawn and the text clicked were up to a line
+   apart. Extra room (more than any scrollbar) lets them follow the textarea all the way. */
+.code .highlight { padding-bottom: 48px; padding-right: 48px; }
 .code textarea {
   resize: none;
   outline: none;
