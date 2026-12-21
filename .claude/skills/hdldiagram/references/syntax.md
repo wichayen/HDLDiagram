@@ -178,7 +178,7 @@ Diagram ports (the named terminals drawn for signals with one connection, or wit
 
 An instance may have several lines (`U1 ( position => (0, 0) );` and `U1 ( label => "Text" );`): their keys add up, and a later value replaces an earlier one.
 
-Groups: `group NAME is A, B, C;` lays the listed instances out together inside a dashed, titled frame (every style). The group then takes settings by its name like an instance: `label` (frame title, default the name), `comment` (italic line under the title), `color` (frame tint), `column` / `row` / `region` (place the whole group), `size` (minimum frame size) and `position` (the group's origin). Member `row` / `column` / `region` order members inside the group. A member's `position` counts from the group's origin, so moving the group moves its members. Rules: an instance belongs to one group (a second one warns); unknown members warn; a group name may not be an instance or signal name (error); no nested groups. In the editor, dragging the frame writes the group's position and dragging a member writes its relative position; Ctrl/Shift+click blocks then right-click → Group… writes the group line.
+Groups: `group NAME is A, B, C;` lays the listed instances out together inside a dashed, titled frame (every style; grey unless the group has a `color`). The group then takes settings by its name like an instance: `label` (frame title, default the name), `comment` (italic line under the title), `color` (frame tint), `column` / `row` / `region` (place the whole group), `size` (minimum frame size) and `position` (the group's origin). Member `row` / `column` / `region` order members inside the group. A member's `position` counts from the group's origin, so moving the group moves its members. Rules: an instance belongs to one group (a second one warns); unknown members warn; a group name may not be an instance or signal name (error); no nested groups. In the editor, dragging the frame writes the group's position and dragging a member writes its relative position; Ctrl/Shift+click blocks then right-click → Group… writes the group line.
 
 ```vhdl
 layout is
@@ -187,6 +187,17 @@ layout is
     POWER   ( label => "Power supply", position => (40, 300) );
     SENSING ( comment => "analog front end", row => 1 );
     U_LDO   ( position => (200, 40) );      -- relative to POWER
+end layout;
+```
+
+Notes: `note NAME is "text";` is a free text box (sticky note) in the drawing, with `\n` for a new line (a string cannot hold `"`). It takes `position` (layout coordinates, in every mode: a note moves nothing), `size` (minimum box size) and `color` (tint, yellow by default) by its name. It takes no part in the layout: blocks are not moved for it and wires may pass under it. Without a position, notes sit in a row below the drawing. A note name may not be an instance, signal or group name (error). In the editor, drag a note to place it; right-click empty space → Add note here…; right-click a note → Edit text…, Automatic position, Delete note, colours.
+
+```vhdl
+layout is
+    note N_CLK is "Clock domain: 50 MHz\nAll blocks share sys_clk";
+    N_CLK  ( position => (0, -80) );
+    note N_TODO is "TODO: add DMA";      -- no position: below the drawing
+    N_TODO ( color => blue );
 end layout;
 ```
 

@@ -1,6 +1,6 @@
 // Recursive-descent parser: HDLDiagram source -> Diagram model (syntax only).
 import { Token, tokenize } from "./lexer";
-import { BLOCK_COLORS, BlockColor, GroupSpec,
+import { BLOCK_COLORS, BlockColor, GroupSpec, NoteSpec,
   ComponentDecl,
   Diagnostic,
   Diagram,
@@ -406,6 +406,8 @@ class Parser {
         const key = this.expectIdent("layout setting or instance name");
         if (this.isKw("group", key) && this.peek().kind === "ident" && this.isKw("is", this.peek(1))) {
           layout.groups.push(this.parseGroup());
+        } else if (this.isKw("note", key) && this.peek().kind === "ident" && this.isKw("is", this.peek(1))) {
+          layout.notes.push(this.parseNote());
         } else if (this.isPunct(".")) {
           this.next();
           layout.ports.push(this.parsePortSide(key));
@@ -455,6 +457,16 @@ class Parser {
       members.push(this.expectIdent("instance name").value);
     }
     return { name: name.value, members, loc: name.loc };
+  }
+
+  /** `note NAME is "text"`, after 'note'. */
+  private parseNote(): NoteSpec {
+    const name = this.expectIdent("note name");
+    this.expectKw("is");
+    const s = this.peek();
+    if (s.kind !== "string") throw new SyntaxError_(`Expected the note's text in quotes, e.g. note ${name.value} is "Clock domain: 50 MHz";`, s.loc);
+    this.next();
+    return { name: name.value, text: s.value.replace(/\\n/g, "\n"), loc: name.loc };
   }
 
   /** `INST.PORT ( side => top )`, after the dot. */

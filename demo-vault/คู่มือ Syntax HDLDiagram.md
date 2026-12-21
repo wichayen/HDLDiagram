@@ -581,7 +581,7 @@ end layout;
 - **ค่าของ group**:
   - `label` = หัวกรอบ (ไม่ใส่ = ชื่อ group)
   - `comment` = หมายเหตุตัวเอียงใต้หัว
-  - `color` = สีพื้นกรอบ (อ่อนกว่าสีของ block)
+  - `color` = สีพื้นกรอบ (อ่อนกว่าสีของ block) ไม่ใส่ = กรอบเทา ไม่มีสีพื้น
   - `column` / `row` / `region` = ตำแหน่งทั้งกลุ่ม
   - `size` = ขนาดกรอบขั้นต่ำ
   - `position` = จุดเริ่มของกลุ่ม
@@ -596,6 +596,25 @@ end layout;
 - **กฎ**: instance อยู่ได้ 1 group (ซ้ำจะได้ warning), ชื่อ group ห้ามซ้ำกับชื่อ instance หรือ signal (error), ยังไม่รองรับ group ซ้อน group
 
 ดูตัวอย่างทีละขั้นได้ที่โน้ต **Layout Group**
+
+### Note: กล่องข้อความวางอิสระ
+
+`note ชื่อ is "ข้อความ";` วาดกล่องข้อความ (sticky note) ลงใน diagram ใช้เขียนคำอธิบาย หมายเหตุ หรือ TODO ได้ทุก style
+
+```vhdl
+layout is
+    note N_CLK is "Clock domain: 50 MHz\nAll blocks share sys_clk";   -- \n = ขึ้นบรรทัดใหม่
+    N_CLK  ( position => (0, -80) );      -- วางตามพิกัด
+    note N_TODO is "TODO: add DMA";       -- ไม่ใส่ position: วางเรียงใต้ diagram
+    N_TODO ( color => blue );
+end layout;
+```
+
+- **ค่าของ note**: `position` (พิกัด ใช้ได้ทุก `mode`), `size` (ขนาดกล่องขั้นต่ำ), `color` (สีพื้น ค่าเริ่มต้นสีเหลือง)
+- **ไม่มีผลกับ layout**: block ไม่ขยับหนี note และเส้นลากผ่านใต้ note ได้ จึงควรวางในที่ว่าง
+- **ข้อความ**: ใส่ `"` ในข้อความไม่ได้ (ใช้ `'` แทน)
+- **ใน editor**: ลาก note ไปวางได้เลย, คลิกขวาที่ว่าง → *Add note here…*, คลิกขวา note → *Edit text…*, *Automatic position*, *Delete note* และเลือกสี, ดับเบิลคลิก = ลบ `position`
+- **กฎ**: ชื่อ note ห้ามซ้ำกับชื่อ instance, signal หรือ group (error)
 
 ### วาง port ด้านบน / ล่าง / ซ้าย / ขวา
 
@@ -767,5 +786,7 @@ layout is
     U2 ( column => 2, row => 1, region => top-left, size => (160, 120) );   -- size => small | medium | large
     group G is U1, U2;                       -- กรอบรอบ U1, U2
     G ( label => "Group", position => (40, 40) );   -- position ของสมาชิกนับจาก G
+    note N is "ข้อความ\nบรรทัดสอง";            -- กล่องข้อความอิสระ
+    N ( position => (0, -80), color => yellow );
 end layout;
 ```

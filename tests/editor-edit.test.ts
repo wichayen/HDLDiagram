@@ -200,3 +200,28 @@ end layout;
     assert.match(t, /U1 : A port map/);
   });
 });
+
+describe("notes", () => {
+  const base = `diagram "N" is
+    component A is port ( o : out std_logic ); end component;
+    signal s : std_logic;
+begin
+    U1 : A port map ( o => s );
+end diagram;
+`;
+
+  it("adds, edits and removes notes", () => {
+    let t = E.addNote(base, "N1", 'Say "hi"\nline two');
+    valid(t);
+    assert.match(t, /layout is\n\s*note N1 is "Say 'hi'\\nline two";\nend layout;/);
+    t = E.addNote(t, "N2", "second");
+    assert.match(t, /note N1 is [^\n]*\n\s*note N2 is "second";/);
+    assert.deepEqual(E.notes(t).map((n: { name: string; text: string }) => [n.name, n.text]), [["N1", "Say 'hi'\nline two"], ["N2", "second"]]);
+    assert.throws(() => E.addNote(t, "U1", "x"), /already used/);
+    t = E.setNoteText(t + "", "N2", "changed");
+    assert.match(t, /note N2 is "changed";/);
+    t = E.removeNote(t.replace("end layout;", "    N1 ( position => (0, 0) );\nend layout;"), "N1");
+    valid(t);
+    assert.doesNotMatch(t, /N1/);
+  });
+});

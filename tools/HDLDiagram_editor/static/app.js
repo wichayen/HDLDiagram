@@ -44,7 +44,7 @@ async function api(path, body) {
 // ---------------------------------------------------------------- syntax highlighting
 
 const KEYWORDS = new Set([
-  "diagram", "is", "begin", "end", "component", "port", "map", "signal", "layout", "of", "group",
+  "diagram", "is", "begin", "end", "component", "port", "map", "signal", "layout", "of", "group", "note",
   "symbol", "in", "out", "inout", "generic",
 ]);
 const TYPES = new Set(["std_logic", "std_logic_vector", "bus", "any", "downto", "to"]);

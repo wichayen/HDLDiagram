@@ -189,6 +189,16 @@ export interface LayoutSpec {
   ports: PortSideSpec[];
   /** `group NAME is A, B, C;`: instances laid out together inside a titled frame. */
   groups: GroupSpec[];
+  /** `note NAME is "text";`: a free text box, placed with `NAME ( position => (x, y) );`. */
+  notes: NoteSpec[];
+}
+
+/** A free text box in the drawing; it takes no part in the layout. */
+export interface NoteSpec {
+  name: string;
+  /** '\n' starts a new line. */
+  text: string;
+  loc: SourceLoc;
 }
 
 /**
@@ -211,7 +221,7 @@ export interface Diagram {
 }
 
 export function defaultLayout(): LayoutSpec {
-  return { style: "classic", mode: "hybrid", direction: "left-to-right", routing: "orthogonal", nodes: [], ports: [], groups: [] };
+  return { style: "classic", mode: "hybrid", direction: "left-to-right", routing: "orthogonal", nodes: [], ports: [], groups: [], notes: [] };
 }
 
 /** Human-readable type text, e.g. `std_logic_vector(11 downto 0)`. */

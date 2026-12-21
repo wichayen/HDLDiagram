@@ -227,8 +227,25 @@ export function validate(d: Diagram): ValidationResult {
   }
   d.layout.groups = d.layout.groups.filter((g) => groupNames.has(g.name) && g.members.length > 0);
 
+  // Notes: free text boxes; their names must not clash with anything else.
+  const noteNames = new Set<string>();
+  d.layout.notes = d.layout.notes.filter((n) => {
+    const by = noteNames.has(n.name) ? "another note" : groupNames.has(n.name) ? "a group" : instNames.has(n.name) ? "an instance" : signals.has(n.name) ? "a signal" : "";
+    if (by) {
+      err(`Note name '${n.name}' is already used by ${by}.`, n.loc);
+      return false;
+    }
+    noteNames.add(n.name);
+    return true;
+  });
+
   for (const n of d.layout.nodes) {
     if (groupNames.has(n.instance)) continue; // group settings: label, comment, color, position, size, column, row, region
+    if (noteNames.has(n.instance)) {
+      const other = n.column !== undefined || n.row !== undefined || n.region || n.label !== undefined || n.comment !== undefined || n.ports !== undefined;
+      if (other) warn(`'${n.instance}' is a note: only position, size and color apply to it.`, n.loc);
+      continue;
+    }
     if (!instNames.has(n.instance)) {
       // Signals: color => ... draws the wire in that colour; a diagram port can also be placed.
       const blockOnly = n.column !== undefined || n.row !== undefined || n.region || n.size || n.label !== undefined || n.comment !== undefined || n.ports !== undefined;

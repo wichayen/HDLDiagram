@@ -256,6 +256,7 @@ body { overflow: hidden; }
 /* Blocks picked with Ctrl/Shift+click (right-click them to group). */
 .preview g.hdl-selected { filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 4px var(--accent)); }
 .preview g.hdl-group { cursor: move; }
+.preview g.hdl-note[data-note] { cursor: grab; }
 .preview-bar { flex-wrap: wrap; row-gap: 4px; }
 
 /* ---- editing in the preview: context menu, dialog, toast, wire dragging ---- */
@@ -334,7 +335,8 @@ body { overflow: hidden; }
   font-size: 13px;
 }
 .hdl-dialog-fields label[hidden] { display: none; }
-.hdl-dialog input, .hdl-dialog select {
+.hdl-dialog textarea { resize: vertical; min-height: 4.5em; }
+.hdl-dialog input, .hdl-dialog select, .hdl-dialog textarea {
   font: inherit;
   padding: 3px 6px;
   color: var(--fg);

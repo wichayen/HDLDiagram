@@ -1182,3 +1182,58 @@ end layout;`;
     assert.match(e[0].message, /Unknown color 'navy'\. Use red, orange, yellow, green, cyan, blue, purple, pink, gray\./);
   });
 });
+
+describe("notes", () => {
+  const src = (layout: string) => `diagram "N" is
+  component A is port ( o : out std_logic ); end component;
+  component B is port ( i : in std_logic ); end component;
+  signal s : std_logic;
+begin
+  U1 : A port map ( o => s );
+  U2 : B port map ( i => s );
+end diagram;
+layout is
+${layout}
+end layout;`;
+  /** Box of a note in the drawing. */
+  const box = (svg: string, n: string) => {
+    const m = new RegExp(`data-note="${n}" data-at="[^"]*"><rect class="hdl-note-box" x="([-\\d.]+)" y="([-\\d.]+)" width="([\\d.]+)" height="([\\d.]+)"`).exec(svg);
+    assert.ok(m, `no note ${n}`);
+    return { x: Number(m[1]), y: Number(m[2]), w: Number(m[3]), h: Number(m[4]) };
+  };
+
+  it("draws a placed note at its position and moves nothing", async () => {
+    const plain = await render(src(""));
+    const r = await render(src(`  note N1 is "Line one\\nLine two";\n  N1 ( position => (0, -100), color => blue );`));
+    assert.deepEqual(r.diagnostics, []);
+    assert.match(r.svg!, /class="hdl-note hdl-color hdl-color-blue"/);
+    assert.match(r.svg!, /<tspan[^>]*>Line one<\/tspan><tspan[^>]*>Line two<\/tspan>/);
+    // Blocks keep their place relative to each other; the note sits 100 above the layout origin.
+    const [ox, oy] = /data-offset="([-\d.]+),([-\d.]+)"/.exec(r.svg!)!.slice(1).map(Number);
+    const b = box(r.svg!, "N1");
+    assert.deepEqual([b.x - ox, b.y - oy], [0, -100]);
+    const blockAt = (svg: string) => /data-instance="U2"[^>]*transform="translate\(([-\d.]+)/.exec(svg)![1];
+    const plainOff = Number(/data-offset="([-\d.]+)/.exec(plain.svg!)![1]);
+    assert.equal(Number(blockAt(r.svg!)) - ox, Number(blockAt(plain.svg!)) - plainOff);
+  });
+
+  it("puts notes without a position in a row below the drawing", async () => {
+    const r = await render(src(`  note A1 is "first";\n  note A2 is "second";`));
+    const a = box(r.svg!, "A1");
+    const b = box(r.svg!, "A2");
+    assert.equal(a.y, b.y);
+    assert.ok(b.x >= a.x + a.w, "side by side");
+    const bottoms = [...r.svg!.matchAll(/translate\([-\d.]+,([-\d.]+)\)"[^>]*>\s*<rect class="hdl-block" x="0" y="0" width="[\d.]+" height="([\d.]+)"/g)].map((m) => Number(m[1]) + Number(m[2]));
+    assert.equal(bottoms.length, 2);
+    const blockBottom = Math.max(...bottoms);
+    assert.ok(a.y >= blockBottom, "below the blocks");
+  });
+
+  it("checks names and settings", async () => {
+    const e = validate(parse(src(`  note U1 is "x";\n  note N is "y";\n  N ( row => 1 );`)).diagram!).diagnostics;
+    assert.ok(e.some((d) => d.severity === "error" && /Note name 'U1' is already used by an instance/.test(d.message)));
+    assert.ok(e.some((d) => d.severity === "warning" && /'N' is a note: only position, size and color apply/.test(d.message)));
+    const p = parse(src(`  note N is 42;`)).diagnostics;
+    assert.ok(p.some((d) => /note's text in quotes/.test(d.message)));
+  });
+});

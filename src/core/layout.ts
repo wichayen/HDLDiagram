@@ -86,11 +86,28 @@ export interface GroupGeom {
   color?: BlockColor;
 }
 
+/** A free text box (`note NAME is "..."`), drawn over everything; it takes no part in the layout. */
+export interface NoteGeom {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  lines: string[];
+  color?: BlockColor;
+}
+
+/** Note text: 12px italic lines, padded inside a sticky-note box. */
+export const NOTE_LINE = 15;
+export const NOTE_PAD = 8;
+
 export interface LayoutResult {
   width: number;
   height: number;
   /** Group frames, drawn behind the blocks. */
   groups: GroupGeom[];
+  /** Free text boxes, drawn on top. */
+  notes: NoteGeom[];
   /** Shift added to every coordinate so the drawing starts at (0,0): drawing = layout position + offset. */
   offset: Point;
   nodes: NodeGeom[];
@@ -1159,6 +1176,32 @@ function finish(
 
   if (!Number.isFinite(minX)) minX = minY = maxX = maxY = 0;
 
+  // ---- notes ----
+  // At their own position (layout coordinates, in every mode: a note moves nothing), or in a row
+  // below the drawing.
+  const notes: NoteGeom[] = [];
+  let rowX = minX + PAD;
+  const rowY = maxY;
+  for (const spec of diagram.layout.notes) {
+    const set = diagram.layout.nodes.find((n) => n.instance === spec.name);
+    const lines = spec.text.split("\n");
+    const width = Math.max(set?.size?.w ?? 0, Math.max(40, ...lines.map((l) => textWidth(l))) + 2 * NOTE_PAD);
+    const height = Math.max(set?.size?.h ?? 0, lines.length * NOTE_LINE + 2 * NOTE_PAD - 3);
+    let x: number;
+    let y: number;
+    if (set && set.position !== "auto") ({ x, y } = set.position);
+    else {
+      x = rowX;
+      y = rowY;
+      rowX += width + 16;
+    }
+    notes.push({ id: spec.name, x, y, width, height, lines, color: set?.color });
+  }
+  for (const n of notes) {
+    grow(n.x, n.y);
+    grow(n.x + n.width, n.y + n.height);
+  }
+
   // Shift everything so the top-left is at (0,0).
   const offset = { x: 0, y: 0 };
   if (minX !== 0 || minY !== 0) {
@@ -1182,6 +1225,10 @@ function finish(
       g.origin.x += dx;
       g.origin.y += dy;
     }
+    for (const n of notes) {
+      n.x += dx;
+      n.y += dy;
+    }
     for (const n of nets) {
       for (const p of n.wires.flat()) {
         p.x += dx;
@@ -1196,7 +1243,7 @@ function finish(
     maxY += dy;
   }
 
-  return { width: Math.ceil(maxX), height: Math.ceil(maxY), offset, groups, nodes, nets };
+  return { width: Math.ceil(maxX), height: Math.ceil(maxY), offset, groups, notes, nodes, nets };
 }
 
 /** Label from `layout { X { label: "..." } }`, else the instance name with `_` shown as spaces. */

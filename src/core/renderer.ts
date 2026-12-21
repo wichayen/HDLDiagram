@@ -1,6 +1,6 @@
 // SVG renderer: LayoutResult -> SVG markup string (spec §7).
 import { COMMENT_LINE_H, HEADER as HEADER_DEFAULT, NOTE_LINE_H, NodeShape, SIMPLE_LINE_H, TITLE_LINE_H, noteLines, SIMPLE_NAME_ROW, SYMBOL_SIZE, Side, textWidth } from "./geometry";
-import { EndRole, GroupGeom, InstanceNodeGeom, LayoutResult, NetGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
+import { EndRole, GroupGeom, InstanceNodeGeom, LayoutResult, NOTE_LINE, NOTE_PAD, NetGeom, NoteGeom, Point, TerminalNodeGeom, terminalText } from "./layout";
 import { DiagramStyle, PortDecl, SymbolKind, TypeRef } from "./model";
 import { placeNetLabels } from "./labels";
 import { SVG_CSS } from "./svgStyle";
@@ -62,6 +62,13 @@ export function renderSvg(title: string, g: LayoutResult, style: DiagramStyle = 
     }
     // rtl: width mark (slash + bit count) on every vector wire.
     if (style === "rtl") for (const n of g.nets) parts.push(renderWidthMarks(n));
+    parts.push(`</g>`);
+  }
+
+  // Notes on top of everything.
+  if (g.notes.length) {
+    parts.push(`<g class="hdl-notes">`);
+    for (const n of g.notes) parts.push(renderNote(n));
     parts.push(`</g>`);
   }
 
@@ -261,6 +268,16 @@ function renderGroup(gr: GroupGeom, offset: Point): string {
   }
   o.push(`</g>`);
   return o.join("");
+}
+
+/** A note: a sticky-note box with its lines. data-at is its top-left, for editors (as terminals). */
+function renderNote(n: NoteGeom): string {
+  const spans = n.lines.map((l, i) => `<tspan x="${f(n.x + NOTE_PAD)}" dy="${i ? NOTE_LINE : 0}">${esc(l) || " "}</tspan>`).join("");
+  return (
+    `<g class="hdl-note${colorClass(n.color)}" data-note="${esc(n.id)}" data-at="${f(n.x)},${f(n.y)}">` +
+    `<rect class="hdl-note-box" x="${f(n.x)}" y="${f(n.y)}" width="${f(n.width)}" height="${f(n.height)}" rx="3"/>` +
+    `<text class="hdl-note-text" x="${f(n.x + NOTE_PAD)}" y="${f(n.y + NOTE_PAD + 10)}">${spans}</text></g>`
+  );
 }
 
 /** rtl: dashed border of the top-level module with its name on the top edge. */

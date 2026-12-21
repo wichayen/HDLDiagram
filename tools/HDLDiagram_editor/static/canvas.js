@@ -238,7 +238,7 @@
     if (startWire(e)) return; // on a pin: draw a connection instead of moving the block
     const svg = canvas.querySelector("svg");
     if (!svg || document.getElementById("preview").classList.contains("stale")) return;
-    const node = e.target.closest("g.hdl-node[data-instance], g.hdl-terminal[data-signal]");
+    const node = e.target.closest("g.hdl-node[data-instance], g.hdl-terminal[data-signal], g.hdl-note[data-note]");
     // A group frame (not a block on it): move the group and its members together.
     const frame = !node && e.target.closest("g.hdl-group[data-group]");
     if (!node && !frame) {
@@ -267,15 +267,17 @@
       };
       return;
     }
-    // Terminals are drawn in absolute coordinates: data-at is their top-left; move them by a translate.
-    const terminal = node.matches(".hdl-terminal");
+    // Terminals and notes are drawn in absolute coordinates: data-at is their top-left; move them by a translate.
+    const note = node.matches(".hdl-note");
+    const terminal = note || node.matches(".hdl-terminal");
     const [tx, ty] = (node.getAttribute("data-at") || "0,0").split(",").map(Number);
     const inGroup = !terminal && node.getAttribute("data-group");
     drag = {
       node,
       svg,
       terminal,
-      inst: node.getAttribute(terminal ? "data-signal" : "data-instance"),
+      note,
+      inst: node.getAttribute(note ? "data-note" : terminal ? "data-signal" : "data-instance"),
       start: { x: e.clientX, y: e.clientY },
       at: terminal ? { x: tx, y: ty } : translateOf(node),
       offset: { x: ox, y: oy },
@@ -347,7 +349,9 @@
       clearSelection();
       // A click: show the instance (or the signal declaration) in the code.
       const name = d.inst.replace(/-/g, "\\-");
-      const m = d.terminal
+      const m = d.note
+        ? new RegExp(`^[ \\t]*note\\s+${name}(?![${NAME_CH}])`, "im").exec(src.value)
+        : d.terminal
         ? new RegExp(`^[ \\t]*signal\\b[^;]*?(?<![${NAME_CH}])${name}(?![${NAME_CH}])`, "im").exec(src.value)
         : new RegExp(`^[ \\t]*${name}\\s*:`, "m").exec(src.value);
       if (m) {
@@ -368,8 +372,8 @@
   });
 
   canvas.addEventListener("dblclick", (e) => {
-    const node = e.target.closest("g.hdl-node[data-instance], g.hdl-terminal[data-signal], g.hdl-group[data-group]");
-    if (node) applyText(clearPosition(src.value, node.getAttribute("data-instance") || node.getAttribute("data-signal") || node.getAttribute("data-group")));
+    const node = e.target.closest("g.hdl-node[data-instance], g.hdl-terminal[data-signal], g.hdl-group[data-group], g.hdl-note[data-note]");
+    if (node) applyText(clearPosition(src.value, node.getAttribute("data-instance") || node.getAttribute("data-signal") || node.getAttribute("data-group") || node.getAttribute("data-note")));
   });
 
   // ------------------------------------------------------------ editing from the preview
@@ -471,6 +475,9 @@
         if (f.options) {
           input = document.createElement("select");
           for (const o of f.options) input.add(new Option(o, o));
+        } else if (f.multiline) {
+          input = document.createElement("textarea");
+          input.rows = 4;
         } else {
           input = document.createElement("input");
           input.type = f.type || "text";
@@ -488,7 +495,8 @@
       form.addEventListener("input", refresh);
       // Enter submits from a drop-down too (browsers only do it from text fields).
       form.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter" && ev.target.tagName === "SELECT") {
+        // In a text box Enter starts a new line; Ctrl+Enter submits.
+        if (ev.key === "Enter" && (ev.target.tagName === "SELECT" || (ev.target.tagName === "TEXTAREA" && (ev.ctrlKey || ev.metaKey)))) {
           ev.preventDefault();
           form.requestSubmit();
         }
@@ -520,7 +528,7 @@
       });
       back.appendChild(form);
       document.body.appendChild(back);
-      const first = form.querySelector("input, select");
+      const first = form.querySelector("input, select, textarea");
       first.focus();
       if (first.select) first.select();
     });
@@ -617,6 +625,37 @@
   }
 
   document.getElementById("btn-add-component").addEventListener("click", () => addComponent(null));
+
+  // ---- notes: free text boxes, 'note NAME is "text";' in the layout block
+
+  /** Add a note; `at` (layout point) places it there. */
+  async function addNote(at) {
+    const used = E.usedNames(src.value);
+    let n = 1;
+    while (used.some((u) => u.toLowerCase() === `n${n}`)) n++;
+    const v = await ask(
+      "Add note",
+      [
+        { key: "name", label: "Name", value: `N${n}` },
+        { key: "text", label: "Text", value: "", multiline: true },
+      ],
+      (v) => E.checkName(v.name, used) || (v.text ? null : "Write the note's text."),
+    );
+    if (!v) return;
+    edit((t) => {
+      let next = E.addNote(t, v.name, v.text);
+      if (at) next = setPosition(next, v.name, Math.round(at.x / GRID) * GRID, Math.round(at.y / GRID) * GRID);
+      return { text: next, note: `Added note ${v.name}. Drag it anywhere.` };
+    });
+  }
+
+  async function editNote(name) {
+    const cur = E.notes(src.value).find((x) => x.name.toLowerCase() === name.toLowerCase());
+    const v = await ask(`Note ${name}`, [{ key: "text", label: "Text", value: cur ? cur.text : "", multiline: true }], (v) =>
+      v.text ? null : "Write the note's text, or delete the note.",
+    );
+    if (v) edit((t) => E.setNoteText(t, name, v.text));
+  }
 
   // ---- colours: 'NAME ( color => blue );' (same names and tints as src/core/svgStyle.ts)
 
@@ -785,6 +824,19 @@
       ]);
       return;
     }
+    const noteEl = e.target.closest("g.hdl-note[data-note]");
+    if (noteEl) {
+      const name = noteEl.getAttribute("data-note");
+      openMenu(e.clientX, e.clientY, `Note ${name}`, [
+        { label: "Edit text…", run: () => editNote(name) },
+        { label: "Automatic position", run: () => applyText(clearPosition(src.value, name)), disabled: !hasPosition(code, name), hint: "In the row of notes below the diagram" },
+        "-",
+        { label: "Delete note", run: () => edit((t) => E.removeNote(t, name)) },
+        "-",
+        colorItem(name),
+      ]);
+      return;
+    }
     const node = e.target.closest("g.hdl-node[data-instance]");
     if (node && selected.size > 1 && selected.has(node.getAttribute("data-instance"))) {
       const insts = [...selected];
@@ -844,7 +896,10 @@
     // Empty space: add a component where the click was.
     const [ox, oy] = (svg.getAttribute("data-offset") || "0,0").split(",").map(Number);
     const p = toSvg(svg, e.clientX, e.clientY);
-    openMenu(e.clientX, e.clientY, "Diagram", [{ label: "Add component here…", run: () => addComponent({ x: p.x - ox, y: p.y - oy }) }]);
+    openMenu(e.clientX, e.clientY, "Diagram", [
+      { label: "Add component here…", run: () => addComponent({ x: p.x - ox, y: p.y - oy }) },
+      { label: "Add note here…", run: () => addNote({ x: p.x - ox, y: p.y - oy }) },
+    ]);
   });
 
   /** The net (g.hdl-net) under the pointer or a few pixels away from it, or null. */

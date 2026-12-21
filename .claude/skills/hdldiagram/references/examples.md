@@ -203,3 +203,31 @@ end layout;
 ```
 
 By default the ports on each side follow their wires, to cut crossings: here `pll_0` would read `c0_25M, c2_40M, c1_50M, locked, c3_100M` from the top. `ports => declared` keeps the component's order, `c0_25M` to `c3_100M` then `locked`, as in the IP's datasheet, at the cost of a few crossing wires. Remove the line to see the automatic order.
+
+## 7. Notes (layout `note NAME is "..."`)
+
+```hdldiagram
+diagram "Sensor node" is
+    component Sensor is port ( data : out bus ); end component;
+    component MCU    is port ( sens : in bus; radio : out bus; dbg : out std_logic ); end component;
+    component Radio  is port ( tx : in bus ); end component;
+
+    signal sens, radio : bus;
+    signal dbg         : std_logic;
+begin
+    U_SENS  : Sensor port map ( data => sens );
+    U_MCU   : MCU    port map ( sens => sens, radio => radio, dbg => dbg );
+    U_RADIO : Radio  port map ( tx => radio );
+end diagram;
+
+layout is
+    style : simple;
+    note N_POWER is "Runs from one coin cell\nSleeps between samples";
+    N_POWER ( position => (0, -90) );
+    note N_TODO is "TODO: add an external flash";   -- no position: below the drawing
+    N_TODO  ( color => blue );
+    dbg     ( color => gray );
+end layout;
+```
+
+`note NAME is "text"` draws a free text box; `\n` starts a new line. Give it a `position` to put it anywhere, or leave it out to line the notes up below the drawing. Notes move nothing: blocks keep their place and wires may pass under a note, so put it on empty space. In the editor, drag a note to move it, or right-click empty space → *Add note here…*.

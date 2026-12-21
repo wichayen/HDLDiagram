@@ -55,6 +55,7 @@ end layout;
 |---|---|
 | `style`, `direction`, `mode`, `routing` | หน้าตา, ทิศการไหล, ใช้ `position` หรือไม่, วิธีเดินสาย |
 | `group X is A, B;` + `X ( label, comment, color )` | กรอบรอบหลาย block พร้อมหัวกรอบ หมายเหตุ และสีพื้น |
+| `note N is "ข้อความ";` + `N ( position, size, color )` | กล่องข้อความอิสระ (sticky note) วางที่ไหนก็ได้ `\n` = ขึ้นบรรทัดใหม่ |
 | `label`, `comment`, `color` | ข้อความในกล่อง: ชื่อ, หมายเหตุ, สีพื้น (`red` `orange` `yellow` `green` `cyan` `blue` `purple` `pink` `gray`) |
 | `size` | ขนาดขั้นต่ำ: `small` `medium` `large` หรือ `(W, H)` |
 | `column`, `row`, `region` | จัดตำแหน่งแบบหยาบ: คอลัมน์ตามทิศการไหล, ลำดับในคอลัมน์, โซนบนจอ |

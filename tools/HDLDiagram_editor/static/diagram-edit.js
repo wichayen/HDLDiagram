@@ -12,7 +12,7 @@
   const IDENT = new RegExp(`^${NAME_PAT}$`);
   const RESERVED = new Set([
     "diagram", "is", "begin", "end", "component", "port", "map", "signal", "layout", "in", "out",
-    "inout", "std_logic", "std_logic_vector", "bus", "any", "downto", "to", "open", "symbol", "entity", "group",
+    "inout", "std_logic", "std_logic_vector", "bus", "any", "downto", "to", "open", "symbol", "entity", "group", "note",
   ]);
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
@@ -210,6 +210,7 @@
     ...instances(text).map((i) => i.name),
     ...signals(text).map((s) => s.name),
     ...groups(text).map((g) => g.name),
+    ...notes(text).map((n) => n.name),
   ];
 
   // ------------------------------------------------------------ list edits
@@ -574,6 +575,48 @@
     });
   }
 
+  // ---- notes: 'note NAME is "text";' in the layout block; settings on 'NAME ( ... );' lines
+
+  /** Notes in the code: name, text (real line breaks) and the offsets of the 'note' line. */
+  function notes(text) {
+    const re = new RegExp(`^([ \\t]*)note\\s+(${NAME_RE})\\s+is\\b[^;]*;[^\\n]*\\n?`, "gim");
+    return [...mask(text).matchAll(re)].map((m) => {
+      const s = /"([^"\n]*)"/.exec(text.slice(m.index, m.index + m[0].length));
+      return { name: m[2], text: s ? s[1].replace(/\\n/g, "\n") : "", start: m.index, end: m.index + m[0].length, indent: m[1] };
+    });
+  }
+
+  /** Note text as a string literal: line breaks as \n, no double quotes (strings cannot hold them). */
+  const noteLiteral = (body) => `"${body.replace(/"/g, "'").replace(/\r?\n/g, "\\n")}"`;
+
+  /** New note, after the other note lines (or at the end of the layout block). */
+  function addNote(text, name, body) {
+    const err = checkName(name, usedNames(text));
+    if (err) throw new Error(err);
+    const line = `    note ${name} is ${noteLiteral(body)};\n`;
+    const last = notes(text).pop();
+    if (last) {
+      const at = last.end;
+      return text.slice(0, at) + (text[at - 1] === "\n" ? "" : "\n") + line + text.slice(at);
+    }
+    return addLayoutLine(text, line);
+  }
+
+  /** Replace a note's text. */
+  function setNoteText(text, name, body) {
+    const n = notes(text).find((x) => same(x.name, name));
+    if (!n) throw new Error(`Note '${name}' not found.`);
+    const nl = text.slice(n.start, n.end).endsWith("\n") ? "\n" : "";
+    return text.slice(0, n.start) + `${n.indent}note ${n.name} is ${noteLiteral(body)};` + nl + text.slice(n.end);
+  }
+
+  /** Remove a note: its 'note' line and its settings lines. */
+  function removeNote(text, name) {
+    const n = notes(text).find((x) => same(x.name, name));
+    if (n) text = text.slice(0, n.start) + text.slice(n.end);
+    return dropSettingLines(text, name);
+  }
+
   /** Type text for a port kind: std_logic, std_logic_vector(W-1 downto 0), bus or any. */
   function typeText(kind, width) {
     if (kind === "std_logic_vector") return `std_logic_vector(${Math.max(1, width | 0) - 1} downto 0)`;
@@ -594,6 +637,7 @@
     addPort, removePort, editPort, setAssoc, removeAssoc, addSignal, freshSignal, connect,
     addComponent, renameInstance, renameComponent, removeInstance, typeText, parseType,
     getPortSide, setPortSide, groups, groupOf, addGroup, removeGroup, removeFromGroup, renameGroup,
+    notes, addNote, setNoteText, removeNote,
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.hdlEdit = api;
