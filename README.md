@@ -75,7 +75,7 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 | Validation: unknown component/port/signal, duplicates, type and width mismatch, multiple drivers (bus exempt), unconnected inputs | Done |
 | Diagnostics with line:column, syntax vs. semantic | Done |
 | Standard Component Library: digital (`gate-*`, `dff`, `mux`), circuit (`amplifier`, `opamp`, `comparator`, `filter-lp/hp/bp`, `summer`, `switch`, `mixer`, `oscillator`, `antenna`, `sensor`, `adc`, `dac`, `battery`, `dcdc`, `regulator`), system/FPGA (`cpu`, `fpga`, `memory`, `axi-dma`, `pll`). See `demo-vault/Component Library.md` | Done |
-| Signal styles: thin / thick + width label / hollow block arrow (`bus`); arrowheads at `in`/`inout` ports for every type | Done |
+| Signal styles: thin / thick + width label / hollow block arrow (`bus`); arrowheads at `in`/`inout` ports for every type; bus ports and parallel bus wires get extra room so the arrows do not overlap | Done |
 | ELK.js layered layout, orthogonal routing, junction dots, off-diagram terminals | Done |
 | `layout is ... end layout;`: `style`, `direction`, `mode`, `routing`; per instance `X ( row => 1, column => 2, region => top-left, size => (W, H), label => "...", comment => "...", color => blue, position => (x, y), locked => true, ports => declared );` (`ports => declared` keeps the component's port order on each side instead of following the wires); per signal `sig ( color => red );` (wire, arrows and labels in a dark tone of the colour; diagram ports also take `position`); per port `X.clk ( side => top );`; groups `group G is A, B;` drawn as a titled frame, member positions relative to the group | Done |
 | Names in ASCII, Thai or Japanese (`ตัวกรอง`, `センサー1`) | Done |

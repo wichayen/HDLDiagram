@@ -464,6 +464,51 @@ describe("layout and rendering", () => {
     assert.throws(() => { const r = parse(src.replace("side => top );\n      U1.irq", "side => up );\n      U1.irq")); if (r.diagnostics.length) throw new Error(r.diagnostics[0].message); }, /Unknown side 'up'/);
   });
 
+  it("gives bus ports and parallel bus wires room for their arrows", async () => {
+    // Neighbouring bus ports: arrowheads (28 wide) must not overlap, nor parallel bus wires touch.
+    const src = (place: string) => `diagram "B" is
+      component P is port ( p0, p1, s0, u0 : inout bus; sync : out std_logic ); end component;
+      component Q is port ( a, b : inout bus ); end component;
+      component M is port ( d : inout bus ); end component;
+      signal w0, w1, w4, w5 : bus;
+      signal sync : std_logic;
+    begin
+      U_P : P port map ( p0 => w0, p1 => w1, s0 => w4, u0 => w5, sync => sync );
+      U_A : Q port map ( a => w0, b => w1 );
+      U_M : M port map ( d => w4 );
+      U_N : M port map ( d => w5 );
+    end diagram;
+    layout is ${place} end layout;`;
+    const hand = "mode : hybrid; U_P ( position => (0, 100) ); U_A ( position => (420, 0) ); U_M ( position => (420, 320) ); U_N ( position => (420, 420) );";
+    for (const place of ["", hand]) {
+      const g = await layoutOf(src(place));
+      const u = g.nodes.find((n) => n.id === "U_P");
+      assert.ok(u?.kind === "instance");
+      const y = (name: string) => u.shape.ports.find((p) => p.port.name === name)!.y;
+      assert.ok(y("p1") - y("p0") >= 34 && y("u0") - y("s0") >= 34, "bus ports 34 apart");
+      assert.ok(y("sync") - y("u0") < 34, "a std_logic port keeps its short pitch");
+      // Parallel runs of different bus wires, overlapping along their length: at least 26 apart.
+      type S = { net: string; v: boolean; c: number; lo: number; hi: number };
+      const segs: S[] = [];
+      for (const n of g.nets) {
+        if (n.signal.type.kind !== "bus") continue;
+        for (const w of n.wires) {
+          for (let i = 0; i < w.length - 1; i++) {
+            const [a, b] = [w[i], w[i + 1]];
+            if (Math.abs(a.x - b.x) < 0.5) segs.push({ net: n.signal.name, v: true, c: a.x, lo: Math.min(a.y, b.y), hi: Math.max(a.y, b.y) });
+            else if (Math.abs(a.y - b.y) < 0.5) segs.push({ net: n.signal.name, v: false, c: a.y, lo: Math.min(a.x, b.x), hi: Math.max(a.x, b.x) });
+          }
+        }
+      }
+      for (const p of segs) {
+        for (const q of segs) {
+          if (p.net >= q.net || p.v !== q.v || Math.min(p.hi, q.hi) - Math.max(p.lo, q.lo) < 4) continue;
+          assert.ok(Math.abs(p.c - q.c) >= 26, `${p.net}/${q.net} ${Math.abs(p.c - q.c)} apart (${place ? "hand-placed" : "auto"})`);
+        }
+      }
+    }
+  });
+
   it("keeps the declared port order with ports => declared", async () => {
     // o1..o3 cross over to c..a of K, whose own order is fixed: auto reorders U's ports to
     // follow the wires, declared keeps o1, o2, o3 from the top.

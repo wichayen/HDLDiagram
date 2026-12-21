@@ -6,6 +6,8 @@ export type Side = "WEST" | "EAST" | "NORTH" | "SOUTH";
 export const FONT_W = 7.2; // approx. width of a 12px monospace character
 export const TITLE_W = 8.0; // approx. width of a 13px bold monospace character
 export const ROW = 22; // vertical pitch between ports on a block
+/** Pitch of a bus port: its arrowhead (28 wide) needs more than ROW, or neighbouring heads overlap. */
+export const BUS_ROW = 34;
 export const HEADER = 42; // block header height (instance + component name)
 const HEADER_BASE = HEADER;
 export const TITLE_LINE_H = 15; // line height of a 13px block title
@@ -263,6 +265,8 @@ export function shapeFor(
   title: string = instanceName,
   /** Layout comment, shown inside the block below the header (and below the icon). */
   comment?: string,
+  /** Whether a port carries a bus (wider pitch on the left and right sides). Default: its type. */
+  isBus: (p: PortDecl) => boolean = (p) => p.type.kind === "bus",
 ): NodeShape {
   // Every component is a rectangular block; library symbols appear as an icon inside it.
   const kind = iconOf(comp);
@@ -291,6 +295,8 @@ export function shapeFor(
   const titleW = Math.max(...titleLines.map((l) => textWidth(l, TITLE_W)), textWidth(comp.name)) + 24;
   const HEADER = HEADER_BASE + (titleLines.length - 1) * TITLE_LINE_H;
   const maxLabel = (ps: PortDecl[]) => Math.max(0, ...ps.map((p) => textWidth(p.name)));
+  const pitch = (p: PortDecl) => (isBus(p) ? BUS_ROW : ROW);
+  const pitches = (ps: PortDecl[]) => ps.reduce((s, p) => s + pitch(p), 0);
   const horizontal = bySide.WEST.length + bySide.EAST.length >= bySide.NORTH.length + bySide.SOUTH.length;
 
   let width: number;
@@ -302,8 +308,8 @@ export function shapeFor(
     // The icon sits between the west and east port labels, below the header.
     const iconW = Math.max(icon ? icon.w + 20 : 0, commentW ? commentW + 20 : 0);
     width = Math.max(120, titleW, maxLabel(bySide.WEST) + maxLabel(bySide.EAST) + 40 + iconW);
-    const rows = Math.max(bySide.WEST.length, bySide.EAST.length, 1);
-    height = top + bottom + Math.max(HEADER + rows * ROW + 8, contentH ? HEADER + contentH + 14 : 0);
+    const portsH = Math.max(pitches(bySide.WEST), pitches(bySide.EAST), ROW);
+    height = top + bottom + Math.max(HEADER + portsH + 8, contentH ? HEADER + contentH + 14 : 0);
   } else {
     const cols = Math.max(bySide.NORTH.length, bySide.SOUTH.length, 1);
     const colW = Math.max(56, maxLabel([...bySide.NORTH, ...bySide.SOUTH]) + 16);
@@ -322,8 +328,14 @@ export function shapeFor(
   const ports: PlacedPort[] = [];
   const vertical = bySide.NORTH.length + bySide.SOUTH.length > 0 && !horizontal;
   const below = vertical ? 0 : top;
-  const placeV = (ps: PortDecl[], side: Side, x: number) =>
-    ps.forEach((p, i) => ports.push({ port: p, side, x, y: below + HEADER + i * ROW + ROW / 2 + 2 }));
+  const placeV = (ps: PortDecl[], side: Side, x: number) => {
+    let q = below + HEADER + 2;
+    for (const p of ps) {
+      const h = pitch(p);
+      ports.push({ port: p, side, x, y: q + h / 2 });
+      q += h;
+    }
+  };
   const placeH = (ps: PortDecl[], side: Side, y: number) =>
     ps.forEach((p, i) => ports.push({ port: p, side, x: ((i + 1) * width) / (ps.length + 1), y }));
 

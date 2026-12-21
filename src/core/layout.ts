@@ -347,6 +347,8 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
     const shapes = new Map<string, NodeShape>();
     for (const ri of rd.instances) {
       const rank = ranks && !declaredOrder.has(ri.inst.name) ? (p: PortDecl) => ranks.get(portId(ri.inst.name, p.name)) ?? Infinity : undefined;
+      // A port carries a bus when its signal is one (an 'any' port takes the signal's type).
+      const isBus = (p: PortDecl) => (p.type.kind === "any" ? netBySignal.get(ri.connections.get(p.name) ?? "")?.signal.type.kind === "bus" : p.type.kind === "bus");
       const simple = isSimple
         ? {
             label: displayLabel(rd, ri),
@@ -356,7 +358,7 @@ export async function layoutDiagram(rd: ResolvedDiagram): Promise<LayoutResult> 
           }
         : undefined;
       const size = sizeOf.get(ri.inst.name);
-      shapes.set(ri.inst.name, shapeFor(ri.comp, ri.inst.name, dir, sideOf(ri), rank, simple, size, displayTitle(diagram, ri.inst.name), displayComment(diagram, ri.inst.name)));
+      shapes.set(ri.inst.name, shapeFor(ri.comp, ri.inst.name, dir, sideOf(ri), rank, simple, size, displayTitle(diagram, ri.inst.name), displayComment(diagram, ri.inst.name), isBus));
     }
     prevOut = pass?.raw;
     pass = await runPass(rd, shapes, sides, dir, placement, prevOut);
@@ -481,6 +483,7 @@ async function runPass(
   labelRoom?: { style: DiagramStyle; nets: Set<string> },
 ) {
   const { diagram } = rd;
+  const gap = wireGap(rd);
   const sideOfEndpoint = (inst: string, port: string): Side =>
     shapes.get(inst)!.ports.find((pp) => pp.port.name === port)!.side;
 
@@ -588,7 +591,7 @@ async function runPass(
   const routing = diagram.layout.routing;
   const groups = diagram.layout.groups;
   if (!groups.length) {
-    const out = await layoutGraph([...inTerms, ...children], edges, placement.main, prev?.main, dir, routing);
+    const out = await layoutGraph([...inTerms, ...children], edges, placement.main, prev?.main, dir, routing, undefined, false, gap);
     return { out, shapes, terminals, edgeNet, raw: { main: out, subs: new Map<string, ElkNode>() }, groups: [] as GroupBox[] };
   }
 
@@ -653,7 +656,7 @@ async function runPass(
     const sub = await layoutGraph([...ins, ...members, ...outs], subEdges, placement.groups.get(g.name)!, prev?.subs.get(g.name), dir, routing, {
       top,
       side: GROUP_PAD,
-    }, true);
+    }, true, gap);
     subs.set(g.name, sub);
     const size = specOf(g.name)?.size;
     const width = Math.max(sub.width ?? 0, size?.w ?? 0);
@@ -690,7 +693,7 @@ async function runPass(
     return g === undefined ? pid : `${g}::${pid}`;
   };
   const mainEdges: ElkExtendedEdge[] = external.map((e) => ({ ...e, sources: [toFrame(e.sources[0])], targets: [toFrame(e.targets[0])] }));
-  const main = await layoutGraph(mainKids, mainEdges, placement.main, prev?.main, dir, routing);
+  const main = await layoutGraph(mainKids, mainEdges, placement.main, prev?.main, dir, routing, undefined, false, gap);
 
   // ---- put it together ----
   const flatKids: ElkNode[] = [];
@@ -753,6 +756,11 @@ async function runPass(
   return { out, shapes, terminals, edgeNet, raw: { main, subs }, groups: boxes };
 }
 
+/** Distance between parallel wires; wider when the diagram has buses (12 thick), so they do not touch. */
+const WIRE_GAP = 20;
+const BUS_WIRE_GAP = 28;
+const wireGap = (rd: ResolvedDiagram) => (rd.nets.some((n) => n.signal.type.kind === "bus") ? BUS_WIRE_GAP : WIRE_GAP);
+
 /**
  * ELK layered layout of one graph (the whole diagram, the main graph around groups, or one group),
  * with the `column` / `row` / `region` constraints of its nodes.
@@ -767,6 +775,8 @@ async function layoutGraph(
   pad: { top: number; side: number } = { top: PAD, side: PAD },
   /** Inside a group: keep unconnected members in one layout, so model order (and `row`) still applies. */
   oneComponent = false,
+  /** Distance between parallel wires (wireGap). */
+  gap = WIRE_GAP,
 ): Promise<ElkNode> {
   const { partition, order } = placement;
   const PART = "elk.partitioning.partition";
@@ -800,8 +810,8 @@ async function layoutGraph(
       "elk.spacing.nodeNode": String(NODE_GAP),
       "elk.layered.spacing.nodeNodeBetweenLayers": "70",
       "elk.spacing.edgeNode": "24",
-      "elk.spacing.edgeEdge": "20",
-      "elk.layered.spacing.edgeEdgeBetweenLayers": "20",
+      "elk.spacing.edgeEdge": String(gap),
+      "elk.layered.spacing.edgeEdgeBetweenLayers": String(gap),
       "elk.layered.spacing.edgeNodeBetweenLayers": "30",
       "elk.layered.mergeEdges": "true",
       // Edge labels only reserve room; the renderer places the wire names itself.
@@ -977,7 +987,9 @@ function finish(
       : { x: n.x, y: n.y, w: n.width, h: n.height },
   );
   const edgeList = out.edges ?? [];
-  const routes: { net: string; pts: Point[] }[] = [];
+  const routes: Route[] = [];
+  const busNets = new Set(rd.nets.filter((n) => n.signal.type.kind === "bus").map((n) => n.signal.name));
+  const wideNet = (net: string) => busNets.has(net);
   /** Segments of every wire routed so far, so later wires keep off other nets' runs. */
   const occupied: Seg[] = [];
   for (const e of edgeList) {
@@ -990,14 +1002,14 @@ function finish(
     } else if (overridden) {
       // Spread the vertical runs into lanes so parallel wires do not overlap.
       const total = edgeList.length || 1;
-      const lane = (lanes++ - (total - 1) / 2) * 18;
-      pts = routeOrthogonal(a.p, a.side, b.p, b.side, lane, obstacles, occupied.filter((g) => g.net !== net));
-      for (let i = 0; i < pts.length - 1; i++) occupied.push({ net, a: pts[i], b: pts[i + 1] });
+      const lane = (lanes++ - (total - 1) / 2) * (wireGap(rd) - 2);
+      pts = routeOrthogonal(a.p, a.side, b.p, b.side, lane, obstacles, occupied.filter((g) => g.net !== net), wideNet(net));
+      for (let i = 0; i < pts.length - 1; i++) occupied.push({ net, a: pts[i], b: pts[i + 1], wide: wideNet(net) });
     } else {
       const sec = e.sections?.[0];
       pts = sec ? [sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint] : [a.p, b.p];
     }
-    routes.push({ net, pts });
+    routes.push({ net, pts, wide: wideNet(net) });
   }
   // Ports a few pixels off line would leave a small step in the wire: nudge a block to line them up.
   if (routing !== "straight") {
@@ -1010,13 +1022,12 @@ function finish(
   // time, so an early wire can block a later one. Reroute just the faulty wires against all the
   // others; a few passes let an early wire move out of the way of a later one.
   if (routing !== "straight") {
-    const segsOf = (skip: number) =>
-      routes.flatMap((r, k) => (k === skip || r.net === routes[skip].net ? [] : r.pts.slice(1).map((p, i) => ({ net: r.net, a: r.pts[i], b: p }))));
+    const segsOf = (skip: number) => otherSegs(routes, skip);
     for (let pass = 0; pass < 3; pass++) {
       let changed = false;
       routes.forEach((r, k) => {
         const others = segsOf(k);
-        const now = routeFaults(r.pts, obstacles, others);
+        const now = routeFaults(r.pts, obstacles, others, r.wide);
         if (now < 3000) return;
         const e = edgeList[k];
         const a = portAbs.get(e.sources[0])!;
@@ -1024,8 +1035,8 @@ function finish(
         // A port inside another block (blocks placed on top of each other): no route avoids it.
         const inside = (p: Point) => obstacles.some((o) => p.x > o.x + 1 && p.x < o.x + o.w - 1 && p.y > o.y + 1 && p.y < o.y + o.h - 1);
         if (inside(a.p) || inside(b.p)) return;
-        const alt = routeOrthogonal(a.p, a.side, b.p, b.side, 0, obstacles, others);
-        if (routeFaults(alt, obstacles, others) < now) {
+        const alt = routeOrthogonal(a.p, a.side, b.p, b.side, 0, obstacles, others, r.wide);
+        if (routeFaults(alt, obstacles, others, r.wide) < now) {
           r.pts = alt;
           changed = true;
         }
@@ -1263,9 +1274,8 @@ function straightenJogs(
  * one of those runs onto the other's line. Ends at ports stay put; a change is kept only if the
  * wire still avoids blocks and other nets' wires.
  */
-function smoothJogs(routes: { net: string; pts: Point[] }[], obstacles: Box[]) {
-  const segsOf = (skip: number) =>
-    routes.flatMap((r, k) => (k === skip || r.net === routes[skip].net ? [] : r.pts.slice(1).map((p, i) => ({ net: r.net, a: r.pts[i], b: p }))));
+function smoothJogs(routes: Route[], obstacles: Box[]) {
+  const segsOf = (skip: number) => otherSegs(routes, skip);
   routes.forEach((r, k) => {
     let pts = tidyRoute(r.pts);
     let others: Seg[] | undefined;
@@ -1292,11 +1302,11 @@ function smoothJogs(routes: { net: string; pts: Point[] }[], obstacles: Box[]) {
           tries.push(q);
         }
         others ??= segsOf(k);
-        const before = routeFaults(pts, obstacles, others);
+        const before = routeFaults(pts, obstacles, others, r.wide);
         for (const q of tries) {
           const t = tidyRoute(q);
           const ok = t.every((p, j) => j === 0 || Math.abs(p.x - t[j - 1].x) < 0.01 || Math.abs(p.y - t[j - 1].y) < 0.01);
-          if (ok && routeFaults(t, obstacles, others) <= before) {
+          if (ok && routeFaults(t, obstacles, others, r.wide) <= before) {
             pts = t;
             changed = true;
             break;
@@ -1390,7 +1400,25 @@ export interface Seg {
   net: string;
   a: Point;
   b: Point;
+  /** A bus wire (12 thick): another bus keeps further away from it. */
+  wide?: boolean;
 }
+
+/** One wire of a net as routed. */
+interface Route {
+  net: string;
+  pts: Point[];
+  wide?: boolean;
+}
+
+/** The segments of every other net's wires than route `skip`'s. */
+const otherSegs = (routes: Route[], skip: number): Seg[] =>
+  routes.flatMap((r, k) => (k === skip || r.net === routes[skip].net ? [] : r.pts.slice(1).map((p, i) => ({ net: r.net, a: r.pts[i], b: p, wide: r.wide }))));
+
+/** Parallel runs closer than this read as one line: 8, or 20 between two buses (12 thick each). */
+const NEAR = 8;
+const BUS_NEAR = 20;
+const nearOf = (wide: boolean | undefined, g: Seg) => (wide && g.wide ? BUS_NEAR : NEAR);
 
 /** Axis-aligned box a wire should not pass through. */
 export interface Box {
@@ -1416,6 +1444,8 @@ export function routeOrthogonal(
   lane = 0,
   obstacles: Box[] = [],
   occupied: Seg[] = [],
+  /** The wire is a bus: other buses keep BUS_NEAR away. */
+  wide = false,
 ): Point[] {
   // Long enough for a bus arrowhead (17) to sit on the straight piece at the port.
   const STUB = 20;
@@ -1442,9 +1472,10 @@ export function routeOrthogonal(
     ys.add(o.y - GAP).add(o.y + o.h + GAP);
   }
   // Side-steps next to the lane and the stubs, so a run can move off another net's wire there.
+  const steps = wide ? [-2 * BUS_NEAR, -BUS_NEAR - 6, BUS_NEAR + 6, 2 * BUS_NEAR] : [-20, -10, 10, 20];
   if (occupied.length) {
-    for (const v of [mx, a1.x, b1.x]) for (const d of [-20, -10, 10, 20]) xs.add(v + d);
-    for (const v of [my, a1.y, b1.y]) for (const d of [-20, -10, 10, 20]) ys.add(v + d);
+    for (const v of [mx, a1.x, b1.x]) for (const d of steps) xs.add(v + d);
+    for (const v of [my, a1.y, b1.y]) for (const d of steps) ys.add(v + d);
   }
   const candidates: { pts: Point[]; pref: number }[] = [];
   if (horizontal) {
@@ -1456,7 +1487,7 @@ export function routeOrthogonal(
   }
   const simpleCount = candidates.length;
   // Detours with one more turn: out to a channel, along it, across, and in (only if needed).
-  const simpleOk = candidates.some((c) => routeCost(c.pts, obstacles, occupied) < 3000);
+  const simpleOk = candidates.some((c) => routeCost(c.pts, obstacles, occupied, false, Infinity, wide) < 3000);
   if (!simpleOk) {
     for (const x of xs) {
       for (const y of ys) {
@@ -1470,7 +1501,7 @@ export function routeOrthogonal(
 
   // Ports side by side on one block share the first turn at the stub; when another net's wire
   // is there, try longer stubs so the turn moves off it.
-  const clean = (c: { pts: Point[] }) => routeCost(c.pts, obstacles, occupied, true) < 3000;
+  const clean = (c: { pts: Point[] }) => routeCost(c.pts, obstacles, occupied, true, Infinity, wide) < 3000;
   if (occupied.length && !candidates.some(clean)) {
     // Only the cheapest few routes are worth retrying with longer stubs.
     const base = candidates
@@ -1478,7 +1509,7 @@ export function routeOrthogonal(
       .concat(
         candidates
           .slice(simpleCount)
-          .map((c) => ({ c, k: routeCost(c.pts, obstacles, occupied) + c.pref * 0.2 }))
+          .map((c) => ({ c, k: routeCost(c.pts, obstacles, occupied, false, Infinity, wide) + c.pref * 0.2 }))
           .sort((p, q) => p.k - q.k)
           .slice(0, 24)
           .map((e) => e.c),
@@ -1511,7 +1542,7 @@ export function routeOrthogonal(
   let bestCost = Infinity;
   const pick = (list: { pts: Point[]; pref: number }[]) => {
     for (const c of list) {
-      const cost = routeCost(c.pts, obstacles, occupied, false, bestCost - c.pref * 0.2) + c.pref * 0.2;
+      const cost = routeCost(c.pts, obstacles, occupied, false, bestCost - c.pref * 0.2, wide) + c.pref * 0.2;
       if (cost < bestCost) {
         bestCost = cost;
         best = c.pts;
@@ -1522,13 +1553,13 @@ export function routeOrthogonal(
 
   // Still along another net's wire (e.g. both took the channel beside one block): try runs
   // just beside the lines it shares.
-  const shared = occupied.filter((g) => best.some((p, i) => i > 0 && collinearOverlap(best[i - 1], p, g.a, g.b) > 4));
+  const shared = occupied.filter((g) => best.some((p, i) => i > 0 && collinearOverlap(best[i - 1], p, g.a, g.b, nearOf(wide, g)) > 4));
   if (shared.length) {
     const nx = new Set<number>();
     const ny = new Set<number>();
     for (const g of shared) {
       const vertical = Math.abs(g.a.x - g.b.x) < 0.6;
-      for (const d of [-20, -10, 10, 20]) (vertical ? nx : ny).add((vertical ? g.a.x : g.a.y) + d);
+      for (const d of steps) (vertical ? nx : ny).add((vertical ? g.a.x : g.a.y) + d);
     }
     const more: { pts: Point[]; pref: number }[] = [];
     const run = (x: number, y: number) =>
@@ -1555,15 +1586,15 @@ export function routeOrthogonal(
  * Penalty for a route's faults alone: passing through a block, running along another net's wire,
  * doubling back. 0 for a clean route; 3000 or more means at least one fault.
  */
-export function routeFaults(pts: Point[], obstacles: Box[], occupied: Seg[]): number {
-  return routeCost(pts, obstacles, occupied, true);
+export function routeFaults(pts: Point[], obstacles: Box[], occupied: Seg[], wide = false): number {
+  return routeCost(pts, obstacles, occupied, true, Infinity, wide);
 }
 
 /**
  * Length, plus penalties: per bend, per crossing of another net, per run along another net's wire,
  * per reversal (doubling back), per block crossed. `faultsOnly` counts only the last three.
  */
-function routeCost(pts: Point[], obstacles: Box[], occupied: Seg[] = [], faultsOnly = false, limit = Infinity): number {
+function routeCost(pts: Point[], obstacles: Box[], occupied: Seg[] = [], faultsOnly = false, limit = Infinity, wide = false): number {
   let cost = 0;
   let prev: { x: number; y: number } | null = null;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -1587,7 +1618,7 @@ function routeCost(pts: Point[], obstacles: Box[], occupied: Seg[] = [], faultsO
     // Already worse than the best route so far: the exact figure no longer matters.
     if (cost > limit) return cost;
     for (const g of occupied) {
-      const shared = collinearOverlap(s0, s1, g.a, g.b);
+      const shared = collinearOverlap(s0, s1, g.a, g.b, nearOf(wide, g));
       if (shared > 1) cost += 3000;
       else if (!faultsOnly && segmentsCross(s0, s1, g.a, g.b)) cost += 40;
     }
@@ -1596,17 +1627,16 @@ function routeCost(pts: Point[], obstacles: Box[], occupied: Seg[] = [], faultsO
 }
 
 /** Length two axis-parallel segments share on one line (0 if they are not on the same line). */
-function collinearOverlap(p: Point, q: Point, r: Point, t: Point): number {
+function collinearOverlap(p: Point, q: Point, r: Point, t: Point, near = NEAR): number {
   const h1 = Math.abs(p.y - q.y) < 0.6;
   const h2 = Math.abs(r.y - t.y) < 0.6;
   const v1 = Math.abs(p.x - q.x) < 0.6;
   const v2 = Math.abs(r.x - t.x) < 0.6;
-  // Runs closer than this read as one line.
-  const NEAR = 8;
-  if (h1 && h2 && Math.abs(p.y - r.y) < NEAR) {
+  // Runs closer than `near` read as one line.
+  if (h1 && h2 && Math.abs(p.y - r.y) < near) {
     return Math.min(Math.max(p.x, q.x), Math.max(r.x, t.x)) - Math.max(Math.min(p.x, q.x), Math.min(r.x, t.x));
   }
-  if (v1 && v2 && Math.abs(p.x - r.x) < NEAR) {
+  if (v1 && v2 && Math.abs(p.x - r.x) < near) {
     return Math.min(Math.max(p.y, q.y), Math.max(r.y, t.y)) - Math.max(Math.min(p.y, q.y), Math.min(r.y, t.y));
   }
   return 0;
