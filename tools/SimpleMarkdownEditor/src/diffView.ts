@@ -31,6 +31,8 @@ let doc: DiffDoc;
 let deps: DiffDeps;
 let mode: Mode = localStorage.getItem("diff-mode") === "source" ? "source" : "rendered";
 let split = localStorage.getItem("diff-split") !== "0";
+/** Unchanged parts folded away (off: the whole note shows, as WinMerge does). */
+let folding = localStorage.getItem("diff-fold") === "1";
 const views = new Map<string, HTMLElement>(); // built views, by mode and layout
 let changes: HTMLElement[] = [];
 let current = -1;
@@ -77,7 +79,15 @@ export function showDiff(d: DiffDoc, dependencies: DiffDeps) {
     ["Side by side", "Old on the left, new on the right (Ctrl+Shift+E)", () => show(mode, true)],
     ["Inline", "Old and new in one column (Ctrl+Shift+E)", () => show(mode, false)],
   ]);
-  bar.append(countEl, btn(deps.icon.up, "Previous change (Alt+↑)", () => go(-1), true), btn(deps.icon.down, "Next change (Alt+↓)", () => go(1), true), modes.seg, layouts.seg);
+  const foldBtn = btn("Only changes", "Fold the unchanged parts away, or show the whole note", () => {
+    folding = !folding;
+    localStorage.setItem("diff-fold", folding ? "1" : "0");
+    for (const v of views.values()) v.remove();
+    views.clear(); // built again, folded or not
+    show(mode, split);
+  });
+  foldBtn.classList.add("diff-toggle");
+  bar.append(countEl, btn(deps.icon.up, "Previous change (Alt+↑)", () => go(-1), true), btn(deps.icon.down, "Next change (Alt+↓)", () => go(1), true), foldBtn, modes.seg, layouts.seg);
   document.querySelector(".view-actions")!.prepend(bar);
 
   // The navigation bar: two lanes (old, new) and the part on screen.
@@ -127,6 +137,7 @@ export function showDiff(d: DiffDoc, dependencies: DiffDeps) {
     modes.buttons.forEach((b, i) => b.classList.toggle("is-active", i === (m === "rendered" ? 0 : 1)));
     layouts.buttons.forEach((b, i) => b.classList.toggle("is-active", i === (s ? 0 : 1)));
     document.body.classList.toggle("diff-split-mode", s);
+    foldBtn.classList.toggle("is-active", folding);
     const key = `${m}-${s ? "split" : "inline"}`;
     for (const [k, v] of views) v.hidden = k !== key;
     let el = views.get(key);
@@ -227,6 +238,7 @@ function foldUnchanged(el: HTMLElement, items: HTMLElement[], changed: (x: HTMLE
     el.prepend(make("div", "diff-none", "No changes in the text."));
     return;
   }
+  if (!folding) return;
   const context = unit === "block" ? CONTEXT_BLOCKS : CONTEXT_LINES;
   let run: HTMLElement[] = [];
   let first = true;

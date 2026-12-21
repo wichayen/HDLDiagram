@@ -55,12 +55,14 @@ Each comes in two layouts:
   line on one side only sits next to a hatched empty cell.
 - **Inline**: one column, the old words struck through before the new ones.
 
-Unchanged parts fold to a "⋯ N unchanged blocks" (or lines) bar; click it to show them.
+The whole note shows, unchanged parts too. **Only changes** folds the unchanged parts to a
+"⋯ N unchanged blocks" (or lines) bar, leaving a little around each change; click a bar to show
+what it hides.
 
-The **navigation bar** on the left shows the whole note: a mark for each change, in the old lane
+The **navigation bar** on the right shows the whole note: a mark for each change, in the old lane
 (deleted, changed) and the new lane (added, changed), and a box for the part on screen. Click or
 drag it to move. `Alt+↓` and `Alt+↑` go to the next and previous change, `Ctrl+E` switches
-Rendered and Source, `Ctrl+Shift+E` the layout. The view and layout are remembered.
+Rendered and Source, `Ctrl+Shift+E` the layout. These choices are remembered.
 
 **TortoiseGit**: Settings → Diff Viewer → **Advanced…** → **Add…**, extension `.md`, external
 program:
