@@ -60,6 +60,7 @@ end layout;
 | `column`, `row`, `region` | จัดตำแหน่งแบบหยาบ: คอลัมน์ตามทิศการไหล, ลำดับในคอลัมน์, โซนบนจอ |
 | `position` | พิกัดตรง ๆ (pixel) ใช้ได้กับ instance, group และชื่อสัญญาณขาเข้า/ออก |
 | `INST.port ( side => ... )` | ย้าย port ไปขอบ `top` `bottom` `left` `right` |
+| `ports => declared` | เรียง port ทุกด้านของ block ตามลำดับที่ประกาศใน component (ค่าเริ่มต้น `auto` เรียงตามสายเพื่อลดสายไขว้) |
 | `สัญญาณ ( color => ... )` | สีเส้นสัญญาณโทนเข้ม ใช้สีชุดเดียวกับ block |
 
 ลองเปลี่ยน `style` เป็น `classic` / `schematic` / `rtl` หรือ `direction` เป็น `top-to-bottom` แล้วดูว่า setting เดิมยังได้ผลอย่างไร

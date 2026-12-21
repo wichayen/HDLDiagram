@@ -612,6 +612,47 @@ end layout;
 - ถ้าชื่อ instance หรือ port ไม่มีอยู่ หรือกำหนด port เดิมซ้ำ (ใช้ค่าสุดท้าย) จะได้ warning
 - ใน editor คลิกขวาที่ port แล้วเลือก *Move to top / bottom / left / right* หรือ *Automatic side* เพื่อลบบรรทัดออก
 
+### เรียง port ตามลำดับที่ประกาศ (`ports => declared`)
+
+ปกติ port ในแต่ละด้านของ block จะเรียงตามตำแหน่งของ block ที่สายต่อไป เพื่อให้สายไขว้กันน้อยที่สุด จึงอาจไม่ตรงกับลำดับใน component เช่น clock ของ PLL ถ้าต้องการให้เรียงตามที่ประกาศ (เหมือนใน datasheet ของ IP) ให้ใส่ `ports => declared` ที่ instance นั้น:
+
+```hdldiagram
+diagram "Port order" is
+    component Clock_PLL is
+        port (
+            inclk                             : in  std_logic;
+            c0_25M, c1_50M, c2_40M, c3_100M   : out std_logic;
+            locked                            : out std_logic
+        );
+    end component;
+    component Oscillator is port ( clk : out std_logic ); end component;
+    component CPU  is port ( clk : in std_logic; rst_n : in std_logic; mem : inout bus; tx : out bus ); end component;
+    component DDR  is port ( clk : in std_logic; mem : inout bus ); end component;
+    component UART is port ( clk : in std_logic; tx : in bus ); end component;
+    component ETH  is port ( clk : in std_logic ); end component;
+
+    signal osc, clk25, clk50, clk40, clk100, pll_locked : std_logic;
+    signal mem, tx;
+begin
+    U_OSC  : Oscillator port map ( clk => osc );
+    pll_0  : Clock_PLL  port map ( inclk => osc, c0_25M => clk25, c1_50M => clk50, c2_40M => clk40, c3_100M => clk100, locked => pll_locked );
+    U_CPU  : CPU        port map ( clk => clk50, rst_n => pll_locked, mem => mem, tx => tx );
+    U_DDR  : DDR        port map ( clk => clk100, mem => mem );
+    U_UART : UART       port map ( clk => clk25, tx => tx );
+    U_ETH  : ETH        port map ( clk => clk40 );
+end diagram;
+
+layout is
+    style : classic;
+    pll_0 ( ports => declared );   -- c0 .. c3 แล้ว locked เรียงจากบนลงล่างตามที่ประกาศ
+end layout;
+```
+
+- ถ้าลบบรรทัด `ports => declared` ออก `pll_0` จะเรียงเป็น `c0_25M, c2_40M, c1_50M, locked, c3_100M` ตามสายที่ต่อ
+- ค่าได้แก่ `declared` (ตามลำดับใน component) และ `auto` (ค่าเริ่มต้น เรียงตามสาย)
+- กำหนดราย instance และใช้ร่วมกับ `side =>` ได้: port ที่ย้ายไปขอบอื่นก็เรียงตามลำดับที่ประกาศในขอบนั้น
+- แลกกับสายที่อาจไขว้กันมากขึ้น
+
 ### Style `simple` *(Proposed)*
 
 - กล่องแสดงเพียง label กลางกล่อง: ใช้ `label` ถ้ากำหนด ไม่งั้นใช้ชื่อ instance โดยแปลง `_` เป็นช่องว่าง (`MOTOR_DRIVE` → "MOTOR DRIVE") ขึ้นบรรทัดใหม่ใน label ด้วย `\n` เช่น `U1 ( label => "N-EMB-120\nロードセル" );` (`label` ใช้กับ style อื่นด้วย: classic, schematic, rtl จะแสดงแทนชื่อ instance ที่หัว block โดยชื่อ component ยังอยู่ด้านล่าง)

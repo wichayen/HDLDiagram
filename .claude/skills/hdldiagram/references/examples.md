@@ -167,3 +167,39 @@ end layout;
 ```
 
 Ports sit by direction unless the layout block moves them: clock and reset on top of the MCU, interrupt and power at the bottom, and the clock, interrupt and regulator pins turned to face it. `left`/`right` are written here only to show all four values. `rst_n` has one connection, so it is drawn as a terminal.
+
+## 6. Port order as declared (layout `INST ( ports => declared )`)
+
+```hdldiagram
+diagram "Port order" is
+    component Clock_PLL is
+        port (
+            inclk                             : in  std_logic;
+            c0_25M, c1_50M, c2_40M, c3_100M   : out std_logic;
+            locked                            : out std_logic
+        );
+    end component;
+    component Oscillator is port ( clk : out std_logic ); end component;
+    component CPU  is port ( clk : in std_logic; rst_n : in std_logic; mem : inout bus; tx : out bus ); end component;
+    component DDR  is port ( clk : in std_logic; mem : inout bus ); end component;
+    component UART is port ( clk : in std_logic; tx : in bus ); end component;
+    component ETH  is port ( clk : in std_logic ); end component;
+
+    signal osc, clk25, clk50, clk40, clk100, pll_locked : std_logic;
+    signal mem, tx;
+begin
+    U_OSC  : Oscillator port map ( clk => osc );
+    pll_0  : Clock_PLL  port map ( inclk => osc, c0_25M => clk25, c1_50M => clk50, c2_40M => clk40, c3_100M => clk100, locked => pll_locked );
+    U_CPU  : CPU        port map ( clk => clk50, rst_n => pll_locked, mem => mem, tx => tx );
+    U_DDR  : DDR        port map ( clk => clk100, mem => mem );
+    U_UART : UART       port map ( clk => clk25, tx => tx );
+    U_ETH  : ETH        port map ( clk => clk40 );
+end diagram;
+
+layout is
+    style : classic;
+    pll_0 ( ports => declared );   -- c0 .. c3, then locked, top to bottom as declared
+end layout;
+```
+
+By default the ports on each side follow their wires, to cut crossings: here `pll_0` would read `c0_25M, c2_40M, c1_50M, locked, c3_100M` from the top. `ports => declared` keeps the component's order, `c0_25M` to `c3_100M` then `locked`, as in the IP's datasheet, at the cost of a few crossing wires. Remove the line to see the automatic order.
