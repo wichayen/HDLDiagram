@@ -483,6 +483,8 @@ describe("layout and rendering", () => {
       for (const w of net.wires) {
         const v = w.findIndex((p, i) => i > 0 && Math.abs(p.x - w[i - 1].x) < 0.5 && Math.abs(p.y - w[i - 1].y) > 1);
         if (v > 0) trunks.add(Math.round(w[v].x));
+        // The trunk sits mid-gap: each branch is long enough for its arrowhead (17).
+        if (v > 0) assert.ok(w[w.length - 1].x - w[v].x >= 40, `branch ${w[w.length - 1].x - w[v].x} long`);
       }
     }
     assert.equal(trunks.size, 1, `one trunk for every wire and order, got ${[...trunks].join(", ")}`);

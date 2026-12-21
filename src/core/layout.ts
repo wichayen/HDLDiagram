@@ -1024,7 +1024,19 @@ function finish(
           };
           const far = group.reduce((m, x) => (across(x) > across(m) ? x : m));
           const fb = portAbs.get(far.targets[0])!;
-          trunkOf.set(net, trunkAt(routeOrthogonal(a.p, a.side, fb.p, fb.side, lane, obstacles, others, wideNet(net)), a.side));
+          const routed = trunkAt(routeOrthogonal(a.p, a.side, fb.p, fb.side, lane, obstacles, others, wideNet(net)), a.side);
+          // Best mid-gap, between the port's stub and the nearest block it feeds, so every branch
+          // is long enough for its arrowhead; side-steps when another net runs there already.
+          const horiz = a.side === "EAST" || a.side === "WEST";
+          const sign = a.side === "EAST" || a.side === "SOUTH" ? 1 : -1;
+          const along = (p: Point) => (horiz ? p.x : p.y);
+          const from = along(a.p) + sign * 20;
+          const nearest = Math.min(...group.map((x) => sign * (along(portAbs.get(x.targets[0])!.p) - from))) - 20;
+          const step = wireGap(rd);
+          const tries = nearest >= 2 * step ? [0, -1, 1, -2, 2].map((k) => from + sign * (nearest / 2 + k * step)) : [];
+          const clean = (t: number) =>
+            sign * (t - from) >= 0 && sign * (t - from) <= nearest && routeFaults(viaTrunk(a.p, a.side, fb.p, fb.side, t), obstacles, others, wideNet(net)) < 3000;
+          trunkOf.set(net, tries.find(clean) ?? routed);
         }
         const t = trunkOf.get(net);
         if (t != null) {
