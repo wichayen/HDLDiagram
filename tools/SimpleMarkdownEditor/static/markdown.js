@@ -11,6 +11,8 @@
   const esc = md.utils.escapeHtml;
   const IMAGE = /\.(png|jpe?g|gif|svg|webp|bmp)$/i;
   const DIAGRAMS = new Set(["mermaid", "wavedrom", "hdldiagram"]);
+  /** Blocks drawn by the page's own code (addKind): kind -> source -> HTML. */
+  const KINDS = new Map();
 
   /** A relative path of the note's folder -> URL served by the editor (/doc/<folder>/...). */
   let docBase = "/doc/-/";
@@ -104,7 +106,8 @@
     }
   });
 
-  // ```mermaid / ```wavedrom / ```hdldiagram: a placeholder the page fills in (fillDiagrams)
+  // ```mermaid / ```wavedrom / ```hdldiagram (and kinds added by the page, as ```tinycalc): a
+  // placeholder the page fills in (fillDiagrams)
   const fence = md.renderer.rules.fence;
   md.renderer.rules.fence = (tokens, idx, options, env, self) => {
     const t = tokens[idx];
@@ -221,6 +224,7 @@
   let mermaidId = 0;
 
   async function draw(kind, src, dark, renderHdl) {
+    if (KINDS.has(kind)) return { html: KINDS.get(kind)(src) };
     if (kind === "mermaid") {
       const theme = dark ? "dark" : "default";
       if (mermaidTheme !== theme) {
@@ -297,5 +301,10 @@
   function setDocBase(base) {
     docBase = base;
   }
-  window.mdRender = { render, callouts, fillDiagrams, diagram, peekDiagram, docUrl, setDocBase };
+  /** A block kind drawn by `draw(source)` -> HTML (cached, as diagrams are). */
+  function addKind(kind, drawKind) {
+    DIAGRAMS.add(kind);
+    KINDS.set(kind, drawKind);
+  }
+  window.mdRender = { render, callouts, fillDiagrams, diagram, peekDiagram, docUrl, setDocBase, addKind };
 })();

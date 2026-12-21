@@ -27,6 +27,8 @@ export interface MdRender {
   peekDiagram(kind: string, src: string, dark: boolean): DiagramResult | undefined;
   docUrl(path: string): string;
   setDocBase(base: string): void;
+  /** A block kind drawn by the page: ```kind blocks show draw(source), an HTML string. */
+  addKind(kind: string, draw: (source: string) => string): void;
 }
 
 declare global {

@@ -30,7 +30,7 @@ export const setHost = (h: Host) => (host = h);
 /** Dispatch this to redraw the rendered blocks (after a theme change). */
 export const refreshWidgets = StateEffect.define<null>();
 
-const DIAGRAMS = new Set(["mermaid", "wavedrom", "hdldiagram"]);
+const DIAGRAMS = new Set(["mermaid", "wavedrom", "hdldiagram", "tinycalc"]);
 const IMAGE = /\.(png|jpe?g|gif|svg|webp|bmp)$/i;
 
 /** Does the selection touch [from, to]? */

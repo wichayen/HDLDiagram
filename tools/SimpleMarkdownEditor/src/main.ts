@@ -33,6 +33,7 @@ import { editorLibrary, editorRender } from "../../../src/core/editorApi";
 import { editorDocument, examples } from "../../../src/editorPage";
 import { type Heading, LINK_RE, NUMBER_EVENT, findHeading, findHeadingIndex, frontMatterEnd, headingRenames, linkText, mdTarget, noteHeadings, targetPart } from "./links";
 import { DiffTab, type DiffDoc } from "./diffView";
+import { renderTinycalc } from "./tinycalcView";
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -52,6 +53,8 @@ async function api<T = Record<string, unknown>>(path: string, payload: object = 
 }
 // hdldiagram blocks are drawn right here, by the plugin's own core: the server needs no Node.
 const renderHdl = (source: string): Promise<HdlReply> => editorRender(source);
+// ```tinycalc blocks show their results (the Hongdian plugin's calculator).
+window.mdRender.addKind("tinycalc", renderTinycalc);
 const isDark = () => body.classList.contains("theme-dark");
 setHost({ isDark, renderHdl, editHdl: (line, source) => editHdl(line, source), followLink: (href) => followLink(href) });
 
