@@ -31,7 +31,8 @@ import { BlockRef, findBlock, replaceBlock } from "../../../src/noteBlock";
 import type { HdlReply } from "./globals";
 import { editorLibrary, editorRender } from "../../../src/core/editorApi";
 import { editorDocument, examples } from "../../../src/editorPage";
-import { type Heading, LINK_RE, NUMBER_EVENT, findHeading, findHeadingIndex, frontMatterEnd, headingRenames, linkText, mdTarget, noteHeadings, targetPart } from "./links";
+import { type Heading, LINK_RE, NUMBER_EVENT, findHeading, findHeadingIndex, frontMatterEnd, headingRenames, headingsRenamed, linkText, mdTarget, noteHeadings, targetPart } from "./links";
+import { OtherNoteLinks } from "./hongdian/otherNotes";
 import { DiffTab, type DiffDoc } from "./diffView";
 import { renderTinycalc } from "./tinycalcView";
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
@@ -107,12 +108,13 @@ function extensions() {
     highlightSelectionMatches(),
     placeholder("Start writing…"),
     autocompletion({ override: [headingCompletions], icons: false }),
-    headingRenames,
+    headingRenames({ enabled: () => flag("links", true), pointsHere: () => pointsHere(doc) }),
     keymap.of([...editKeys, ...searchKeymap, ...historyKeymap, indentWithTab, ...defaultKeymap]),
     lpConf.of(flag("source", false) ? [] : livePreview()),
     numbersConf.of(flag("lines", false) ? lineNumbers() : []),
     EditorView.updateListener.of((u) => {
       if (u.docChanged) changed();
+      for (const tr of u.transactions) for (const e of tr.effects) if (e.is(headingsRenamed)) queueOtherLinks(e.value);
       if (u.docChanged || u.selectionSet) {
         updateStatus();
         updateFormatBar();
@@ -1143,10 +1145,10 @@ function drawOutline() {
   });
 }
 
-// Heading numbers, as the Number Headings plugin writes them: "## 1.2 Title". Numbering starts
-// at the highest heading level in the note; when that level has a single heading (the note's
-// title), it is left out and numbering starts one level below. Numbers already there (this
-// button's, or typed by hand) are replaced, so pressing it again after editing renumbers.
+// Heading numbers, as the Hongdian plugin writes them: "# 1 Title", "## 1.1 Part". Numbering
+// starts at the highest heading level in the note, a single top heading included. Numbers
+// already there (this button's, or typed by hand) are replaced, so pressing it again after
+// editing renumbers.
 const NUMBER = /^\d+(?:\.\d+)*\.?[ \t]+/;
 
 function numberHeadings(remove = false) {
@@ -1156,8 +1158,7 @@ function numberHeadings(remove = false) {
     status("No headings to number.");
     return;
   }
-  let top = Math.min(...list.map((h) => h.level));
-  if (list.filter((h) => h.level === top).length === 1 && list.some((h) => h.level > top)) top++;
+  const top = Math.min(...list.map((h) => h.level));
   const counters: number[] = [];
   const changes: { from: number; to: number; insert: string }[] = [];
   for (const h of list) {
@@ -1377,6 +1378,81 @@ function exportPdf() {
   window.setTimeout(() => window.print(), 400);
 }
 
+// ------------------------------------------------------------------ links in other tabs
+// When a heading is renamed or renumbered, the links to it in the other open tabs
+// ([[Note#Heading]], ![[Note#Heading]], [text](Note.md#Heading)) get its new text a moment after
+// typing stops, as the Hongdian plugin updates the vault's other notes. Files that are not open
+// are not changed.
+
+/** How long typing must pause before links in other tabs are updated. */
+const OTHER_LINKS_DELAY = 1500;
+const tabIds = new WeakMap<NoteTab, string>();
+let lastTabId = 0;
+function tabId(t: NoteTab): string {
+  let id = tabIds.get(t);
+  if (!id) tabIds.set(t, (id = String(++lastTabId)));
+  return id;
+}
+const noteTabs = () => tabs.filter((t): t is NoteTab => t.kind === "note");
+const tabById = (id: string) => noteTabs().find((t) => tabId(t) === id);
+
+/** A link's note part as a note name: "folder/My%20Note.md" → "my note". */
+const linkName = (path: string) => {
+  let p = path;
+  try {
+    p = decodeURIComponent(p);
+  } catch {
+    // as written
+  }
+  return (p.split(/[\\/]/).pop() ?? "").replace(/\.md$/i, "").trim().toLowerCase();
+};
+const noteName = (d: Doc) => linkName(d.name);
+
+/** Does a link's note part ("" for none) name this note? */
+function pointsHere(d: Doc) {
+  return (path: string) => path === "" || linkName(path) === noteName(d);
+}
+
+const otherLinks = new OtherNoteLinks({
+  linkingNotes: (id) => noteTabs().map(tabId).filter((other) => other !== id),
+  resolve: (path) => {
+    const t = noteTabs().find((n) => noteName(n.doc) === linkName(path));
+    return t ? tabId(t) : null;
+  },
+  process: (id, fn) => {
+    const t = tabById(id);
+    if (!t) return Promise.resolve(); // closed since
+    const old = noteText(t);
+    const now = fn(old);
+    if (now === old) return Promise.resolve();
+    // The changed middle only, so the cursor and the rest of the history stay as they are.
+    let a = 0;
+    while (a < old.length && a < now.length && old[a] === now[a]) a++;
+    let b = 0;
+    while (b < old.length - a && b < now.length - a && old[old.length - 1 - b] === now[now.length - 1 - b]) b++;
+    const spec = { changes: { from: a, to: old.length - b, insert: now.slice(a, now.length - b) }, userEvent: "links" };
+    if (t === active) view.dispatch(spec);
+    else t.state = t.state.update(spec).state;
+    refreshTab(t);
+    return Promise.resolve();
+  },
+});
+let otherLinksTimer = 0;
+
+function queueOtherLinks(renames: Map<string, string>) {
+  if (active?.kind !== "note" || !flag("other-links", true) || noteTabs().length < 2) return;
+  otherLinks.add(tabId(active), renames);
+  window.clearTimeout(otherLinksTimer);
+  otherLinksTimer = window.setTimeout(() => {
+    void otherLinks.flush().then((n) => n && status(`Updated heading links in ${n} other ${n === 1 ? "tab" : "tabs"}`));
+  }, OTHER_LINKS_DELAY);
+}
+
+function setFlag(key: string, on: boolean, onMsg: string, offMsg: string) {
+  settings.set(key, on ? "1" : "0");
+  status(on ? onMsg : offMsg);
+}
+
 // ------------------------------------------------------------------ commands, menu, palette
 
 interface Command {
@@ -1420,6 +1496,18 @@ const commands: Command[] = [
   { id: "formatbar", name: "Formatting toolbar", run: () => setFormatBar(!flag("formatbar", true)), checked: () => flag("formatbar", true) },
   { id: "number", name: "Number headings", run: () => numberHeadings() },
   { id: "unnumber", name: "Remove heading numbers", run: () => numberHeadings(true) },
+  {
+    id: "links",
+    name: "Update links when a heading changes",
+    run: () => setFlag("links", !flag("links", true), "Links follow their headings", "Links no longer follow their headings"),
+    checked: () => flag("links", true),
+  },
+  {
+    id: "other-links",
+    name: "Also in other open tabs",
+    run: () => setFlag("other-links", !flag("other-links", true), "Links in other tabs follow headings", "Links in other tabs are left as they are"),
+    checked: () => flag("other-links", true),
+  },
   { id: "theme", name: "Toggle light / dark theme", run: () => setTheme(!isDark()), anyTab: true },
   { id: "search", name: "Search in this note", keys: "Ctrl+F", run: () => (setMode("editing"), openSearchPanel(view)) },
   { id: "html", name: "Export as HTML…", run: () => void exportHtml() },
@@ -1626,7 +1714,7 @@ function setupChrome() {
   $("outline-close").addEventListener("click", () => setOutline(false));
   $("btn-mode").addEventListener("click", toggleMode);
   $("btn-more").addEventListener("click", (e) =>
-    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "formatbar", "number", "unnumber", "-", "reload", "source", "lines", "readable", "mono", "-", "save", "autosave", "open", "save-as", "html", "pdf", "-", "compare", "close", "-", "theme", "search"]),
+    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "formatbar", "number", "unnumber", "links", "other-links", "-", "reload", "source", "lines", "readable", "mono", "-", "save", "autosave", "open", "save-as", "html", "pdf", "-", "compare", "close", "-", "theme", "search"]),
   );
   // Click below the end of the note: put the cursor at the end, as Obsidian does.
   $("view-content").addEventListener("mousedown", (e) => {

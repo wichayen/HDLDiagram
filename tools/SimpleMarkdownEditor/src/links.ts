@@ -2,9 +2,12 @@
 //   [[#Heading]]  [[#Heading|shown text]]  [[#Parent#Heading]]  [text](#Heading%20text)
 // A link finds its heading as Obsidian does: same text, ignoring case and punctuation, so a link
 // that works here works in Obsidian. Heading numbers are part of the text: when a heading's text
-// or number changes (also by Number headings), headingRenames rewrites the links to it.
-import { EditorState, type Text, type TransactionSpec } from "@codemirror/state";
+// or number changes (also by Number headings), headingRenames rewrites the links to it, as the
+// Hongdian plugin does (src/hongdian/ is its copy: links in other notes, code left alone).
+import { EditorState, StateEffect, type Text, type TransactionSpec } from "@codemirror/state";
 import { ensureSyntaxTree } from "@codemirror/language";
+import { scan } from "./hongdian/headings";
+import { renameLinks } from "./hongdian/links";
 
 export interface Heading {
   level: number;
@@ -124,12 +127,23 @@ export const NUMBER_EVENT = "number";
 const HEADING_LINE = /^\s{0,3}#{1,6}(?:[ \t]|$)/;
 const SETEXT_LINE = /^\s{0,3}(?:=+|-+)\s*$/;
 
+/** Old link key → new heading text, for the headings an edit renamed (for other notes' links). */
+export const headingsRenamed = StateEffect.define<Map<string, string>>();
+
+export interface RenameOptions {
+  enabled: () => boolean;
+  /** Does a link's note part ("" for none: [[#Heading]]) name the note being edited? */
+  pointsHere: () => (path: string) => boolean;
+}
+
 /** When an edit changes a heading's text (typing, Number headings, Remove heading numbers), the
  *  links to it in the note get the new text in the same edit, so one Ctrl+Z undoes both. A link
  *  is left alone when the old or new text is shared by another heading (ambiguous), when the
- *  heading is deleted or emptied: it then shows red until it is pointed at a heading again. */
-export const headingRenames = EditorState.transactionFilter.of((tr) => {
+ *  heading is deleted or emptied (it then shows red until it is pointed at a heading again), and
+ *  in code, math and comment blocks. The renames ride along as headingsRenamed, for other notes. */
+export const headingRenames = (opts: RenameOptions) => EditorState.transactionFilter.of((tr) => {
   if (!tr.docChanged || tr.isUserEvent("undo") || tr.isUserEvent("redo") || (!tr.isUserEvent("input") && !tr.isUserEvent("delete") && !tr.isUserEvent(NUMBER_EVENT))) return tr;
+  if (!opts.enabled()) return tr;
   const old = tr.startState.doc;
   // Cheap check first: does the edit touch a line that looks like a heading?
   let touches = false;
@@ -166,14 +180,7 @@ export const headingRenames = EditorState.transactionFilter.of((tr) => {
   }
   if (!renames.size) return tr;
   const doc = tr.newDoc.toString();
-  const changes: { from: number; to: number; insert: string }[] = [];
-  for (const m of doc.matchAll(LINK_RE)) {
-    const part = targetPart(m);
-    const text = renames.get(linkKey(doc.slice(part.from, part.to)));
-    if (text === undefined) continue;
-    changes.push({ ...part, insert: part.md ? mdTarget(text) : linkText(text) });
-  }
-  if (!changes.length) return tr;
-  const extra: TransactionSpec = { changes, sequential: true };
+  const changes = renameLinks(doc, renames, opts.pointsHere(), scan(doc).skip);
+  const extra: TransactionSpec = { changes, sequential: true, effects: headingsRenamed.of(renames) };
   return [tr, extra];
 });
