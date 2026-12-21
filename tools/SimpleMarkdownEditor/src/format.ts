@@ -259,3 +259,49 @@ export function codeBlockActive(state: EditorState): boolean {
   const r = state.selection.main;
   return !!enclosing(state, "FencedCode", r.from, r.to);
 }
+
+/** Puts a block of lines on its own at the cursor: on an empty line it takes that line,
+ *  otherwise it goes below the cursor's line; blank lines keep it apart from the text around.
+ *  `select` is the part of `text` to select afterwards ([from, to] offsets in it). */
+function insertBlock(view: EditorView, text: string, select: [number, number]) {
+  const state = view.state;
+  const line = state.doc.lineAt(state.selection.main.head);
+  const empty = line.text.trim() === "";
+  const at = empty ? line.from : line.to;
+  const before = empty ? (line.number > 1 && state.doc.line(line.number - 1).text.trim() !== "" ? "\n" : "") : "\n\n";
+  const next = line.number < state.doc.lines ? state.doc.line(line.number + 1).text : "";
+  const after = next.trim() !== "" ? "\n" : "";
+  const insert = before + text + after;
+  const start = at + before.length;
+  view.dispatch({
+    changes: { from: at, to: empty ? line.to : at, insert },
+    selection: { anchor: start + select[0], head: start + select[1] },
+    scrollIntoView: true,
+  });
+}
+
+/** Callout: the selected lines go into one (as Obsidian's "Insert callout"); with no selection
+ *  an empty note callout comes in, its title selected to type over. */
+export function insertCallout(view: EditorView): boolean {
+  const state = view.state;
+  const r = state.selection.main;
+  if (!r.empty) {
+    const lines = selectedLines(state, r);
+    const from = lines[0].from;
+    const to = lines[lines.length - 1].to;
+    const body = lines.map((l) => "> " + l.text).join("\n");
+    const insert = "> [!note] Title\n" + body;
+    view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + 10, head: from + 15 } });
+    return true;
+  }
+  const text = "> [!note] Title\n> Text";
+  insertBlock(view, text, [10, 15]);
+  return true;
+}
+
+/** Table: two columns, a header and one row, the first header selected to type over. */
+export function insertTable(view: EditorView): boolean {
+  const text = "| Column 1 | Column 2 |\n| -------- | -------- |\n|          |          |";
+  insertBlock(view, text, [2, 10]);
+  return true;
+}

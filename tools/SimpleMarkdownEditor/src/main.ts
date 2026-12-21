@@ -17,6 +17,8 @@ import {
   InlineKind,
   LineKind,
   codeBlockActive,
+  insertCallout,
+  insertTable,
   inlineActive,
   lineActive,
   linkActive,
@@ -963,6 +965,10 @@ function buildFormatBar() {
       lin("quote", ICON.quote, "Quote"),
       { label: ICON.codeBlock, title: "Code block", run: toggleCodeBlock, active: codeBlockActive },
     ],
+    [
+      { label: ICON.callout, title: "Insert callout", run: insertCallout, active: () => false },
+      { label: ICON.table, title: "Insert table", run: insertTable, active: () => false },
+    ],
   ];
   const bar = $("format-bar");
   bar.replaceChildren();
@@ -1276,6 +1282,8 @@ const ICON = {
   bullets: svg('<path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>'),
   task: svg('<rect x="3" y="4" width="6" height="6" rx="1"/><path d="M4.5 7l1.2 1.2L8 5.8"/><rect x="3" y="14" width="6" height="6" rx="1"/><path d="M12 7h9M12 17h9"/>'),
   quote: svg('<path d="M5 4v16"/><path d="M10 7h10M10 12h10M10 17h6"/>'),
+  callout: svg('<path d="M4 4h16v13H8l-4 4z"/><path d="M8 9h8M8 12.5h5"/>'),
+  table: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M12 4v16"/>'),
   codeBlock: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 9.5l-2.5 2.5 2.5 2.5M14 9.5l2.5 2.5-2.5 2.5"/>'),
   chevron: svg('<path d="M6 9l6 6 6-6"/>'),
   fold: svg('<path d="M7 20l5-5 5 5M7 4l5 5 5-5"/>'),
