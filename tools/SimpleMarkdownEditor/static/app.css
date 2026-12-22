@@ -724,6 +724,8 @@ body.theme-light { --diff-add-soft: rgba(46, 160, 67, 0.08); --diff-del-soft: rg
 .diff-nav-mark.is-add { background: var(--diff-add-strong); }
 .diff-nav-mark.is-del { background: var(--diff-del-strong); }
 .diff-nav-mark.is-mod { background: var(--diff-mod-strong); }
+/* The words or rows that really changed, inside a changed block: a darker orange. */
+.diff-nav-mark.is-part { background: color-mix(in srgb, var(--diff-mod-strong) 50%, #000); }
 .diff-nav-view { position: absolute; left: 1px; right: 1px; border: 1px solid var(--text-muted); border-radius: 2px; background: var(--background-modifier-hover); pointer-events: none; margin-top: 4px; }
 
 /* Side by side: one row per block, old left and new right. */

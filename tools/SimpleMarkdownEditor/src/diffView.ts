@@ -508,8 +508,28 @@ export class DiffTab {
         m.style.height = h;
         this.navMarks.appendChild(m);
       }
+      if (kind === "mod" && el.closest(".diff-view")) this.markParts(el, top, total);
     }
     this.placeView();
+  }
+
+  /** In a changed block of the rendered view, the parts that really differ (the changed words,
+   *  or the table rows that hold them) in a darker mark over the block's: old words in the old
+   *  lane, new words in the new one. */
+  private markParts(el: HTMLElement, top: number, total: number) {
+    const done = { old: new Set<Element>(), new: new Set<Element>() };
+    for (const w of el.querySelectorAll("ins, del")) {
+      const lane = w.tagName === "INS" ? "new" : "old";
+      const part = w.closest("tr") ?? w; // one mark per table row and lane
+      if (done[lane].has(part)) continue;
+      done[lane].add(part);
+      const r = part.getBoundingClientRect();
+      if (!r.height) continue;
+      const m = make("div", `diff-nav-mark is-part lane-${lane}`);
+      m.style.top = `${((r.top - top) / total) * 100}%`;
+      m.style.height = `${Math.max(0.2, (r.height / total) * 100)}%`;
+      this.navMarks.appendChild(m);
+    }
   }
 
   private placeView() {

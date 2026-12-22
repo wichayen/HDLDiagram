@@ -79,7 +79,9 @@ The whole note shows, unchanged parts too. **Only changes** folds the unchanged 
 what it hides.
 
 The **navigation bar** on the right shows the whole note: a mark for each change, in the old lane
-(deleted, changed) and the new lane (added, changed), and a box for the part on screen. Click or
+(deleted, changed) and the new lane (added, changed), and a box for the part on screen. In a
+changed block (a table, say) of the Rendered view, the rows or words that really differ are marked
+in a darker orange. Click or
 drag it to move. Drag its left edge to make it wider or narrower (double-click: default width).
 `Alt+↓` and `Alt+↑` go to the next and previous change, `Ctrl+E` switches Rendered and Source,
 `Ctrl+Shift+E` the layout, **⇄** swaps the sides. These choices are remembered.
