@@ -190,7 +190,7 @@ layout is
 end layout;
 ```
 
-Notes: `note NAME is "text";` is a free text box (sticky note) in the drawing, with `\n` for a new line (a string cannot hold `"`). It takes `position` (layout coordinates, in every mode: a note moves nothing), `size` (minimum box size) and `color` (tint, yellow by default) by its name. It takes no part in the layout: blocks are not moved for it and wires may pass under it. Without a position, notes sit in a row below the drawing. A note name may not be an instance, signal or group name (error). In the editor, drag a note to place it; right-click empty space → Add note here…; right-click a note → Edit text…, Automatic position, Delete note, colours.
+Notes: `note NAME is "text";` is a free text box (sticky note) in the drawing, with `\n` for a new line (a string cannot hold `"`). It takes `position` (layout coordinates, in every mode: a note moves nothing), `size` (minimum box size) and `color` (tint, yellow by default) by its name. It takes no part in the layout: blocks are not moved for it and wires may pass under it. Without a position, notes sit in a row below the drawing. A note name may not be an instance, signal or group name (error). In the editor, drag a note to place it; + Comment or right-click empty space → Add note here…; right-click a note → Edit text…, Automatic position, Delete note, colours.
 
 ```vhdl
 layout is

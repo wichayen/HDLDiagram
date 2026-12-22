@@ -652,6 +652,8 @@
     });
   }
 
+  document.getElementById("btn-add-note").addEventListener("click", () => addNote(null));
+
   async function editNote(name) {
     const cur = E.notes(src.value).find((x) => x.name.toLowerCase() === name.toLowerCase());
     const v = await ask(`Note ${name}`, [{ key: "text", label: "Text", value: cur ? cur.text : "", multiline: true }], (v) =>

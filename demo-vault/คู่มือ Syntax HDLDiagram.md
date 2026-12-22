@@ -613,7 +613,7 @@ end layout;
 - **ค่าของ note**: `position` (พิกัด ใช้ได้ทุก `mode`), `size` (ขนาดกล่องขั้นต่ำ), `color` (สีพื้น ค่าเริ่มต้นสีเหลือง)
 - **ไม่มีผลกับ layout**: block ไม่ขยับหนี note และเส้นลากผ่านใต้ note ได้ จึงควรวางในที่ว่าง
 - **ข้อความ**: ใส่ `"` ในข้อความไม่ได้ (ใช้ `'` แทน)
-- **ใน editor**: ลาก note ไปวางได้เลย, คลิกขวาที่ว่าง → *Add note here…*, คลิกขวา note → *Edit text…*, *Automatic position*, *Delete note* และเลือกสี, ดับเบิลคลิก = ลบ `position`
+- **ใน editor**: ลาก note ไปวางได้เลย, ปุ่ม **+ Comment** (วางไว้แถวล่างของรูป) หรือคลิกขวาที่ว่าง → *Add note here…* (วางตรงนั้น), คลิกขวา note → *Edit text…*, *Automatic position*, *Delete note* และเลือกสี, ดับเบิลคลิก = ลบ `position`
 - **กฎ**: ชื่อ note ห้ามซ้ำกับชื่อ instance, signal หรือ group (error)
 
 ### วาง port ด้านบน / ล่าง / ซ้าย / ขวา
