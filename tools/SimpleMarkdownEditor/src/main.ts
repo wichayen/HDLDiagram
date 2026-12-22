@@ -10,7 +10,8 @@ import type { SyntaxNode } from "@lezer/common";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { tags as t } from "@lezer/highlight";
-import { type MenuItem, contextMenu, editButton, livePreview, refreshWidgets, setHost } from "./livePreview";
+import { type MenuItem, contextMenu, livePreview, refreshWidgets, setHost } from "./livePreview";
+import { hdlToolbar } from "./zoomBar";
 import { applyWidths, widthsAbove, writeWidths } from "./tableWidths";
 import { make, setHtml } from "./dom";
 import {
@@ -795,7 +796,7 @@ function renderReading() {
     renderHdl,
     previous,
     onShow: (d, kind, src, failed) => {
-      if (kind === "hdldiagram") d.appendChild(editButton(failed, () => editHdl(+(d.dataset.line ?? 0), src)));
+      if (kind === "hdldiagram") hdlToolbar(d, src, failed, () => editHdl(+(d.dataset.line ?? 0), src));
     },
   });
 }

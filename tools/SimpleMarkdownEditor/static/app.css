@@ -585,6 +585,44 @@ body.wt-resizing, body.wt-resizing * { cursor: col-resize !important; user-selec
 .diagram { margin: 0 0 1em; overflow-x: auto; text-align: center; }
 .cm-lp-block.diagram { margin: 0; }
 .diagram svg { max-width: 100%; height: auto; }
+/* hdldiagram: the drawing scrolls in its own box; the toolbar (src/zoomBar.ts, as in the
+   plugin) sits over its bottom left corner, shown on hover. Default zoom: --hdl-zoom or 100%. */
+.diagram.hdldiagram { overflow: visible; }
+.hdl-canvas { overflow-x: auto; padding: 4px 0; }
+.diagram svg.hdl-zoomed { max-width: none; height: auto; }
+.hdl-toolbar {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  z-index: 2;
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 6px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.diagram:hover > .hdl-toolbar, .hdl-toolbar:focus-within { opacity: 1; }
+.hdl-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 6px;
+  font: 12px/1 var(--font-interface);
+  color: var(--text-normal);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.hdl-zoom-btn:hover { background: var(--background-modifier-hover); }
+.hdl-zoom-pct { min-width: 46px; font-variant-numeric: tabular-nums; }
+.hdl-zoom-btn.is-active { color: #fff; background: var(--interactive-accent, #7c3aed); border-color: transparent; }
+.hdl-edit-btn { font-weight: 600; }
 .diagram.pending { opacity: 0.45; color: var(--text-faint); font-size: 13px; }
 .diagram.wavedrom { background: #fff; padding: 8px; border-radius: var(--radius-s); }
 .diagram-error {

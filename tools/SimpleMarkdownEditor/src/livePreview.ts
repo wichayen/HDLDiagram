@@ -4,6 +4,7 @@
 //   - Rendered in place when the cursor is elsewhere: mermaid / wavedrom / hdldiagram blocks,
 //     tables, callouts, front matter (as properties), images, task boxes, bullets, rules.
 // Click a rendered block to edit its source.
+import { hdlToolbar } from "./zoomBar";
 import { EditorState, Extension, Prec, Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType, keymap } from "@codemirror/view";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
@@ -138,7 +139,10 @@ class DiagramWidget extends WidgetType {
       dom.classList.remove("pending");
       setHtml(dom, r.error ? `<div class="diagram-error">${r.error}</div>` : r.html ?? ""); // the error is HTML (escaped by markdown.js)
       if (this.kind === "hdldiagram") {
-        dom.appendChild(editButton(!!r.error, () => host.editHdl(view.state.doc.lineAt(view.posAtDOM(dom)).number - 1, this.src)));
+        hdlToolbar(dom, this.src, !!r.error, () => host.editHdl(view.state.doc.lineAt(view.posAtDOM(dom)).number - 1, this.src), () => {
+          if (dom.isConnected) heights.set(this.kind + this.src, dom.offsetHeight);
+          view.requestMeasure();
+        });
       }
       window.requestAnimationFrame(() => {
         if (dom.isConnected) heights.set(this.kind + this.src, dom.offsetHeight);
