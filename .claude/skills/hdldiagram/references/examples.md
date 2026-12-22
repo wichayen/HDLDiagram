@@ -230,4 +230,4 @@ layout is
 end layout;
 ```
 
-`note NAME is "text"` draws a free text box; `\n` starts a new line. Give it a `position` to put it anywhere, or leave it out to line the notes up below the drawing. Notes move nothing: blocks keep their place and wires may pass under a note, so put it on empty space. In the editor, drag a note to move it, or add one with **+ Comment** or right-click empty space → *Add note here…*.
+`note NAME is "text"` draws a free text box; `\n` starts a new line. Give it a `position` to put it anywhere, or leave it out to line the notes up below the drawing. Notes move nothing: blocks keep their place and wires may pass under a note, so put it on empty space. In the editor, drag a note to move it, or add one with **+ Note** or right-click empty space → *Add note here…*.
