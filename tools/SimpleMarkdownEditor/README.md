@@ -84,6 +84,10 @@ drag it to move. Drag its left edge to make it wider or narrower (double-click: 
 `Alt+↓` and `Alt+↑` go to the next and previous change, `Ctrl+E` switches Rendered and Source,
 `Ctrl+Shift+E` the layout, **⇄** swaps the sides. These choices are remembered.
 
+**↻ Refresh** compares again: the two files are read again (after you edit the note, say), or
+the compared tabs give their texts now. A file that is no longer there (git difftool deletes its
+copy of the old version once it returns) keeps the text it had.
+
 **TortoiseGit**: Settings → Diff Viewer → **Advanced…** → **Add…**, extension `.md`, external
 program:
 

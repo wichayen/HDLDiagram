@@ -147,8 +147,8 @@ def diff_item(old: str, new: str, names: list[str] | None = None) -> dict:
     names = names or [a.name, b.name]
     try:
         return {"diff": {
-            "old": {"name": names[0], "text": read_text(a)[0]},
-            "new": {"name": names[1], "text": read_text(b)[0]},
+            "old": {"name": names[0], "text": read_text(a)[0], "path": str(a)},
+            "new": {"name": names[1], "text": read_text(b)[0], "path": str(b)},
             "dir": dir_id(b.parent),
         }}
     except (OSError, ValueError) as e:

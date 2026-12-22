@@ -556,8 +556,8 @@ static class App
             oldPath = System.IO.Path.GetFullPath(oldPath);
             newPath = System.IO.Path.GetFullPath(newPath);
             return Obj("diff", Obj(
-                "old", Obj("name", oldName ?? System.IO.Path.GetFileName(oldPath), "text", ReadText(oldPath, out nl)),
-                "new", Obj("name", newName ?? System.IO.Path.GetFileName(newPath), "text", ReadText(newPath, out nl)),
+                "old", Obj("name", oldName ?? System.IO.Path.GetFileName(oldPath), "text", ReadText(oldPath, out nl), "path", oldPath),
+                "new", Obj("name", newName ?? System.IO.Path.GetFileName(newPath), "text", ReadText(newPath, out nl), "path", newPath),
                 "dir", DirId(System.IO.Path.GetDirectoryName(newPath))));
         }
         catch (Exception e)

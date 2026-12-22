@@ -11,8 +11,9 @@ import { make, setHtml } from "./dom";
 import type { HdlReply } from "./globals";
 
 export interface DiffDoc {
-  old: { name: string; text: string };
-  new: { name: string; text: string };
+  /** `path`: the file it was read from (--diff), so Refresh can read it again. */
+  old: { name: string; text: string; path?: string };
+  new: { name: string; text: string; path?: string };
   /** The server's number for the folder whose images the notes show (the newer file's). */
   dir?: number | null;
 }
@@ -20,7 +21,9 @@ export interface DiffDoc {
 export interface DiffDeps {
   renderHdl: (source: string) => Promise<HdlReply>;
   isDark: () => boolean;
-  icon: { up: string; down: string; swap: string };
+  icon: { up: string; down: string; swap: string; reload: string };
+  /** Refresh: compare the versions as they are now (files read again, or the compared tabs). */
+  refresh: (tab: DiffTab) => void;
   /** The title changed (Swap sides): the page shows it in the tab and the header. */
   retitle: () => void;
 }
@@ -101,7 +104,9 @@ export class DiffTab {
       this.rebuild();
       deps.retitle();
     }, true);
+    const refresh = btn(deps.icon.reload, "Refresh: compare the files as they are now", () => deps.refresh(this), true);
     this.bar.append(
+      refresh,
       this.countEl,
       btn(deps.icon.up, "Previous change (Alt+↑)", () => this.go(-1), true),
       btn(deps.icon.down, "Next change (Alt+↓)", () => this.go(1), true),
@@ -146,12 +151,19 @@ export class DiffTab {
     return d.old.name === d.new.name ? d.new.name : `${d.old.name} → ${d.new.name}`;
   }
 
-  /** New texts to compare (a tab compared with another, after edits): built again if changed. */
-  setDoc(doc: DiffDoc) {
+  /** The versions as given (before Swap sides): Refresh reads them again. */
+  get source(): DiffDoc {
+    return this.base;
+  }
+
+  /** New texts to compare (a tab compared with another, after edits): built again if changed.
+   *  Returns false when nothing changed. */
+  setDoc(doc: DiffDoc): boolean {
     const b = this.base;
-    if (b.old.text === doc.old.text && b.new.text === doc.new.text && b.old.name === doc.old.name && b.new.name === doc.new.name) return;
+    if (b.old.text === doc.old.text && b.new.text === doc.new.text && b.old.name === doc.old.name && b.new.name === doc.new.name) return false;
     this.base = doc;
     this.rebuild();
+    return true;
   }
 
   /** Into the page: the views, the header buttons and the navigation bar. */

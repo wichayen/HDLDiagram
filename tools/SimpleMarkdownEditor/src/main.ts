@@ -553,7 +553,49 @@ async function inboxLoop() {
 
 // ------------------------------------------------------------------ compare two tabs
 
-const diffDeps = () => ({ renderHdl, isDark, icon: { up: ICON.up, down: ICON.down, swap: ICON.swap }, retitle: updateTitle });
+const diffDeps = () => ({
+  renderHdl,
+  isDark,
+  icon: { up: ICON.up, down: ICON.down, swap: ICON.swap, reload: ICON.reload },
+  retitle: updateTitle,
+  refresh: (d: DiffTab) => void refreshDiff(d),
+});
+
+/** Refresh of a diff tab: compared tabs give their texts now; files (--diff) are read again. A
+ *  file that is gone (git's copy of the old version is deleted once git difftool returns) keeps
+ *  the text it had. */
+async function refreshDiff(d: DiffTab) {
+  const tab = tabs.find((t): t is CompareTab => t.kind === "diff" && t.diff === d);
+  if (!tab) return;
+  const [a, b] = tab.sources ?? [];
+  if (a && b && tabs.includes(a) && tabs.includes(b)) {
+    status(d.setDoc(compareDoc(a, b)) ? "Compared again." : "No new changes.");
+    return;
+  }
+  const src = d.source;
+  const gone: string[] = [];
+  const read = async (side: DiffDoc["old"]) => {
+    if (!side.path) return side;
+    try {
+      const f = await api<DiskFile>("/api/read", { path: side.path });
+      // A missing file reads as an empty new note (no mtime): keep the text it had.
+      if (f.mtime === null) throw new Error("gone");
+      return { ...side, text: f.text };
+    } catch {
+      gone.push(side.name);
+      return side;
+    }
+  };
+  if (!src.old.path && !src.new.path) {
+    status("Nothing to refresh: this comparison has no files.", true);
+    return;
+  }
+  const next: DiffDoc = { ...src, old: await read(src.old), new: await read(src.new) };
+  const changed = d.setDoc(next);
+  if (changed) updateTitle();
+  const note = gone.length ? ` (${gone.join(", ")}: file no longer there, kept as it was)` : "";
+  status((changed ? "Files read again." : "No new changes.") + note, gone.length > 0 && !changed);
+}
 
 function compareDoc(a: NoteTab, b: NoteTab): DiffDoc {
   let [na, nb] = [a.doc.name, b.doc.name];
