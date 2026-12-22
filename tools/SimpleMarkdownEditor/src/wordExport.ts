@@ -86,6 +86,23 @@ export async function diagramsToImages(box: HTMLElement): Promise<Record<string,
 }
 
 /**
+ * Column widths that fit `page`: each column at least its `least` (so Word need not widen it for
+ * a long word), as `asked` when that fits; else the rest of the page shared in proportion to how
+ * much more each asked for; when even the least do not fit, those, scaled down.
+ */
+export function share(asked: number[], least: number[], page: number): number[] {
+  const wanted = asked.map((w, i) => Math.max(w, least[i] ?? 0)); // never narrower than its longest word
+  const total = wanted.reduce((a, b) => a + b, 0);
+  if (total <= page) return wanted.map((w) => Math.round(w));
+  const min = wanted.map((w, i) => Math.min(w, least[i] ?? 0));
+  const minSum = min.reduce((a, b) => a + b, 0);
+  if (minSum >= page) return min.map((m) => Math.max(16, Math.floor((m * page) / minSum)));
+  const more = wanted.map((w, i) => w - min[i]);
+  const moreSum = more.reduce((a, b) => a + b, 0) || 1;
+  return min.map((m, i) => Math.floor(m + ((page - minSum) * more[i]) / moreSum));
+}
+
+/**
  * Tables made to fit the page: their columns' widths as laid out (or as set by dragging, stored
  * in the note), scaled down together when the table is wider than the page. Run while `box` is
  * laid out.
@@ -95,21 +112,25 @@ export function fitTables(box: HTMLElement) {
     const row = table.rows[0];
     if (!row) continue;
     const stored = [...table.querySelectorAll<HTMLTableColElement>(":scope > colgroup.wt-cols > col")].map((c) => parseFloat(c.style.width) || 0);
-    const widths = stored.length === row.cells.length && stored.every((w) => w > 0) ? stored : [...row.cells].map((c) => c.getBoundingClientRect().width);
-    const total = widths.reduce((a, b) => a + b, 0);
-    if (!total) continue;
-    const page = pageTextWidth();
-    const k = Math.min(1, page / total);
+    const wanted = stored.length === row.cells.length && stored.every((w) => w > 0) ? stored : [...row.cells].map((c) => c.getBoundingClientRect().width);
+    if (!wanted.reduce((a, b) => a + b, 0)) continue;
+    // Each column's narrowest (its longest word, as the browser lays it out at its smallest).
     table.querySelector(":scope > colgroup")?.remove();
+    table.removeAttribute("style");
+    table.classList.remove("wt-sized");
+    table.classList.add("word-measure");
+    // (+16: Word pads its cells more than the screen does.)
+    const least = [...row.cells].map((c) => Math.ceil(c.getBoundingClientRect().width) + 16);
+    const widths = share(wanted, least, pageTextWidth());
     const cols = document.createElement("colgroup");
     for (const w of widths) {
       const col = document.createElement("col");
-      col.setAttribute("width", String(Math.max(24, Math.round(w * k))));
+      col.setAttribute("width", String(w));
       cols.appendChild(col);
     }
     table.prepend(cols);
-    table.removeAttribute("style");
-    table.setAttribute("width", String(Math.round(Math.min(total, page))));
+    table.classList.remove("word-measure");
+    table.setAttribute("width", String(widths.reduce((x, y) => x + y, 0)));
     for (const cell of table.querySelectorAll<HTMLElement>("th, td")) cell.style.removeProperty("width");
     const wrap = table.closest(".wt-scroll");
     if (wrap) wrap.replaceWith(table); // the screen's sideways scrolling box
@@ -118,6 +139,21 @@ export function fitTables(box: HTMLElement) {
   for (const table of box.querySelectorAll("table")) {
     if (table.nextElementSibling?.tagName === "TABLE") table.after(document.createElement("p"));
   }
+}
+
+/** CSS variables for the page the note is laid out on before it goes to Word: Word's text font
+ *  and size, so tables are measured as Word will lay them out. */
+export function wordStageVars(): Record<string, string> {
+  const tpl = loadTemplate();
+  const w = resolvedWordSettings();
+  const n = tpl?.normal;
+  const font = n ? `"${n.font}", "${n.eastAsia}"` : `"${w.textFont}"`;
+  const size = n ? n.size : w.textSize;
+  return {
+    "--font-text": `${font}, var(--font-sans)`,
+    "--font-text-size": `${px(size)}px`,
+    "--font-monospace": `"${w.codeFont}", monospace`,
+  };
 }
 
 /** pt → CSS px (docx/html reads CSS sizes in px: 1pt = 4/3 px). */
@@ -136,7 +172,7 @@ blockquote { margin: 0 0 ${after}px 0; padding-left: 12px; border-left: 3px soli
 .callout { margin: 0 0 ${after}px 0; padding: 4px 12px; border-left: 3px solid #448aff; background: #eef4ff; }
 .callout-title { font-weight: bold; }
 mark { background: #fff3a3; }
-table { border-collapse: collapse; margin: 0 0 ${after}px 0; }
+table { border-collapse: collapse; table-layout: fixed; margin: 0 0 ${after}px 0; }
 th, td { border: 1px solid #bfbfbf; padding: 3px 6px; vertical-align: top; ${template ? "" : "line-height: 1.2;"} }
 th { background: #f2f2f2; font-weight: bold; }
 hr { border: 0; border-top: 1px solid #bfbfbf; }

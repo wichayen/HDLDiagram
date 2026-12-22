@@ -13,7 +13,7 @@ import { tags as t } from "@lezer/highlight";
 import { type MenuItem, contextMenu, livePreview, refreshWidgets, setHost } from "./livePreview";
 import { openWordSettings } from "./wordSettings";
 import { hdlToolbar } from "./zoomBar";
-import { buildDocx, diagramsToImages, fitTables, pageTextWidth } from "./wordExport";
+import { buildDocx, diagramsToImages, fitTables, pageTextWidth, wordStageVars } from "./wordExport";
 import { applyWidths, widthsAbove, writeWidths } from "./tableWidths";
 import { make, setHtml } from "./dom";
 import {
@@ -771,7 +771,7 @@ function exportOutline(box: HTMLElement): string {
 /** The note rendered for an export, with its diagrams drawn and its images embedded. `whileShown`
  *  runs while it is still in the page (out of sight), laid out: as wide as `width`, in the light
  *  theme when `light`. */
-async function renderForExport(opts: { light?: boolean; width?: number; whileShown?: (box: HTMLElement) => Promise<void> } = {}): Promise<HTMLElement> {
+async function renderForExport(opts: { light?: boolean; width?: number; vars?: Record<string, string>; whileShown?: (box: HTMLElement) => Promise<void> } = {}): Promise<HTMLElement> {
   const box = document.createElement("div");
   box.className = "markdown-reading-view markdown-rendered markdown-preview";
   const r = window.mdRender.render(text());
@@ -782,6 +782,7 @@ async function renderForExport(opts: { light?: boolean; width?: number; whileSho
   const stage = document.createElement("div");
   stage.className = `export-stage${opts.light ? " export-light" : ""}`;
   if (opts.width) stage.style.width = `${opts.width}px`;
+  for (const [k, v] of Object.entries(opts.vars ?? {})) stage.style.setProperty(k, v);
   stage.appendChild(box);
   document.body.appendChild(stage);
   try {
@@ -843,7 +844,7 @@ async function exportDocx() {
   status("Exporting…");
   try {
     let images: Awaited<ReturnType<typeof diagramsToImages>> = {};
-    const box = await renderForExport({ light: true, width: pageTextWidth(), whileShown: async (b) => {
+    const box = await renderForExport({ light: true, width: pageTextWidth(), vars: wordStageVars(), whileShown: async (b) => {
         fitTables(b);
         images = await diagramsToImages(b);
       },

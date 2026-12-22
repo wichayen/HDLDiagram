@@ -17,6 +17,8 @@ export interface WordTemplate {
   numberedHeadings: boolean;
   /** It has a Title style (the note's name goes on top in it). */
   hasTitle: boolean;
+  /** Its Normal text: font (Latin, East Asian) and size in points, to lay tables out as Word will. */
+  normal?: { font: string; eastAsia: string; size: number };
 }
 
 const KEY = "md-word-template";
@@ -75,7 +77,20 @@ export function readTemplate(name: string, bytes: Uint8Array): WordTemplate {
     grid: docGrid ? { type: /w:type="([^"]+)"/.exec(docGrid)?.[1] ?? "default", linePitch: num(docGrid, "linePitch"), charSpace: num(docGrid, "charSpace") } : null,
     numberedHeadings: /<w:numPr>/.test(heading1) && !!text("word/numbering.xml"),
     hasTitle: /w:styleId="Title"/.test(styles),
+    normal: normalText(styles),
   };
+}
+
+/** The Normal style's font and size (or the document defaults'). */
+function normalText(styles: string): WordTemplate["normal"] {
+  const normal = /<w:style\b[^>]*w:styleId="Normal"[\s\S]*?<\/w:style>/.exec(styles)?.[0] ?? "";
+  const defaults = /<w:rPrDefault>[\s\S]*?<\/w:rPrDefault>/.exec(styles)?.[0] ?? "";
+  const attr = (xml: string, re: RegExp) => re.exec(xml)?.[1];
+  const fonts = (xml: string) => /<w:rFonts\b[^>]*>/.exec(xml)?.[0] ?? "";
+  const font = attr(fonts(normal), /w:ascii="([^"]+)"/) ?? attr(fonts(defaults), /w:ascii="([^"]+)"/) ?? "Century";
+  const eastAsia = attr(fonts(normal), /w:eastAsia="([^"]+)"/) ?? attr(fonts(defaults), /w:eastAsia="([^"]+)"/) ?? font;
+  const sz = Number(attr(normal, /<w:sz w:val="(\d+)"/) ?? attr(defaults, /<w:sz w:val="(\d+)"/) ?? 21);
+  return { font, eastAsia, size: sz / 2 };
 }
 
 /** The width of the text on the page in CSS pixels (1 px = 15 twips): the template's, or A4

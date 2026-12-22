@@ -661,6 +661,8 @@ body.wt-resizing, body.wt-resizing * { cursor: col-resize !important; user-selec
 
 /* Export as HTML draws diagrams here, out of sight */
 .export-stage { position: fixed; left: -100000px; top: 0; width: 1000px; visibility: hidden; }
+/* Export as Word measures each column's narrowest width: the table at its smallest. */
+.export-stage table.word-measure { width: 1px; max-width: none; table-layout: auto; }
 
 /* ------------------------------------------------------------------ print / PDF */
 
