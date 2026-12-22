@@ -20,6 +20,7 @@ The server listens on 127.0.0.1 only and stops with Ctrl+C.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import mimetypes
 import os
@@ -90,7 +91,10 @@ from tkinter import filedialog
 mode, initial, initialdir = sys.argv[1], sys.argv[2], sys.argv[3]
 root = tk.Tk(); root.withdraw(); root.attributes("-topmost", True)
 types = [("Markdown", "*.md *.markdown"), ("Text", "*.txt"), ("All files", "*.*")]
-if mode == "export":
+if mode == "export-docx":
+    p = filedialog.asksaveasfilename(parent=root, title="Export as Word", filetypes=[("Word document", "*.docx"), ("All files", "*.*")],
+                                     initialdir=initialdir or None, initialfile=initial or "note.docx", defaultextension=".docx")
+elif mode == "export":
     p = filedialog.asksaveasfilename(parent=root, title="Export as HTML", filetypes=[("HTML", "*.html *.htm"), ("All files", "*.*")],
                                      initialdir=initialdir or None, initialfile=initial or "note.html", defaultextension=".html")
 elif mode == "open":
@@ -322,12 +326,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"cancelled": True})
                 return self._json(save_doc(Path(p).resolve(), str(req.get("text", ""))))
             if path == "/api/export":
-                # A self-contained HTML page made by the page (Export as HTML): ask where to write it.
-                name = Path(str(req.get("name") or "note.html")).name
-                p = ask_path("export", name, here)
+                # A self-contained HTML page (Export as HTML) or a Word file, sent as base64
+                # (Export as Word), made by the page: ask where to write it.
+                docx = req.get("kind") == "docx"
+                name = Path(str(req.get("name") or ("note.docx" if docx else "note.html"))).name
+                p = ask_path("export-docx" if docx else "export", name, here)
                 if not p:
                     return self._json({"cancelled": True})
-                Path(p).write_bytes(str(req.get("html", "")).encode("utf-8"))
+                data = base64.b64decode(str(req.get("base64", ""))) if docx else str(req.get("html", "")).encode("utf-8")
+                Path(p).write_bytes(data)
                 return self._json({"path": str(Path(p).resolve())})
             if path == "/api/ping":
                 return self._json({"ok": True})

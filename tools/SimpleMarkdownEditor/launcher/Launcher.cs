@@ -495,11 +495,15 @@ static class App
                 }
                 case "/api/export":
                 {
-                    // A self-contained HTML page made by the page (Export as HTML): ask where to write it.
-                    string name = System.IO.Path.GetFileName(Convert.ToString(Get(req, "name") ?? "")) ;
-                    string p = Ask("export", name == "" ? "note.html" : name, here);
+                    // A self-contained HTML page (Export as HTML) or a Word file, sent as base64
+                    // (Export as Word), made by the page: ask where to write it.
+                    bool docx = Convert.ToString(Get(req, "kind") ?? "") == "docx";
+                    string name = System.IO.Path.GetFileName(Convert.ToString(Get(req, "name") ?? ""));
+                    string p = Ask(docx ? "export-docx" : "export", name == "" ? (docx ? "note.docx" : "note.html") : name, here);
                     if (p == "") return Json(Obj("cancelled", true));
-                    System.IO.File.WriteAllBytes(p, Utf8.GetBytes(Convert.ToString(Get(req, "html") ?? "")));
+                    System.IO.File.WriteAllBytes(p, docx
+                        ? Convert.FromBase64String(Convert.ToString(Get(req, "base64") ?? ""))
+                        : Utf8.GetBytes(Convert.ToString(Get(req, "html") ?? "")));
                     return Json(Obj("path", System.IO.Path.GetFullPath(p)));
                 }
             }
@@ -733,6 +737,8 @@ static class App
                 FileDialog d;
                 const string notes = "Markdown (*.md;*.markdown)|*.md;*.markdown|Text (*.txt)|*.txt|All files (*.*)|*.*";
                 if (mode == "open") d = new OpenFileDialog { Title = "Open", Filter = notes, Multiselect = true };
+                else if (mode == "export-docx")
+                    d = new SaveFileDialog { Title = "Export as Word", Filter = "Word document (*.docx)|*.docx|All files (*.*)|*.*", DefaultExt = "docx", FileName = initial };
                 else if (mode == "export")
                     d = new SaveFileDialog { Title = "Export as HTML", Filter = "HTML (*.html;*.htm)|*.html;*.htm|All files (*.*)|*.*", DefaultExt = "html", FileName = initial };
                 else
