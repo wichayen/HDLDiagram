@@ -34,6 +34,19 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 HERE = Path(__file__).resolve().parent
+VERSION = "2.0"
+
+
+def version_info() -> dict:
+    """What is running (About in the page): this source, at the repo's current commit."""
+    def git(*args: str) -> str:
+        try:
+            return subprocess.run(["git", "-C", str(HERE), *args], capture_output=True, text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return ""
+    commit = git("rev-parse", "--short", "HEAD")
+    dirty = bool(commit and git("status", "--porcelain", "--", "src", "static", "launcher", "../../src"))
+    return {"kind": "source", "version": VERSION, "commit": commit, "dirty": dirty, "built": ""}
 REPO = HERE.parent.parent
 STATIC = HERE / "static"
 NODE_MODULES = REPO / "node_modules"
@@ -203,7 +216,7 @@ class Inbox:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "SimpleMarkdownEditor/2.0"
+    server_version = f"SimpleMarkdownEditor/{VERSION}"
     port: int = 0
     last_seen = time.monotonic()  # last request from the page (--app exits when idle)
 
@@ -318,6 +331,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"path": str(Path(p).resolve())})
             if path == "/api/ping":
                 return self._json({"ok": True})
+            if path == "/api/version":
+                return self._json(version_info())
             self._send(HTTPStatus.NOT_FOUND, b"Not found", "text/plain")
         except Exception as e:  # report to the page instead of dropping the connection
             self._json({"error": f"{type(e).__name__}: {e}"}, 500)

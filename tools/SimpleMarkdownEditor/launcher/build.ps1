@@ -74,6 +74,17 @@ foreach ($name in $libs.Keys) {
     if (-not (Test-Path $f)) { throw "Missing $f. Run 'npm install' in $repo first." }
     $resources += "/resource:$f,lib/$name"
 }
+# What this build is (About in the page): the repo's commit, whether the editor's files had
+# changes not yet committed, and when it was built.
+$commit = ""; $dirty = $false
+try {
+    $commit = (& git -C $repo rev-parse --short HEAD 2>$null)
+    if ($commit) { $dirty = [bool](& git -C $repo status --porcelain -- tools/SimpleMarkdownEditor/src tools/SimpleMarkdownEditor/static tools/SimpleMarkdownEditor/launcher src 2>$null) }
+} catch { $commit = "" }
+$info = Join-Path ([IO.Path]::GetTempPath()) "SimpleMarkdownEditor-build.json"
+$stamp = @{ commit = "$commit"; dirty = $dirty; built = (Get-Date -Format "yyyy-MM-dd HH:mm") } | ConvertTo-Json -Compress
+[IO.File]::WriteAllText($info, $stamp, (New-Object System.Text.UTF8Encoding $false))
+$resources += "/resource:$info,build.json"
 if (-not (Test-Path (Join-Path $tool "static\editor.js"))) { throw "Missing static\editor.js. Run 'npm run build:md-editor' in $repo first." }
 
 # An editor window that is still open keeps the .exe in use, but Windows lets a running program
@@ -88,5 +99,5 @@ if (Test-Path $out) {
 
 & $csc /nologo /target:winexe /optimize+ "/win32icon:$ico" "/out:$out" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll @resources (Join-Path $here "Launcher.cs")
 if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
-Remove-Item $ico
+Remove-Item $ico, $info
 Write-Host ("Built {0} ({1:N1} MB)" -f $out, ((Get-Item $out).Length / 1MB))

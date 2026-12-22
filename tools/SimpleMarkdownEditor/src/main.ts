@@ -1553,11 +1553,32 @@ const commands: Command[] = [
     checked: () => flag("other-links", true),
   },
   { id: "theme", name: "Toggle light / dark theme", run: () => setTheme(!isDark()), anyTab: true },
+  { id: "about", name: "About SimpleMarkdownEditor (version)", run: () => void about(), anyTab: true },
   { id: "search", name: "Search in this note", keys: "Ctrl+F", run: () => (setMode("editing"), openSearchPanel(view)) },
   { id: "html", name: "Export as HTML…", run: () => void exportHtml() },
   { id: "pdf", name: "Export to PDF / print", run: exportPdf },
 ];
 const cmd = (id: string) => commands.find((c) => c.id === id)!;
+
+/** Which build this is: the version, the commit it was built from, and when. */
+async function about() {
+  type Info = { kind?: string; version?: string; commit?: string; dirty?: boolean; built?: string };
+  let i: Info;
+  try {
+    i = await api<Info>("/api/version");
+  } catch {
+    i = {};
+  }
+  const commit = i.commit ? i.commit + (i.dirty ? " (plus changes not committed)" : "") : "unknown";
+  const lines = [
+    `SimpleMarkdownEditor ${i.version ?? ""}`.trim(),
+    "",
+    i.kind === "source" ? "Running from source (editor.py)." : "Program: SimpleMarkdownEditor.exe",
+    `Commit: ${commit}`,
+  ];
+  if (i.built) lines.push(`Built: ${i.built}`);
+  alert(lines.join("\n"));
+}
 
 /** Runs a command; one for notes does nothing in a comparison tab (it would act on a hidden note). */
 function runCmd(c: Command) {

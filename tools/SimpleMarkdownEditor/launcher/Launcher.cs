@@ -427,6 +427,16 @@ static class App
     static Reply Post(string path, Dictionary<string, object> req)
     {
         if (path == "/api/ping") return Json(Obj("ok", true));
+        if (path == "/api/version")
+        {
+            // Stamped by build.ps1: the commit, local changes, the build time.
+            byte[] b = Resource("build.json");
+            var info = b == null ? null : new JavaScriptSerializer().DeserializeObject(Utf8.GetString(b)) as Dictionary<string, object>;
+            info = info ?? new Dictionary<string, object>();
+            info["kind"] = "exe";
+            info["version"] = Assembly.GetExecutingAssembly().GetName().Version.ToString(2);
+            return Json(info);
+        }
         if (path == "/api/inbox")
         {
             long after = Convert.ToString(Get(req, "boot")) == Boot ? Convert.ToInt64(Get(req, "after") ?? 0) : 0;
