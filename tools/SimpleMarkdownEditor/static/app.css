@@ -6,12 +6,9 @@
 
 body {
   --font-sans: "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Leelawadee UI", "Noto Sans Thai", "Yu Gothic UI", "Noto Sans JP", sans-serif;
-  /* Settings… (typography.ts) sets the --user-* fonts and the sizes on <body>. */
-  --font-text: var(--user-text-font, var(--font-sans));
+  --font-text: var(--font-sans);
   --font-interface: var(--font-sans);
-  --font-monospace: var(--user-code-font, "JetBrains Mono", "Cascadia Mono", ui-monospace, Consolas, "Courier New", monospace);
-  --code-size: 0.875em;
-  --p-spacing: 1em;
+  --font-monospace: "JetBrains Mono", "Cascadia Mono", ui-monospace, Consolas, "Courier New", monospace;
   --font-text-size: 16px;
   --line-height: 1.5;
   --file-line-width: 700px;
@@ -208,7 +205,7 @@ body.mode-reading .format-bar { display: none; }
    code (Cascadia Mono on Windows 11, Consolas on Windows 10). Japanese falls back to BIZ UDGothic,
    so a Japanese character is close to, not exactly, two letters wide. The app's own labels
    (header, toolbar, status bar) keep --font-interface. */
-body.mono-text { --font-text: var(--user-code-font, "Cascadia Mono", Consolas, "BIZ UDGothic", "MS Gothic", "Leelawadee UI", monospace); }
+body.mono-text { --font-text: "Cascadia Mono", Consolas, "BIZ UDGothic", "MS Gothic", "Leelawadee UI", monospace; }
 body.readable-line-width .sizer { max-width: calc(var(--file-line-width) + 2 * clamp(16px, 5vw, 56px)); margin: 0 auto; }
 
 .inline-title {
@@ -355,6 +352,9 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .settings-input input[type=number] { flex-basis: 90px; }
 .settings-input input:focus { outline: 2px solid var(--interactive-accent); outline-offset: -1px; }
 .settings-unit { color: var(--text-faint); font-size: 12.5px; }
+.settings-input input:disabled { opacity: 0.45; }
+.settings-template-name { flex: 0 1 220px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.settings-input button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: var(--radius-s); border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-normal); cursor: pointer; }
 .settings-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--background-modifier-border); }
 .settings-foot button { font: inherit; padding: 6px 14px; border-radius: var(--radius-s); border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-normal); cursor: pointer; }
 .settings-foot button.mod-cta { background: var(--interactive-accent); border-color: var(--interactive-accent); color: var(--text-on-accent); }
@@ -391,7 +391,7 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .cm-formatting-list { color: var(--text-muted); }
 .cm-inline-code {
   font-family: var(--font-monospace);
-  font-size: var(--code-size);
+  font-size: 0.875em;
   background: var(--code-background);
   color: var(--code-normal);
   border-radius: var(--radius-s);
@@ -424,7 +424,7 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .HyperMD-codeblock.cm-line {
   background: var(--code-background);
   font-family: var(--font-monospace);
-  font-size: var(--code-size);
+  font-size: 0.875em;
   padding: 0 1em;
 }
 .HyperMD-codeblock .cm-inline-code { background: none; padding: 0; font-size: 1em; }
@@ -479,13 +479,13 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .markdown-rendered h4 { font-size: var(--h4-size); font-weight: 600; }
 .markdown-rendered h5 { font-size: var(--h5-size); font-weight: 600; }
 .markdown-rendered h6 { font-size: var(--h6-size); font-weight: 600; color: var(--text-muted); }
-.markdown-rendered p { margin: 0 0 var(--p-spacing); }
+.markdown-rendered p { margin: 0 0 1em; }
 .markdown-rendered a { color: var(--text-accent); text-decoration-color: rgba(var(--interactive-accent-rgb), 0.50); text-underline-offset: 2px; }
 .markdown-rendered a.internal-link { text-decoration: none; cursor: pointer; }
 .markdown-rendered hr { border: 0; border-top: 2px solid var(--background-modifier-border); margin: 2em 0; }
 .markdown-rendered mark { background: var(--text-highlight-bg); color: inherit; }
 .markdown-rendered img { max-width: 100%; border-radius: var(--radius-s); }
-.markdown-rendered code { font-family: var(--font-monospace); font-size: var(--code-size); background: var(--code-background); color: var(--code-normal); padding: 0.1em 0.25em; border-radius: var(--radius-s); }
+.markdown-rendered code { font-family: var(--font-monospace); font-size: 0.875em; background: var(--code-background); color: var(--code-normal); padding: 0.1em 0.25em; border-radius: var(--radius-s); }
 .markdown-rendered pre { background: var(--code-background); border-radius: var(--radius-s); padding: 10px 16px; overflow-x: auto; }
 .markdown-rendered pre code { background: none; padding: 0; }
 .markdown-rendered blockquote { margin: 0 0 1em; padding: 0 0 0 1em; border-left: 2px solid var(--interactive-accent); }

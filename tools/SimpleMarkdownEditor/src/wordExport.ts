@@ -1,15 +1,12 @@
 // Export as Word (.docx): the note as the reading view shows it, turned into a Word document by
-// docx's HTML reader (docx/html). Diagrams go in as pictures (SVG, with a PNG for Word versions that
-// cannot show SVG). Fonts, sizes and spacing come from Settings… (typography.ts).
-import { AlignmentType, Document, HeadingLevel, Packer, Paragraph, TextRun } from "docx";
+// docx's HTML reader (docx/html). Diagrams go in as PNG pictures (Word draws SVGs without their
+// CSS); tables are fitted to the page. The text's look comes from Word export settings… (wordSettings.ts).
+import { AlignmentType, Document, type DocumentGridType, HeadingLevel, Packer, PageOrientation, Paragraph, TextRun } from "docx";
 import { type HtmlImage, htmlToContent } from "docx/html";
-import { DEFAULTS, type Typography } from "./typography";
+import { resolvedWordSettings } from "./wordSettings";
+import { loadTemplate, pageTextWidth } from "./wordTemplate";
 
-/** The width of the text on the page (A4, 1 inch margins), in CSS pixels: the stage is this wide. */
-export const PAGE_TEXT_WIDTH = 601;
-
-/** Font names from a Settings value ("A, B"): the first, for Word, which takes one per script. */
-const firstFont = (names: string, fallback: string) => names.split(",")[0]?.trim().replace(/^["']|["']$/g, "") || fallback;
+export { pageTextWidth };
 
 const SVG_PROPS = [
   "fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-linecap", "stroke-linejoin",
@@ -38,15 +35,17 @@ function standalone(svg: SVGSVGElement): { text: string; width: number; height: 
   return { text: new XMLSerializer().serializeToString(copy), width, height };
 }
 
-/** The SVG drawn as a PNG at twice its size, or null where the browser will not (HTML labels). */
+/** The SVG drawn as a PNG, sharp when zoomed or printed (3× its size, up to 8000 px wide), or
+ *  null where the browser will not draw it. */
 async function png(svgText: string, width: number, height: number): Promise<Uint8Array | null> {
   const img = new Image();
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`;
   try {
     await img.decode();
     const c = document.createElement("canvas");
-    c.width = width * 2;
-    c.height = height * 2;
+    const scale = Math.max(1, Math.min(3, 8000 / width, 8000 / height));
+    c.width = Math.round(width * scale);
+    c.height = Math.round(height * scale);
     const g = c.getContext("2d")!;
     g.fillStyle = "#ffffff";
     g.fillRect(0, 0, c.width, c.height);
@@ -69,8 +68,10 @@ export async function diagramsToImages(box: HTMLElement): Promise<Record<string,
     if (svg.parentElement?.closest("svg")) continue; // an SVG inside another one
     const { text, width, height } = standalone(svg);
     const name = `diagram-${++n}.svg`;
-    const fallback = await png(text, width, height);
-    images[name] = fallback ? { data: new TextEncoder().encode(text), fallback } : { data: new TextEncoder().encode(text) };
+    // A PNG only: Word draws SVGs itself, but without most of their CSS (colours come out black)
+    // and without HTML labels. The SVG only where no PNG could be made.
+    const picture = await png(text, width, height);
+    images[name] = picture ?? { data: new TextEncoder().encode(text) };
     const img = document.createElement("img");
     img.setAttribute("src", name);
     img.setAttribute("width", String(width));
@@ -84,69 +85,138 @@ export async function diagramsToImages(box: HTMLElement): Promise<Record<string,
   return images;
 }
 
-/** The CSS docx/html reads: the reading view's look in fixed values (Word has no CSS variables). */
-function stylesheet(t: Typography): string {
-  const size = t.textSize || DEFAULTS.textSize;
-  const codeSize = t.codeSize || Math.round(size * 0.875 * 10) / 10;
-  const after = (t.paraSpacing || DEFAULTS.paraSpacing) * size;
-  const code = firstFont(t.codeFont, "Consolas");
-  return `
-p, li { margin: 0 0 ${after}px 0; }
-li { margin-bottom: 2px; }
-code { font-family: "${code}"; font-size: ${codeSize}px; background: #f2f2f2; }
-pre { font-family: "${code}"; font-size: ${codeSize}px; line-height: 1.3; background: #f5f5f5; padding: 6px 10px; margin: 0 0 ${after}px 0; }
+/**
+ * Tables made to fit the page: their columns' widths as laid out (or as set by dragging, stored
+ * in the note), scaled down together when the table is wider than the page. Run while `box` is
+ * laid out.
+ */
+export function fitTables(box: HTMLElement) {
+  for (const table of [...box.querySelectorAll<HTMLTableElement>("table")]) {
+    const row = table.rows[0];
+    if (!row) continue;
+    const stored = [...table.querySelectorAll<HTMLTableColElement>(":scope > colgroup.wt-cols > col")].map((c) => parseFloat(c.style.width) || 0);
+    const widths = stored.length === row.cells.length && stored.every((w) => w > 0) ? stored : [...row.cells].map((c) => c.getBoundingClientRect().width);
+    const total = widths.reduce((a, b) => a + b, 0);
+    if (!total) continue;
+    const page = pageTextWidth();
+    const k = Math.min(1, page / total);
+    table.querySelector(":scope > colgroup")?.remove();
+    const cols = document.createElement("colgroup");
+    for (const w of widths) {
+      const col = document.createElement("col");
+      col.setAttribute("width", String(Math.max(24, Math.round(w * k))));
+      cols.appendChild(col);
+    }
+    table.prepend(cols);
+    table.removeAttribute("style");
+    table.setAttribute("width", String(Math.round(Math.min(total, page))));
+    for (const cell of table.querySelectorAll<HTMLElement>("th, td")) cell.style.removeProperty("width");
+    const wrap = table.closest(".wt-scroll");
+    if (wrap) wrap.replaceWith(table); // the screen's sideways scrolling box
+  }
+  // Word joins tables that follow each other into one: an empty line between them.
+  for (const table of box.querySelectorAll("table")) {
+    if (table.nextElementSibling?.tagName === "TABLE") table.after(document.createElement("p"));
+  }
+}
+
+/** pt → CSS px (docx/html reads CSS sizes in px: 1pt = 4/3 px). */
+const px = (pt: number) => Math.round((pt * 4) / 3 * 100) / 100;
+
+/** The CSS docx/html reads. With a template only what the template cannot say (code, tables,
+ *  quotes, callouts); the text and the headings are its styles'. */
+function stylesheet(w: ReturnType<typeof resolvedWordSettings>, template: boolean): string {
+  const after = template ? 0 : px(w.paraAfter);
+  const space = template ? "" : `p, li { margin: 0 0 ${after}px 0; }\nli { margin-bottom: 2px; }\n`;
+  return `${space}
+code { font-family: "${w.codeFont}"; font-size: ${px(w.codeSize)}px; background: #f2f2f2; }
+pre { font-family: "${w.codeFont}"; font-size: ${px(w.codeSize)}px; line-height: 1.2; background: #f5f5f5; padding: 6px 10px; margin: 0 0 ${after}px 0; }
 pre code { background: transparent; }
 blockquote { margin: 0 0 ${after}px 0; padding-left: 12px; border-left: 3px solid #7f6df2; color: #444444; }
 .callout { margin: 0 0 ${after}px 0; padding: 4px 12px; border-left: 3px solid #448aff; background: #eef4ff; }
 .callout-title { font-weight: bold; }
 mark { background: #fff3a3; }
 table { border-collapse: collapse; margin: 0 0 ${after}px 0; }
-th, td { border: 1px solid #bfbfbf; padding: 3px 6px; vertical-align: top; }
+th, td { border: 1px solid #bfbfbf; padding: 3px 6px; vertical-align: top; ${template ? "" : "line-height: 1.2;"} }
 th { background: #f2f2f2; font-weight: bold; }
 hr { border: 0; border-top: 1px solid #bfbfbf; }
 `;
 }
 
-/** The Word file of the rendered note in `box`, as base64. */
-export async function buildDocx(box: HTMLElement, title: string, t: Typography, images: Record<string, HtmlImage>): Promise<string> {
+const HEADING_NUMBER = /^\s*\d+(\.\d+)*\.?\s+/;
+
+/** The note's own heading numbers taken off (Number headings writes them in the text), where the
+ *  template numbers its headings itself: only when every heading has one. */
+function dropHeadingNumbers(box: HTMLElement) {
+  const hs = [...box.querySelectorAll("h1, h2, h3, h4, h5, h6")];
+  if (!hs.length || !hs.every((h) => HEADING_NUMBER.test(h.textContent ?? ""))) return;
+  for (const h of hs) {
+    const walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (!n.textContent?.trim()) continue;
+      n.textContent = n.textContent.replace(HEADING_NUMBER, "");
+      break;
+    }
+  }
+}
+
+/** The Word file of the rendered note in `box`, as base64: with the Word export settings, or the
+ *  template's styles and page when one is chosen. */
+export async function buildDocx(box: HTMLElement, title: string, images: Record<string, HtmlImage>): Promise<string> {
   // Parts that are for the screen only.
   for (const el of box.querySelectorAll(".callout-icon, .callout-fold, .hdl-toolbar, .heading-collapse-indicator, button")) el.remove();
+  const tpl = loadTemplate();
+  const w = resolvedWordSettings();
+  if (tpl?.numberedHeadings) dropHeadingNumbers(box);
   const warnings: string[] = [];
   const content = htmlToContent(box.innerHTML, {
-    stylesheet: stylesheet(t),
+    stylesheet: stylesheet(w, !!tpl),
     images,
-    maxImageWidth: PAGE_TEXT_WIDTH,
-    onWarning: (w) => warnings.push(w.message),
+    maxImageWidth: pageTextWidth(tpl),
+    onWarning: (x) => warnings.push(x.message),
   });
   if (warnings.length) console.warn("Export as Word:", warnings);
 
-  const size = t.textSize || DEFAULTS.textSize;
-  const halfPoints = (px: number) => Math.round(px * 1.5); // 1px = 0.75pt; Word counts half points
-  const text = firstFont(t.textFont, "Segoe UI");
-  const font = { ascii: text, hAnsi: text, cs: t.textFont ? text : "Leelawadee UI", eastAsia: t.textFont ? text : "Yu Gothic" };
-  const line = Math.round((t.lineHeight || DEFAULTS.lineHeight) * 240);
+  const halfPoints = (pt: number) => Math.round(pt * 2); // Word counts half points
+  const font = { ascii: w.textFont, hAnsi: w.textFont, cs: w.customFont ? w.textFont : "Leelawadee UI", eastAsia: w.customFont ? w.textFont : "Yu Gothic" };
   const heading = (i: number) => ({
-    run: { size: halfPoints(size * (t.headings[i] || DEFAULTS.headings[i])), bold: true, color: "000000", font },
+    run: { size: halfPoints(w.headings[i]), bold: true, color: "000000", font },
     paragraph: { spacing: { before: 240, after: 120, line: 240 } },
   });
+  const titleLine = !tpl || tpl.hasTitle ? [new Paragraph({ heading: HeadingLevel.TITLE, alignment: AlignmentType.LEFT, children: [new TextRun(title)] })] : [];
+  const p = tpl?.page;
   const doc = new Document({
     creator: "SimpleMarkdownEditor",
     title,
-    styles: {
-      default: {
-        document: { run: { font, size: halfPoints(size) }, paragraph: { spacing: { line } } },
-        title: { run: { font, size: halfPoints(size * 2), bold: true }, paragraph: { spacing: { after: 240 } } },
-        heading1: heading(0),
-        heading2: heading(1),
-        heading3: heading(2),
-        heading4: heading(3),
-        heading5: heading(4),
-        heading6: heading(5),
-      },
-    },
+    ...(tpl
+      ? { externalStyles: tpl.styles, ...(tpl.numbering ? { externalNumbering: tpl.numbering } : {}) }
+      : {
+          styles: {
+            default: {
+              document: { run: { font, size: halfPoints(w.textSize) }, paragraph: { spacing: { line: Math.round(w.lineSpacing * 240) } } },
+              title: { run: { font, size: halfPoints(w.textSize * 2), bold: true }, paragraph: { spacing: { after: 240 } } },
+              heading1: heading(0),
+              heading2: heading(1),
+              heading3: heading(2),
+              heading4: heading(3),
+              heading5: heading(4),
+              heading6: heading(5),
+            },
+          },
+        }),
     sections: [
       {
-        children: [new Paragraph({ heading: HeadingLevel.TITLE, alignment: AlignmentType.LEFT, children: [new TextRun(title)] }), ...content],
+        properties:
+          p && p.width
+            ? {
+                page: {
+                  size: { width: p.width, height: p.height, ...(p.landscape ? { orientation: PageOrientation.LANDSCAPE } : {}) },
+                  margin: { top: p.top, right: p.right, bottom: p.bottom, left: p.left, header: p.header, footer: p.footer },
+                },
+                ...(tpl?.grid?.linePitch ? { grid: { type: tpl.grid.type as (typeof DocumentGridType)[keyof typeof DocumentGridType], linePitch: tpl.grid.linePitch, charSpace: tpl.grid.charSpace } } : {}),
+              }
+            : {},
+        children: [...titleLine, ...content],
       },
     ],
   });

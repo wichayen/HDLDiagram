@@ -11,9 +11,9 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { tags as t } from "@lezer/highlight";
 import { type MenuItem, contextMenu, livePreview, refreshWidgets, setHost } from "./livePreview";
-import { applyTypography, loadTypography, openTypographyDialog, typographyStyle } from "./typography";
+import { openWordSettings } from "./wordSettings";
 import { hdlToolbar } from "./zoomBar";
-import { PAGE_TEXT_WIDTH, buildDocx, diagramsToImages } from "./wordExport";
+import { buildDocx, diagramsToImages, fitTables, pageTextWidth } from "./wordExport";
 import { applyWidths, widthsAbove, writeWidths } from "./tableWidths";
 import { make, setHtml } from "./dom";
 import {
@@ -818,7 +818,7 @@ async function exportHtml() {
     `<title>${escHtml(name)}</title>`,
     `<style>${css}${EXPORT_CSS}</style>`,
     "</head>",
-    `<body class="theme-${isDark() ? "dark" : "light"}${flag(MONO, true) ? " mono-text" : ""}" style="${escHtml(typographyStyle(loadTypography()))}">`,
+    `<body class="theme-${isDark() ? "dark" : "light"}${flag(MONO, true) ? " mono-text" : ""}"">`,
     '<div class="export-layout">',
     '<div class="export-page">',
     `<div class="inline-title">${escHtml(name)}</div>`,
@@ -843,9 +843,13 @@ async function exportDocx() {
   status("Exporting…");
   try {
     let images: Awaited<ReturnType<typeof diagramsToImages>> = {};
-    const box = await renderForExport({ light: true, width: PAGE_TEXT_WIDTH, whileShown: async (b) => void (images = await diagramsToImages(b)) });
+    const box = await renderForExport({ light: true, width: pageTextWidth(), whileShown: async (b) => {
+        fitTables(b);
+        images = await diagramsToImages(b);
+      },
+    });
     const name = title();
-    const base64 = await buildDocx(box, name, loadTypography(), images);
+    const base64 = await buildDocx(box, name, images);
     const res = await api<{ cancelled?: boolean; path?: string }>("/api/export", { kind: "docx", base64, name: `${name}.docx`, path: doc.path });
     status(res.cancelled ? "" : `Exported to ${res.path}`);
   } catch (e) {
@@ -1580,19 +1584,14 @@ const commands: Command[] = [
     checked: () => flag("other-links", true),
   },
   { id: "theme", name: "Toggle light / dark theme", run: () => setTheme(!isDark()), anyTab: true },
-  { id: "settings", name: "Settings: fonts and spacing…", run: openSettings, anyTab: true },
   { id: "about", name: "About SimpleMarkdownEditor (version)", run: () => void about(), anyTab: true },
   { id: "search", name: "Search in this note", keys: "Ctrl+F", run: () => (setMode("editing"), openSearchPanel(view)) },
   { id: "html", name: "Export as HTML…", run: () => void exportHtml() },
   { id: "docx", name: "Export as Word (.docx)…", run: () => void exportDocx() },
+  { id: "word-settings", name: "Word export settings…", run: () => openWordSettings(status), anyTab: true },
   { id: "pdf", name: "Export to PDF / print", run: exportPdf },
 ];
 const cmd = (id: string) => commands.find((c) => c.id === id)!;
-
-/** Settings…: fonts and spacing; the editor measures its lines again as they change. */
-function openSettings() {
-  openTypographyDialog(() => view.requestMeasure());
-}
 
 /** Which build this is: the version, the commit it was built from, and when. */
 async function about() {
@@ -1740,7 +1739,6 @@ const ICON = {
   open: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 7v11a2 2 0 0 0 2 2h13l3-9H7l-4 9"/>'),
   save: svg('<path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v5h8"/><path d="M7 21v-7h10v7"/>'),
   palette: svg('<path d="M9 6H7a3 3 0 1 0 3 3v6a3 3 0 1 0 3-3H9V9h6v6a3 3 0 1 0 3-3h-2V9a3 3 0 1 0-3-3v3"/>'),
-  settings: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   theme: svg('<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'),
   book: svg('<path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z"/><path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z"/>'),
   pencil: svg('<path d="M16 3l5 5L8 21H3v-5z"/><path d="M13 6l5 5"/>'),
@@ -1787,9 +1785,6 @@ function setupChrome() {
     b.addEventListener("click", () => (id === "palette" ? openPalette() : runCmd(cmd(id))));
     $("ribbon-top").appendChild(b);
   }
-  const gear = $("ribbon-settings");
-  setHtml(gear, ICON.settings);
-  gear.addEventListener("click", openSettings);
   const theme = $("ribbon-theme");
   setHtml(theme, ICON.theme);
   theme.addEventListener("click", () => setTheme(!isDark()));
@@ -1817,7 +1812,7 @@ function setupChrome() {
   $("outline-close").addEventListener("click", () => setOutline(false));
   $("btn-mode").addEventListener("click", toggleMode);
   $("btn-more").addEventListener("click", (e) =>
-    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "formatbar", "number", "unnumber", "links", "other-links", "-", "reload", "source", "lines", "readable", "mono", "-", "save", "autosave", "open", "save-as", "html", "docx", "pdf", "-", "compare", "close", "-", "theme", "search", "-", "settings", "about"]),
+    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "formatbar", "number", "unnumber", "links", "other-links", "-", "reload", "source", "lines", "readable", "mono", "-", "save", "autosave", "open", "save-as", "html", "docx", "word-settings", "pdf", "-", "compare", "close", "-", "theme", "search", "-", "about"]),
   );
   // Click below the end of the note: put the cursor at the end, as Obsidian does.
   $("view-content").addEventListener("mousedown", (e) => {
@@ -1899,7 +1894,6 @@ async function start() {
   setTheme(theme ? theme === "dark" : !matchMedia("(prefers-color-scheme: light)").matches);
   setReadable(flag("readable", false));
   setMono(flag(MONO, true));
-  applyTypography(loadTypography());
   $("outline-pane").hidden = !flag("outline", false);
   $("btn-outline").classList.toggle("is-active", outlineOpen());
   body.classList.toggle("source-mode", flag("source", false));
