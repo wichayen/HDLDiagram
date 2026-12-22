@@ -297,14 +297,15 @@ Consider installing the package or pass your own 'workerFactory' to ELK's constr
   stroke: var(--hdl-bg, var(--background-primary, #ffffff));
   stroke-width: 3px;
 }
-/* ---- notes: 'note N is "..."' in the layout block, a sticky note (yellow unless 'color =>') ---- */
-.hdl-svg .hdl-note {
-  --hdl-tint: #eab308;
-}
+/* ---- notes: 'note N is "..."' in the layout block, a text box (plain; 'color =>' tints it) ---- */
 .hdl-svg .hdl-note .hdl-note-box {
+  fill: var(--hdl-bg, var(--background-primary, #ffffff));
+  stroke: var(--hdl-muted, var(--text-muted, #6a737d));
+  stroke-width: 1;
+}
+.hdl-svg .hdl-note.hdl-color .hdl-note-box {
   fill: color-mix(in srgb, var(--hdl-tint) 16%, var(--hdl-bg, var(--background-primary, #ffffff)));
   stroke: color-mix(in srgb, var(--hdl-tint) 60%, var(--hdl-fg, var(--text-normal, #1f2328)));
-  stroke-width: 1;
 }
 .hdl-svg .hdl-note-text {
   font-size: 12px;
@@ -433,6 +434,7 @@ Consider installing the package or pass your own 'workerFactory' to ELK's constr
             </select>
           </label>
           <button id="btn-add-component" title="Declare a new component and place one instance of it (or right-click empty space in the picture)">+ Component</button>
+          <button id="btn-add-note" title="Add a note: a free text box in the picture (note NAME is &quot;\u2026&quot;), placed below the drawing; drag it anywhere (or right-click empty space \u2192 Add note here\u2026)">+ Note</button>
           <button id="btn-auto-layout" title="Remove every position => (x, y) and let the layout engine place all blocks">Auto layout</button>
         </div>
         <div class="zoom">
@@ -3689,6 +3691,8 @@ api("/api/library")
     });
   }
 
+  document.getElementById("btn-add-note").addEventListener("click", () => addNote(null));
+
   async function editNote(name) {
     const cur = E.notes(src.value).find((x) => x.name.toLowerCase() === name.toLowerCase());
     const v = await ask(\`Note \${name}\`, [{ key: "text", label: "Text", value: cur ? cur.text : "", multiline: true }], (v) =>
@@ -4430,7 +4434,7 @@ layout is
 end layout;
 \`\`\`
 
-\`note NAME is "text"\` draws a free text box; \`\\n\` starts a new line. Give it a \`position\` to put it anywhere, or leave it out to line the notes up below the drawing. Notes move nothing: blocks keep their place and wires may pass under a note, so put it on empty space. In the editor, drag a note to move it, or right-click empty space \u2192 *Add note here\u2026*.
+\`note NAME is "text"\` draws a free text box; \`\\n\` starts a new line. Give it a \`position\` to put it anywhere, or leave it out to line the notes up below the drawing. Notes move nothing: blocks keep their place and wires may pass under a note, so put it on empty space. In the editor, drag a note to move it, or add one with **+ Note** or right-click empty space \u2192 *Add note here\u2026*.
 `;function tan(){let $=[{name:"Blank diagram",source:Zln}],I=/^```hdldiagram[^\n]*\n([\s\S]*?)^```\s*$/gm;for(let N of ean.replace(/\r\n/g,`
 `).matchAll(I)){let F=N[1].replace(/\n$/,""),q=/diagram\s+"([^"]*)"|diagram\s+([\w-]+)/i.exec(F);$.push({name:q&&(q[1]??q[2])||`Example ${$.length}`,source:F+`
 `})}return $}var dRn={"app.js":Wln,"format.js":Xln,"assist.js":Vln,"diagram-edit.js":Jln,"canvas.js":Qln},nan=$=>`<script>${$.replace(/<\/script/gi,"<\\/script")}<\/script>`;function ian($){let I=qln.replace(/<link rel="stylesheet" href="\/plugin.css">/,()=>`<style>${Yln}</style>`).replace(/<link rel="stylesheet" href="\/static\/app.css">/,()=>`<style>${zln}</style>`);return I=I.replace(/<script src="\/static\/([\w.-]+)"><\/script>/g,(N,F)=>{let q=dRn[F];if(q===void 0)throw new Error(`editor page script not bundled: ${F}`);return(F==="app.js"?nan(`window.HDL_HOST = parent.__hdlEditorHosts && parent.__hdlEditorHosts[${JSON.stringify($)}];`):"")+nan(q)}),I}var bRn=0;function ran($,I){let N=`h${Date.now().toString(36)}${bRn++}`,F=window,q=F.__hdlEditorHosts??(F.__hdlEditorHosts={});q[N]={dark:I.dark,close:()=>I.close(),async call(v,pe){switch(v){case"/api/render":return Uln(String(pe?.source??""));case"/api/library":return Gln();case"/api/state":return{file:{path:I.name,kind:"text",source:I.source+`
