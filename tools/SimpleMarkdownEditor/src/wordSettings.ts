@@ -1,45 +1,51 @@
-// Word export settings…: how Export as Word (.docx) sets the text. Either a Word template (a .docx
-// whose styles and page the document takes) or these fonts and sizes. Only for .docx: the screen,
-// Export as HTML and print keep the reading view's look. Kept in localStorage.
+// Export as Word (.docx): the dialog it opens first, and the settings it keeps. A Word template
+// (a .docx whose styles and page the document takes) and the text's fonts, sizes and spacing: the
+// template's, or Word's usual ones without one, each of which can be changed. Only for .docx: the
+// screen, Export as HTML and print keep the reading view's look. Kept in localStorage.
 import { make } from "./dom";
-import { type WordTemplate, loadTemplate, readTemplate, saveTemplate } from "./wordTemplate";
+import { type TextLook, type WordTemplate, loadTemplate, readTemplate, saveTemplate, templateLook } from "./wordTemplate";
 
+/** What was changed from the base look (the template's, or Word's usual one); unset: as the base. */
 export interface WordSettings {
-  /** Font names ("" = the default); Word takes the first one. */
+  /** Font names ("" = as the base). */
   textFont: string;
+  eastAsiaFont: string;
   codeFont: string;
-  /** Points; 0 = the default. */
+  /** Points; 0 = as the base. */
   textSize: number;
   codeSize: number;
-  /** Line spacing (× single); 0 = the default. */
+  /** Line spacing (× single); 0 = as the base. */
   lineSpacing: number;
-  /** Space after a paragraph, points; -1 = the default (0 is a real value here). */
+  /** Space after a paragraph, points; -1 = as the base (0 is a real value here). */
   paraAfter: number;
-  /** H1 to H6 sizes, points; 0 = the default. */
+  /** H1 to H6 sizes, points; 0 = as the base. */
   headings: number[];
 }
 
-/** The look when nothing is set: Word's own defaults, roughly. */
-export const WORD_DEFAULTS = {
-  textFont: "Segoe UI",
-  codeFont: "Consolas",
-  textSize: 11,
-  codeSize: 10,
+/** The look without a template: Word's own defaults, roughly. */
+export const WORD_DEFAULTS: TextLook & { codeFont: string; codeSize: number } = {
+  font: "Segoe UI",
+  eastAsia: "Yu Gothic",
+  size: 11,
   lineSpacing: 1.15,
   paraAfter: 8,
   headings: [20, 16, 14, 12, 11, 11],
+  codeFont: "Consolas",
+  codeSize: 10,
 };
 
 const KEY = "md-word-settings";
-const empty = (): WordSettings => ({ textFont: "", codeFont: "", textSize: 0, codeSize: 0, lineSpacing: 0, paraAfter: -1, headings: [0, 0, 0, 0, 0, 0] });
+const empty = (): WordSettings => ({ textFont: "", eastAsiaFont: "", codeFont: "", textSize: 0, codeSize: 0, lineSpacing: 0, paraAfter: -1, headings: [0, 0, 0, 0, 0, 0] });
 
 export function loadWordSettings(): WordSettings {
   try {
     const t = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<WordSettings>;
     const num = (v: unknown) => (typeof v === "number" && isFinite(v) && v > 0 ? v : 0);
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
     return {
-      textFont: typeof t.textFont === "string" ? t.textFont : "",
-      codeFont: typeof t.codeFont === "string" ? t.codeFont : "",
+      textFont: str(t.textFont),
+      eastAsiaFont: str(t.eastAsiaFont),
+      codeFont: str(t.codeFont),
       textSize: num(t.textSize),
       codeSize: num(t.codeSize),
       lineSpacing: num(t.lineSpacing),
@@ -51,17 +57,42 @@ export function loadWordSettings(): WordSettings {
   }
 }
 
-/** The settings with the defaults filled in. */
+/** The look the settings start from: the template's, or Word's usual one. */
+export function baseLook(t: WordTemplate | null = loadTemplate()): TextLook {
+  if (t) {
+    try {
+      return templateLook(t.styles);
+    } catch {
+      /* unreadable styles: the usual look */
+    }
+  }
+  return WORD_DEFAULTS;
+}
+
+/** The changes alone, as a part of a look (for a template's styles). */
+export function changedLook(s: WordSettings = loadWordSettings()): Partial<TextLook> {
+  const out: Partial<TextLook> = {};
+  if (s.textFont.trim()) out.font = s.textFont.trim();
+  if (s.eastAsiaFont.trim()) out.eastAsia = s.eastAsiaFont.trim();
+  if (s.textSize) out.size = s.textSize;
+  if (s.lineSpacing) out.lineSpacing = s.lineSpacing;
+  if (s.paraAfter >= 0) out.paraAfter = s.paraAfter;
+  if (s.headings.some((h) => h)) out.headings = s.headings;
+  return out;
+}
+
+/** The look that the export uses: the base with the changes in. */
 export function resolvedWordSettings(s: WordSettings = loadWordSettings()) {
+  const base = baseLook();
   return {
-    textFont: s.textFont.trim() || WORD_DEFAULTS.textFont,
-    customFont: !!s.textFont.trim(),
+    textFont: s.textFont.trim() || base.font,
+    eastAsiaFont: s.eastAsiaFont.trim() || base.eastAsia,
     codeFont: s.codeFont.trim() || WORD_DEFAULTS.codeFont,
-    textSize: s.textSize || WORD_DEFAULTS.textSize,
+    textSize: s.textSize || base.size,
     codeSize: s.codeSize || WORD_DEFAULTS.codeSize,
-    lineSpacing: s.lineSpacing || WORD_DEFAULTS.lineSpacing,
-    paraAfter: s.paraAfter >= 0 ? s.paraAfter : WORD_DEFAULTS.paraAfter,
-    headings: s.headings.map((h, i) => h || WORD_DEFAULTS.headings[i]),
+    lineSpacing: s.lineSpacing || base.lineSpacing,
+    paraAfter: s.paraAfter >= 0 ? s.paraAfter : base.paraAfter,
+    headings: s.headings.map((h, i) => h || base.headings[i]),
   };
 }
 
@@ -96,15 +127,17 @@ function installedFonts(): string[] {
 
 let open: HTMLElement | null = null;
 
-/** Word export settings…: a template, or the fonts and sizes; kept as they are typed. */
-export function openWordSettings(status: (msg: string, error?: boolean) => void) {
+/** Export as Word (.docx)…: the template and the fonts and spacing, then Export. The fields show
+ *  the look in use (the template's, or Word's usual one); what is typed is kept for next time. */
+export function openWordExport(status: (msg: string, error?: boolean) => void, exportNow: () => void) {
   if (open) return;
   let s = loadWordSettings();
   let template: WordTemplate | null = loadTemplate();
+  let base = baseLook(template);
   const back = make("div", "modal-container");
   const box = make("div", "modal settings-modal");
   box.setAttribute("role", "dialog");
-  box.setAttribute("aria-label", "Word export settings");
+  box.setAttribute("aria-label", "Export as Word");
   back.appendChild(box);
 
   const list = make("datalist");
@@ -117,13 +150,14 @@ export function openWordSettings(status: (msg: string, error?: boolean) => void)
 
   const save = () => localStorage.setItem(KEY, JSON.stringify(s));
   const grid = make("div", "settings-grid");
-  const section = (name: string, note?: string) => {
+  const section = (name: string, note: string) => {
     grid.appendChild(make("div", "settings-section", name));
-    const n = make("div", "settings-note", note ?? "");
-    if (note !== undefined) grid.appendChild(n);
+    const n = make("div", "settings-note", note);
+    grid.appendChild(n);
     return n;
   };
-  const inputs: HTMLInputElement[] = [];
+  /** Each field: how to show it again (after a template is chosen or the fields are reset). */
+  const refresh: (() => void)[] = [];
   const row = (label: string, input: HTMLInputElement, unit = "") => {
     const l = make("label", "settings-label", label);
     input.id = `set-${label.toLowerCase().replace(/\W+/g, "-")}`;
@@ -131,38 +165,46 @@ export function openWordSettings(status: (msg: string, error?: boolean) => void)
     const cell = make("div", "settings-input");
     cell.append(input, make("span", "settings-unit", unit));
     grid.append(l, cell);
-    inputs.push(input);
   };
-  const fontInput = (get: () => string, set: (v: string) => void, dflt: string) => {
+  // A field shows the value in use; a value the same as the base's is not kept as a change.
+  const fontInput = (get: () => string, set: (v: string) => void, baseOf: () => string) => {
     const i = make("input");
     i.type = "text";
     i.setAttribute("list", list.id);
-    i.placeholder = `Default (${dflt})`;
-    i.value = get();
     i.spellcheck = false;
+    const show = () => {
+      i.value = get() || baseOf();
+      i.placeholder = baseOf();
+    };
     i.addEventListener("input", () => {
-      set(i.value);
+      const v = i.value.trim();
+      set(v === baseOf() ? "" : v);
       save();
     });
+    i.addEventListener("blur", () => !i.value.trim() && show());
+    refresh.push(show);
     return i;
   };
-  const numInput = (get: () => number, set: (v: number) => void, dflt: number, min: number, max: number, step: number, unset = 0) => {
+  const numInput = (get: () => number, set: (v: number) => void, baseOf: () => number, min: number, max: number, step: number, unset = 0) => {
     const i = make("input");
     i.type = "number";
     i.min = String(min);
     i.max = String(max);
     i.step = String(step);
-    i.placeholder = String(dflt);
-    i.value = get() === unset ? "" : String(get());
+    const show = () => {
+      i.value = String(get() === unset ? baseOf() : get());
+      i.placeholder = String(baseOf());
+    };
     i.addEventListener("input", () => {
       const v = Number(i.value);
-      set(i.value === "" || !isFinite(v) ? unset : Math.min(max, Math.max(min, v)));
+      set(i.value === "" || !isFinite(v) || v === baseOf() ? unset : Math.min(max, Math.max(min, v)));
       save();
     });
+    i.addEventListener("blur", () => i.value === "" && show());
+    refresh.push(show);
     return i;
   };
 
-  // The template: its styles and page, in place of the fonts and sizes below.
   section("Template", "A Word file (.docx) to take the styles (fonts, sizes, headings, heading numbers) and the page (size, margins) from. Only those are kept, not its text.");
   const name = make("span", "settings-template-name");
   const choose = make("button", "", "Choose .docx…");
@@ -175,22 +217,28 @@ export function openWordSettings(status: (msg: string, error?: boolean) => void)
   tcell.append(name, choose, remove, picker);
   grid.append(make("span", "settings-label", "Word template"), tcell);
   const fontsNote = section("Fonts and spacing", "");
-  const showTemplate = () => {
+  const reset = make("button", "mod-muted settings-reset");
+  const showAll = () => {
     name.textContent = template ? template.name : "None";
     name.title = template?.name ?? "";
     remove.hidden = !template;
-    for (const i of inputs) i.disabled = !!template;
     fontsNote.textContent = template
-      ? `Not used: the template's styles set the text. Only the code font and size below apply.`
-      : "Empty: the default (shown in grey).";
-    for (const i of inputs) if (/code/.test(i.id)) i.disabled = false;
+      ? "From the template. Change any of them for this document's export; the template file itself is not changed."
+      : "Word's usual look. Change any of them.";
+    reset.textContent = template ? "Back to the template's" : "Reset fonts and spacing";
+    for (const f of refresh) f();
+  };
+  /** A new template (or none): its look, without the changes made to the one before. */
+  const useTemplate = (t: WordTemplate | null) => {
+    template = t;
+    saveTemplate(t);
+    base = baseLook(t);
+    s = { ...empty(), codeFont: s.codeFont, codeSize: s.codeSize };
+    save();
+    showAll();
   };
   choose.addEventListener("click", () => picker.click());
-  remove.addEventListener("click", () => {
-    template = null;
-    saveTemplate(null);
-    showTemplate();
-  });
+  remove.addEventListener("click", () => useTemplate(null));
   picker.addEventListener("change", () => {
     const f = picker.files?.[0];
     picker.value = "";
@@ -198,9 +246,7 @@ export function openWordSettings(status: (msg: string, error?: boolean) => void)
     void f.arrayBuffer().then(
       (buf) => {
         try {
-          template = readTemplate(f.name, new Uint8Array(buf));
-          saveTemplate(template);
-          showTemplate();
+          useTemplate(readTemplate(f.name, new Uint8Array(buf)));
         } catch (e) {
           status(`Template not used: ${(e as Error).message}`, true);
         }
@@ -209,24 +255,25 @@ export function openWordSettings(status: (msg: string, error?: boolean) => void)
     );
   });
 
-  row("Font", fontInput(() => s.textFont, (v) => (s.textFont = v), WORD_DEFAULTS.textFont));
-  row("Size", numInput(() => s.textSize, (v) => (s.textSize = v), WORD_DEFAULTS.textSize, 6, 40, 0.5), "pt");
-  row("Line spacing", numInput(() => s.lineSpacing, (v) => (s.lineSpacing = v), WORD_DEFAULTS.lineSpacing, 1, 3, 0.05), "× single");
-  row("Space after paragraph", numInput(() => s.paraAfter, (v) => (s.paraAfter = v), WORD_DEFAULTS.paraAfter, 0, 72, 1, -1), "pt");
-  for (let h = 0; h < 6; h++) row(`Heading ${h + 1}`, numInput(() => s.headings[h], (v) => (s.headings[h] = v), WORD_DEFAULTS.headings[h], 6, 72, 0.5), "pt");
-  row("Code font", fontInput(() => s.codeFont, (v) => (s.codeFont = v), WORD_DEFAULTS.codeFont));
-  row("Code size", numInput(() => s.codeSize, (v) => (s.codeSize = v), WORD_DEFAULTS.codeSize, 6, 40, 0.5), "pt");
-  showTemplate();
+  row("Font", fontInput(() => s.textFont, (v) => (s.textFont = v), () => base.font));
+  row("Asian font", fontInput(() => s.eastAsiaFont, (v) => (s.eastAsiaFont = v), () => base.eastAsia));
+  row("Size", numInput(() => s.textSize, (v) => (s.textSize = v), () => base.size, 6, 40, 0.5), "pt");
+  row("Line spacing", numInput(() => s.lineSpacing, (v) => (s.lineSpacing = v), () => base.lineSpacing, 0.5, 3, 0.05), "× single");
+  row("Space after paragraph", numInput(() => s.paraAfter, (v) => (s.paraAfter = v), () => base.paraAfter, 0, 72, 0.5, -1), "pt");
+  for (let h = 0; h < 6; h++) row(`Heading ${h + 1}`, numInput(() => s.headings[h], (v) => (s.headings[h] = v), () => base.headings[h], 6, 72, 0.5), "pt");
+  row("Code font", fontInput(() => s.codeFont, (v) => (s.codeFont = v), () => WORD_DEFAULTS.codeFont));
+  row("Code size", numInput(() => s.codeSize, (v) => (s.codeSize = v), () => WORD_DEFAULTS.codeSize, 6, 40, 0.5), "pt");
+  showAll();
 
   const head = make("div", "settings-head");
   head.append(
-    make("div", "settings-title", "Word export settings"),
-    make("div", "settings-sub", "For Export as Word (.docx) only. The screen, Export as HTML and print keep the reading view's look."),
+    make("div", "settings-title", "Export as Word (.docx)"),
+    make("div", "settings-sub", "These settings are kept for the next export. They are for Word only: the screen, Export as HTML and print keep the reading view's look."),
   );
   const foot = make("div", "settings-foot");
-  const reset = make("button", "mod-muted", "Reset fonts and spacing");
-  const done = make("button", "mod-cta", "Done");
-  foot.append(reset, done);
+  const cancel = make("button", "", "Cancel");
+  const go = make("button", "mod-cta", "Export…");
+  foot.append(reset, cancel, go);
   box.append(head, grid, list, foot);
 
   const close = () => {
@@ -244,12 +291,16 @@ export function openWordSettings(status: (msg: string, error?: boolean) => void)
   reset.addEventListener("click", () => {
     s = empty();
     save();
-    for (const i of inputs) i.value = "";
+    showAll();
   });
-  done.addEventListener("click", close);
+  cancel.addEventListener("click", close);
+  go.addEventListener("click", () => {
+    close();
+    exportNow();
+  });
   back.addEventListener("mousedown", (e) => e.target === back && close());
   document.addEventListener("keydown", onKey, true);
   document.body.appendChild(back);
   open = back;
-  done.focus();
+  go.focus();
 }

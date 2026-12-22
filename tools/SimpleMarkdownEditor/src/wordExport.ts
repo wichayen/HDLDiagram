@@ -1,10 +1,10 @@
 // Export as Word (.docx): the note as the reading view shows it, turned into a Word document by
 // docx's HTML reader (docx/html). Diagrams go in as PNG pictures (Word draws SVGs without their
-// CSS); tables are fitted to the page. The text's look comes from Word export settings… (wordSettings.ts).
+// CSS); tables are fitted to the page. The text's look comes from the export dialog (wordSettings.ts).
 import { AlignmentType, Document, type DocumentGridType, HeadingLevel, Packer, PageOrientation, Paragraph, TextRun } from "docx";
 import { type HtmlImage, htmlToContent } from "docx/html";
-import { resolvedWordSettings } from "./wordSettings";
-import { loadTemplate, pageTextWidth } from "./wordTemplate";
+import { WORD_DEFAULTS, changedLook, resolvedWordSettings } from "./wordSettings";
+import { loadTemplate, pageTextWidth, patchStyles } from "./wordTemplate";
 
 export { pageTextWidth };
 
@@ -144,14 +144,10 @@ export function fitTables(box: HTMLElement) {
 /** CSS variables for the page the note is laid out on before it goes to Word: Word's text font
  *  and size, so tables are measured as Word will lay them out. */
 export function wordStageVars(): Record<string, string> {
-  const tpl = loadTemplate();
   const w = resolvedWordSettings();
-  const n = tpl?.normal;
-  const font = n ? `"${n.font}", "${n.eastAsia}"` : `"${w.textFont}"`;
-  const size = n ? n.size : w.textSize;
   return {
-    "--font-text": `${font}, var(--font-sans)`,
-    "--font-text-size": `${px(size)}px`,
+    "--font-text": `"${w.textFont}", "${w.eastAsiaFont}", var(--font-sans)`,
+    "--font-text-size": `${px(w.textSize)}px`,
     "--font-monospace": `"${w.codeFont}", monospace`,
   };
 }
@@ -196,7 +192,7 @@ function dropHeadingNumbers(box: HTMLElement) {
   }
 }
 
-/** The Word file of the rendered note in `box`, as base64: with the Word export settings, or the
+/** The Word file of the rendered note in `box`, as base64: with the dialog's fonts and sizes, or the
  *  template's styles and page when one is chosen. */
 export async function buildDocx(box: HTMLElement, title: string, images: Record<string, HtmlImage>): Promise<string> {
   // Parts that are for the screen only.
@@ -214,7 +210,7 @@ export async function buildDocx(box: HTMLElement, title: string, images: Record<
   if (warnings.length) console.warn("Export as Word:", warnings);
 
   const halfPoints = (pt: number) => Math.round(pt * 2); // Word counts half points
-  const font = { ascii: w.textFont, hAnsi: w.textFont, cs: w.customFont ? w.textFont : "Leelawadee UI", eastAsia: w.customFont ? w.textFont : "Yu Gothic" };
+  const font = { ascii: w.textFont, hAnsi: w.textFont, cs: w.textFont === WORD_DEFAULTS.font ? "Leelawadee UI" : w.textFont, eastAsia: w.eastAsiaFont };
   const heading = (i: number) => ({
     run: { size: halfPoints(w.headings[i]), bold: true, color: "000000", font },
     paragraph: { spacing: { before: 240, after: 120, line: 240 } },
@@ -225,7 +221,7 @@ export async function buildDocx(box: HTMLElement, title: string, images: Record<
     creator: "SimpleMarkdownEditor",
     title,
     ...(tpl
-      ? { externalStyles: tpl.styles, ...(tpl.numbering ? { externalNumbering: tpl.numbering } : {}) }
+      ? { externalStyles: patchStyles(tpl.styles, changedLook()), ...(tpl.numbering ? { externalNumbering: tpl.numbering } : {}) }
       : {
           styles: {
             default: {

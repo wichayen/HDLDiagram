@@ -1,10 +1,10 @@
-// A Word template for Export as Word (Settings…): a .docx whose styles (fonts, sizes and spacing of
+// A Word template for Export as Word: a .docx whose styles (fonts, sizes and spacing of
 // Normal, the headings and the rest), lists (numbered headings) and page (size, margins, grid) the
 // exported document takes. Only those parts of the file are kept (in localStorage), not its text.
 import { unzipSync } from "fflate";
 
 export interface WordTemplate {
-  /** The file's name, to show in Settings. */
+  /** The file's name, to show in the export dialog. */
   name: string;
   /** word/styles.xml and word/numbering.xml ("" when it has none). */
   styles: string;
@@ -17,8 +17,6 @@ export interface WordTemplate {
   numberedHeadings: boolean;
   /** It has a Title style (the note's name goes on top in it). */
   hasTitle: boolean;
-  /** Its Normal text: font (Latin, East Asian) and size in points, to lay tables out as Word will. */
-  normal?: { font: string; eastAsia: string; size: number };
 }
 
 const KEY = "md-word-template";
@@ -77,20 +75,7 @@ export function readTemplate(name: string, bytes: Uint8Array): WordTemplate {
     grid: docGrid ? { type: /w:type="([^"]+)"/.exec(docGrid)?.[1] ?? "default", linePitch: num(docGrid, "linePitch"), charSpace: num(docGrid, "charSpace") } : null,
     numberedHeadings: /<w:numPr>/.test(heading1) && !!text("word/numbering.xml"),
     hasTitle: /w:styleId="Title"/.test(styles),
-    normal: normalText(styles),
   };
-}
-
-/** The Normal style's font and size (or the document defaults'). */
-function normalText(styles: string): WordTemplate["normal"] {
-  const normal = /<w:style\b[^>]*w:styleId="Normal"[\s\S]*?<\/w:style>/.exec(styles)?.[0] ?? "";
-  const defaults = /<w:rPrDefault>[\s\S]*?<\/w:rPrDefault>/.exec(styles)?.[0] ?? "";
-  const attr = (xml: string, re: RegExp) => re.exec(xml)?.[1];
-  const fonts = (xml: string) => /<w:rFonts\b[^>]*>/.exec(xml)?.[0] ?? "";
-  const font = attr(fonts(normal), /w:ascii="([^"]+)"/) ?? attr(fonts(defaults), /w:ascii="([^"]+)"/) ?? "Century";
-  const eastAsia = attr(fonts(normal), /w:eastAsia="([^"]+)"/) ?? attr(fonts(defaults), /w:eastAsia="([^"]+)"/) ?? font;
-  const sz = Number(attr(normal, /<w:sz w:val="(\d+)"/) ?? attr(defaults, /<w:sz w:val="(\d+)"/) ?? 21);
-  return { font, eastAsia, size: sz / 2 };
 }
 
 /** The width of the text on the page in CSS pixels (1 px = 15 twips): the template's, or A4
@@ -100,4 +85,147 @@ export function pageTextWidth(t: WordTemplate | null = loadTemplate()): number {
   if (!p || !p.width) return 601;
   const w = (p.landscape && p.height > p.width ? p.height : p.width) - (p.left || 1440) - (p.right || 1440);
   return Math.max(200, Math.round(w / 15));
+}
+
+// ------------------------------------------------------------------ its text look, read and changed
+
+const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+/** The look of a template's text: what the export dialog shows, and what it changes. */
+export interface TextLook {
+  font: string;
+  eastAsia: string;
+  /** Points. */
+  size: number;
+  /** × single. */
+  lineSpacing: number;
+  /** Points. */
+  paraAfter: number;
+  /** H1 to H6, points. */
+  headings: number[];
+}
+
+const kid = (el: Element | null | undefined, name: string) => (el ? [...el.children].find((c) => c.localName === name) ?? null : null);
+const val = (el: Element | null, name: string) => el?.getAttributeNS(W, name) || el?.getAttribute(`w:${name}`) || "";
+
+function styleDoc(xml: string): XMLDocument {
+  const d = new DOMParser().parseFromString(xml, "application/xml");
+  if (d.getElementsByTagName("parsererror").length) throw new Error("The template's styles could not be read.");
+  return d;
+}
+const styles = (d: XMLDocument) => [...d.getElementsByTagNameNS(W, "style")];
+const normalStyle = (d: XMLDocument) => {
+  const all = styles(d).filter((s) => val(s, "type") === "paragraph");
+  return all.find((s) => val(s, "default") === "1") ?? all.find((s) => val(s, "styleId") === "Normal") ?? null;
+};
+const headingStyle = (d: XMLDocument, n: number) =>
+  styles(d).find((s) => val(s, "type") === "paragraph" && val(kid(s, "name"), "val").toLowerCase() === `heading ${n}`) ?? null;
+
+/** A property of a style: its own, else its basedOn's, else the document defaults'. */
+function lookUp(d: XMLDocument, style: Element | null, part: "rPr" | "pPr", get: (pr: Element) => string | null): string | null {
+  const seen = new Set<Element>();
+  for (let s = style; s && !seen.has(s); ) {
+    seen.add(s);
+    const pr = kid(s, part);
+    const v = pr ? get(pr) : null;
+    if (v) return v;
+    const base = val(kid(s, "basedOn"), "val");
+    s = base ? styles(d).find((x) => val(x, "styleId") === base) ?? null : null;
+  }
+  const defaults = d.getElementsByTagNameNS(W, "docDefaults")[0];
+  const pr = kid(kid(defaults, part === "rPr" ? "rPrDefault" : "pPrDefault"), part);
+  return pr ? get(pr) : null;
+}
+
+/** The template's text look: Normal's fonts, size and spacing and the headings' sizes. */
+export function templateLook(xml: string): TextLook {
+  const d = styleDoc(xml);
+  const normal = normalStyle(d);
+  const r = (style: Element | null, get: (pr: Element) => string | null) => lookUp(d, style, "rPr", get);
+  // A theme font (asciiTheme) is not looked up in the theme: the next named one is used.
+  const font = r(normal, (pr) => val(kid(pr, "rFonts"), "ascii") || null) ?? "Century";
+  const eastAsia = r(normal, (pr) => val(kid(pr, "rFonts"), "eastAsia") || null) ?? font;
+  const size = (st: Element | null) => Number(r(st, (pr) => val(kid(pr, "sz"), "val") || null) ?? 21) / 2;
+  const spacing = (get: (sp: Element | null) => string) => lookUp(d, normal, "pPr", (pr) => get(kid(pr, "spacing")) || null);
+  const lineRule = spacing((sp) => (sp ? val(sp, "lineRule") : ""));
+  const line = Number(spacing((sp) => (sp ? val(sp, "line") : "")) ?? 240);
+  const after = Number(spacing((sp) => (sp ? val(sp, "after") : "")) ?? 0);
+  return {
+    font,
+    eastAsia,
+    size: size(normal),
+    lineSpacing: !lineRule || lineRule === "auto" ? Math.round((line / 240) * 100) / 100 : 1,
+    paraAfter: after / 20,
+    headings: [1, 2, 3, 4, 5, 6].map((n) => size(headingStyle(d, n) ?? normal)),
+  };
+}
+
+// The order of the children Word expects (it may refuse a file whose order is wrong).
+const ORDER: Record<string, string[]> = {
+  style: ["name", "aliases", "basedOn", "next", "link", "autoRedefine", "hidden", "uiPriority", "semiHidden", "unhideWhenUsed", "qFormat", "locked", "personal", "personalCompose", "personalReply", "rsid", "pPr", "rPr", "tblPr", "trPr", "tcPr", "tblStylePr"],
+  pPr: ["pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr", "suppressLineNumbers", "pBdr", "shd", "tabs", "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd", "snapToGrid", "spacing", "ind", "contextualSpacing", "mirrorIndents", "suppressOverlap", "jc", "textDirection", "textAlignment", "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr", "sectPr", "pPrChange"],
+  rPr: ["rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss", "imprint", "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing", "w", "kern", "position", "sz", "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath"],
+};
+
+/** `parent`'s child `name`, made where Word expects it when there is none. */
+function ensure(parent: Element, name: string): Element {
+  const have = kid(parent, name);
+  if (have) return have;
+  const order = ORDER[parent.localName] ?? [];
+  const at = order.indexOf(name);
+  const el = parent.ownerDocument.createElementNS(W, `w:${name}`);
+  const next = [...parent.children].find((c) => order.indexOf(c.localName) > at);
+  parent.insertBefore(el, next ?? null);
+  return el;
+}
+const set = (el: Element, name: string, v: string) => el.setAttributeNS(W, `w:${name}`, v);
+const unset = (el: Element, ...names: string[]) => {
+  for (const n of names) {
+    el.removeAttributeNS(W, n);
+    el.removeAttribute(`w:${n}`);
+  }
+};
+
+/** The template's styles with the parts of `look` that are given put in: Normal's fonts, size and
+ *  spacing, the headings' sizes. */
+export function patchStyles(xml: string, look: Partial<TextLook>): string {
+  if (!Object.values(look).some((v) => v !== undefined)) return xml;
+  const d = styleDoc(xml);
+  const normal = normalStyle(d);
+  const size = (style: Element, pt: number) => {
+    const rPr = ensure(style, "rPr");
+    set(ensure(rPr, "sz"), "val", String(Math.round(pt * 2)));
+    set(ensure(rPr, "szCs"), "val", String(Math.round(pt * 2)));
+  };
+  if (normal) {
+    if (look.font || look.eastAsia) {
+      const f = ensure(ensure(normal, "rPr"), "rFonts");
+      if (look.font) {
+        set(f, "ascii", look.font);
+        set(f, "hAnsi", look.font);
+        unset(f, "asciiTheme", "hAnsiTheme");
+      }
+      if (look.eastAsia) {
+        set(f, "eastAsia", look.eastAsia);
+        unset(f, "eastAsiaTheme");
+      }
+    }
+    if (look.size) size(normal, look.size);
+    if (look.lineSpacing || look.paraAfter !== undefined) {
+      const sp = ensure(ensure(normal, "pPr"), "spacing");
+      if (look.lineSpacing) {
+        set(sp, "line", String(Math.round(look.lineSpacing * 240)));
+        set(sp, "lineRule", "auto");
+      }
+      if (look.paraAfter !== undefined) {
+        set(sp, "after", String(Math.round(look.paraAfter * 20)));
+        unset(sp, "afterLines", "afterAutospacing");
+      }
+    }
+  }
+  look.headings?.forEach((pt, i) => {
+    const h = pt ? headingStyle(d, i + 1) : null;
+    if (h) size(h, pt);
+  });
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${new XMLSerializer().serializeToString(d.documentElement)}`;
 }

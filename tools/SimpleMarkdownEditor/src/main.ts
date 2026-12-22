@@ -11,7 +11,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { tags as t } from "@lezer/highlight";
 import { type MenuItem, contextMenu, livePreview, refreshWidgets, setHost } from "./livePreview";
-import { openWordSettings } from "./wordSettings";
+import { openWordExport } from "./wordSettings";
 import { hdlToolbar } from "./zoomBar";
 import { buildDocx, diagramsToImages, fitTables, pageTextWidth, wordStageVars } from "./wordExport";
 import { applyWidths, widthsAbove, writeWidths } from "./tableWidths";
@@ -839,7 +839,7 @@ async function exportHtml() {
   }
 }
 
-/** Export as Word: the reading view's content in a .docx, with the fonts and spacing of Settings. */
+/** Export as Word: the reading view's content in a .docx, with the template and fonts of its dialog. */
 async function exportDocx() {
   status("Exporting…");
   try {
@@ -1588,8 +1588,7 @@ const commands: Command[] = [
   { id: "about", name: "About SimpleMarkdownEditor (version)", run: () => void about(), anyTab: true },
   { id: "search", name: "Search in this note", keys: "Ctrl+F", run: () => (setMode("editing"), openSearchPanel(view)) },
   { id: "html", name: "Export as HTML…", run: () => void exportHtml() },
-  { id: "docx", name: "Export as Word (.docx)…", run: () => void exportDocx() },
-  { id: "word-settings", name: "Word export settings…", run: () => openWordSettings(status), anyTab: true },
+  { id: "docx", name: "Export as Word (.docx)…", run: () => openWordExport(status, () => void exportDocx()) },
   { id: "pdf", name: "Export to PDF / print", run: exportPdf },
 ];
 const cmd = (id: string) => commands.find((c) => c.id === id)!;
@@ -1813,7 +1812,7 @@ function setupChrome() {
   $("outline-close").addEventListener("click", () => setOutline(false));
   $("btn-mode").addEventListener("click", toggleMode);
   $("btn-more").addEventListener("click", (e) =>
-    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "formatbar", "number", "unnumber", "links", "other-links", "-", "reload", "source", "lines", "readable", "mono", "-", "save", "autosave", "open", "save-as", "html", "docx", "word-settings", "pdf", "-", "compare", "close", "-", "theme", "search", "-", "about"]),
+    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "formatbar", "number", "unnumber", "links", "other-links", "-", "reload", "source", "lines", "readable", "mono", "-", "save", "autosave", "open", "save-as", "html", "docx", "pdf", "-", "compare", "close", "-", "theme", "search", "-", "about"]),
   );
   // Click below the end of the note: put the cursor at the end, as Obsidian does.
   $("view-content").addEventListener("mousedown", (e) => {
