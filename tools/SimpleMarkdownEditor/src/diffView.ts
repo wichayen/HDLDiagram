@@ -175,7 +175,14 @@ export class DiffTab {
     const scroller = $("view-content");
     scroller.parentElement!.appendChild(this.nav);
     for (const el of [$("sizer"), scroller]) {
-      const o = new ResizeObserver(() => this.placeNav());
+      const o = new ResizeObserver(() => {
+        this.placeNav();
+        const w = $("sizer").clientWidth;
+        if (w !== this.levelWidth) {
+          this.levelWidth = w;
+          this.levelTables();
+        }
+      });
       o.observe(el);
       this.observers.push(o);
     }
@@ -212,6 +219,7 @@ export class DiffTab {
   private rebuild() {
     for (const v of this.views.values()) v.remove();
     this.views.clear();
+    this.levelRows = [];
     if (this.active) this.show(this.mode, this.split);
   }
 
@@ -237,6 +245,7 @@ export class DiffTab {
       else if (s) this.buildSourceSplit(el);
       else this.buildSource(el);
     }
+    this.levelTables();
     this.collect(el);
   }
 
@@ -298,8 +307,55 @@ export class DiffTab {
       }
       rows.push(row);
       el.appendChild(row);
+      if (r.tableRows) this.pairTables(row, r.tableRows);
     }
     this.foldUnchanged(el, rows, (r) => r.classList.contains("diff-change"), "block");
+  }
+
+  /** A changed table, old and new side by side: an empty row stands in for a row that is on one
+   *  side only, and each row is made as tall as its counterpart, so the rows stay level. */
+  private pairTables(row: HTMLElement, pairs: [number | null, number | null][]) {
+    const tables = [...row.children].map((c) => c.querySelector("table"));
+    const [left, right] = tables;
+    if (!left || !right) return;
+    const sides = [left, right].map((t) => [...t.rows]);
+    const lined: HTMLTableRowElement[][] = [[], []];
+    for (const pair of pairs) {
+      for (const s of [0, 1]) {
+        const n = pair[s];
+        let tr = n === null ? undefined : sides[s][n];
+        if (!tr) {
+          // Placed after the row before it on this side (or first in the body).
+          const t = tables[s]!;
+          tr = document.createElement("tr");
+          tr.className = "diff-spacer";
+          const td = document.createElement("td");
+          td.colSpan = Math.max(1, sides[s][0]?.cells.length ?? 1);
+          tr.appendChild(td);
+          const prev = lined[s][lined[s].length - 1];
+          if (prev && prev.parentElement?.tagName !== "THEAD") prev.after(tr);
+          else (t.tBodies[0] ?? t.createTBody()).prepend(tr);
+        }
+        lined[s].push(tr);
+      }
+    }
+    this.levelRows.push(lined);
+  }
+
+  /** Paired table rows made the same height (again when the page width changes). */
+  private levelRows: HTMLTableRowElement[][][] = [];
+  private levelWidth = -1;
+  private levelTables() {
+    for (const [l, r] of this.levelRows) for (const tr of [...l, ...r]) tr.style.height = "";
+    const heights = this.levelRows.map(([l, r]) => l.map((tr, i) => Math.max(tr.getBoundingClientRect().height, r[i].getBoundingClientRect().height)));
+    this.levelRows.forEach(([l, r], k) =>
+      l.forEach((tr, i) => {
+        const h = heights[k][i];
+        if (!h) return;
+        tr.style.height = `${h}px`;
+        r[i].style.height = `${h}px`;
+      }),
+    );
   }
 
   /** Folds runs of unchanged items (more than a little context around the changes) behind a bar

@@ -326,6 +326,9 @@ export interface SplitRow {
   op: 0 | 1 | 2 | 3;
   left?: string;
   right?: string;
+  /** For a changed block with a table on both sides: which table row on the left goes with
+   *  which on the right (header first), null where a row is only on one side. */
+  tableRows?: [number | null, number | null][];
 }
 
 /** The note in Markdown blocks: lines up to a blank line (a paragraph, a whole list or table),
@@ -373,13 +376,61 @@ export function splitRows(oldText: string, newText: string): SplitRow[] {
       const b = inss[p];
       if (whole(a) || whole(b)) rows.push({ op: 3, left: shown(a), right: shown(b) });
       else {
-        rows.push({ op: 3, left: sideText(a, b, 1), right: sideText(a, b, 2) });
+        const row: SplitRow = { op: 3, left: sideText(a, b, 1), right: sideText(a, b, 2) };
+        const pairs = tableRowPairs(a, b);
+        if (pairs) row.tableRows = pairs;
+        rows.push(row);
       }
     }
     for (const a of dels.slice(pairs)) rows.push({ op: 1, left: shown(a) });
     for (const b of inss.slice(pairs)) rows.push({ op: 2, right: shown(b) });
   }
   return rows;
+}
+
+/** For each line of a block, its table row number (header 0, then the body rows), or null for
+ *  a line that is not a table row (text around the table, the |---| rule). */
+function tableRowOf(lines: string[]): (number | null)[] {
+  const out: (number | null)[] = lines.map(() => null);
+  const rule = lines.findIndex((l, i) => i > 0 && TABLE_RULE.test(l) && lines[i - 1].includes("|"));
+  if (rule < 0) return out;
+  let n = 0;
+  out[rule - 1] = n++;
+  for (let i = rule + 1; i < lines.length && lines[i].trim() && lines[i].includes("|"); i++) out[i] = n++;
+  return out;
+}
+
+/** Table rows of the old and new block paired as the lines are (sideText pairs them the same
+ *  way); null when either block has no table. */
+function tableRowPairs(a: string, b: string): [number | null, number | null][] | null {
+  const la = splitLines(a);
+  const lb = splitLines(b);
+  const ra = tableRowOf(la);
+  const rb = tableRowOf(lb);
+  if (!ra.some((r) => r !== null) || !rb.some((r) => r !== null)) return null;
+  const out: [number | null, number | null][] = [];
+  const add = (i: number | null, j: number | null) => {
+    const x = i === null ? null : ra[i];
+    const y = j === null ? null : rb[j];
+    if (x !== null || y !== null) out.push([x, y]);
+  };
+  const ops = diff(la, lb);
+  let i = 0;
+  let j = 0;
+  for (let k = 0; k < ops.length; ) {
+    if (ops[k][0] === 0) {
+      add(i++, j++);
+      k++;
+      continue;
+    }
+    let dels = 0;
+    let inss = 0;
+    for (; k < ops.length && ops[k][0] !== 0; k++) ops[k][0] === 1 ? dels++ : inss++;
+    for (let p = 0; p < Math.max(dels, inss); p++) add(p < dels ? i + p : null, p < inss ? j + p : null);
+    i += dels;
+    j += inss;
+  }
+  return out;
 }
 
 /** One side of a changed block: lines compared first, then the words of the changed lines. */
