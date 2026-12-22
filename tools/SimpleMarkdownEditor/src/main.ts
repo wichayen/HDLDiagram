@@ -646,11 +646,12 @@ let previous: { kind: string; html: string }[] | null = null;
 
 /** Table widths and link targets on rendered Markdown (reading view and HTML export). */
 function finishRendered(el: HTMLElement) {
-  // Column widths stored above tables (<!-- col-widths: ... -->); wide tables scroll sideways.
-  for (const t of el.querySelectorAll<HTMLTableElement>("table[data-line]")) {
-    const stored = widthsAbove(view.state.doc, +t.dataset.line! + 1);
-    if (!stored) continue;
-    applyWidths(t, stored.widths);
+  // Column widths stored above tables (<!-- col-widths: ... -->). Every table scrolls sideways in
+  // a box of its own: wider than the note, it would otherwise be cut off with no way to see the rest.
+  for (const t of el.querySelectorAll<HTMLTableElement>("table")) {
+    if (t.closest(".wt-scroll")) continue;
+    const stored = t.dataset.line ? widthsAbove(view.state.doc, +t.dataset.line + 1) : null;
+    if (stored) applyWidths(t, stored.widths);
     const wrap = document.createElement("div");
     wrap.className = "wt-scroll";
     t.replaceWith(wrap);
