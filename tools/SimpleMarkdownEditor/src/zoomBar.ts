@@ -1,6 +1,6 @@
 // Toolbar of an hdldiagram block, as in the Obsidian plugin (src/zoom.ts there): Edit, −,
 // percentage (click = 100%), +, fit to width. Shown on hover, bottom left.
-// Default zoom: the CSS variable --hdl-zoom ("fit" or a percentage), else 100%.
+// Default zoom: the CSS variable --hdl-zoom ("fit" or a percentage; app.css sets fit), else 100%.
 // The zoom of each diagram is kept while the note is edited (blocks are redrawn on every change).
 
 import { editButton } from "./livePreview";

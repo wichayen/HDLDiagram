@@ -586,8 +586,9 @@ body.wt-resizing, body.wt-resizing * { cursor: col-resize !important; user-selec
 .cm-lp-block.diagram { margin: 0; }
 .diagram svg { max-width: 100%; height: auto; }
 /* hdldiagram: the drawing scrolls in its own box; the toolbar (src/zoomBar.ts, as in the
-   plugin) sits over its bottom left corner, shown on hover. Default zoom: --hdl-zoom or 100%. */
-.diagram.hdldiagram { overflow: visible; }
+   plugin) sits over its bottom left corner, shown on hover. Here diagrams start fitted to the
+   note's width (the plugin starts at 100%); set --hdl-zoom (a percentage) to change it. */
+.diagram.hdldiagram { overflow: visible; --hdl-zoom: fit; }
 .hdl-canvas { overflow-x: auto; padding: 4px 0; }
 .diagram svg.hdl-zoomed { max-width: none; height: auto; }
 .hdl-toolbar {
