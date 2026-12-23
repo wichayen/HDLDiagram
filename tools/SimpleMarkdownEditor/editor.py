@@ -194,43 +194,92 @@ class Inbox:
     as soon as there is something, or after a while with nothing (a long poll), so a file sent
     by another start of the program opens at once, even in a window the browser has slowed.
     Items are numbered and kept a while: the page asks for those after the last it has seen, so
-    a request left over from before a reload cannot take them away from the page."""
+    a request left over from before a reload cannot take them away from the page.
+
+    Several windows may be open, each with an id of its own. An item for one window ("to": a
+    tab moved there) goes to it only; any other goes to the first window that takes it, and to
+    that window only after that."""
 
     cond = threading.Condition()
     items: list[dict] = []
     seq = 0
     boot = os.urandom(8).hex()  # this run: numbers from an earlier run mean nothing
-    waiting = 0
-    last = 0.0  # when the page last asked
-    gone = False  # the window said it was closing
-    title = ""  # the page's title (its window's), to bring that window to the front
+    windows: dict[str, dict] = {}  # id -> {"waiting": n, "last": time asked, "gone": closing, "title": its title}
 
     @classmethod
-    def put(cls, items: list[dict]) -> None:
+    def put(cls, items: list[dict], to: str | None = None) -> int:
         with cls.cond:
             for item in items:
                 cls.seq += 1
-                cls.items.append({**item, "seq": cls.seq})
+                cls.items.append({**item, "seq": cls.seq, "to": to})
             del cls.items[:-20]
             cls.cond.notify_all()
+            return cls.seq
 
     @classmethod
-    def take(cls, after: int, wait: bool, title: str) -> list[dict]:
+    def taken_by(cls, seq: int, timeout: float = 2.0) -> str:
+        """The title of the window that took item `seq` (waiting a little for one to), or "". The
+        title it has with the file open: it asks again at once, with that title."""
+        end = time.monotonic() + timeout
         with cls.cond:
-            cls.gone = False
-            cls.title = title or cls.title
-            if wait and not any(i["seq"] > after for i in cls.items):
-                cls.waiting += 1
+            win = None
+            while win is None:
+                item = next((i for i in cls.items if i["seq"] == seq), None)
+                if item is None:
+                    return ""
+                win = item["to"]
+                if win is None:
+                    if time.monotonic() >= end:
+                        return ""
+                    cls.cond.wait(end - time.monotonic())
+            w = cls.windows.get(win, {})
+            asks, end = w.get("asks", 0), time.monotonic() + 1.5
+            while w.get("asks", 0) == asks and time.monotonic() < end:
+                cls.cond.wait(end - time.monotonic())
+            return w.get("title", "")
+
+    @classmethod
+    def _for(cls, win: str, after: int) -> list[dict]:
+        return [i for i in cls.items if i["seq"] > after and (i["to"] or win) == win]
+
+    @classmethod
+    def take(cls, after: int, wait: bool, title: str, win: str) -> list[dict]:
+        with cls.cond:
+            w = cls.windows.setdefault(win, {"waiting": 0, "last": 0.0, "gone": False, "title": "", "asks": 0})
+            w["gone"] = False
+            w["title"] = title or w["title"]
+            w["asks"] += 1
+            cls.cond.notify_all()  # for taken_by
+            if wait and not cls._for(win, after):
+                w["waiting"] += 1
                 cls.cond.wait(25)
-                cls.waiting -= 1
-            cls.last = time.monotonic()
-            return [i for i in cls.items if i["seq"] > after]
+                w["waiting"] -= 1
+            w["last"] = time.monotonic()
+            out = cls._for(win, after)
+            for i in out:
+                i["to"] = win  # taken: this window's from now on
+            if out:
+                cls.cond.notify_all()  # for taken_by
+            return [{k: v for k, v in i.items() if k != "to"} for i in out]
+
+    @classmethod
+    def _live(cls, skip: str | None = None) -> bool:
+        now = time.monotonic()
+        return any(not w["gone"] and (w["waiting"] > 0 or now - w["last"] < 5) for k, w in cls.windows.items() if k != skip)
 
     @classmethod
     def live(cls) -> bool:
         """A page is open and asking, so what is put now reaches it."""
         with cls.cond:
-            return not cls.gone and (cls.waiting > 0 or time.monotonic() - cls.last < 5)
+            return cls._live()
+
+    @classmethod
+    def bye(cls, win: str) -> bool:
+        """A window is closing. True when no other is open."""
+        with cls.cond:
+            if win in cls.windows:
+                cls.windows[win]["gone"] = True
+            return not cls._live(skip=win)
 
 
 # --------------------------------------------------------------------------- HTTP
@@ -298,9 +347,10 @@ class Handler(BaseHTTPRequestHandler):
         if self._host_ok() and urlparse(self.path).path == "/api/bye":
             # The window is closing (sendBeacon, which cannot add headers). It only shortens
             # the idle wait: a page that is still open pings again and keeps the server.
-            Handler.last_seen = min(Handler.last_seen, time.monotonic() - IDLE_EXIT + 8)
-            with Inbox.cond:
-                Inbox.gone = True
+            length = int(self.headers.get("Content-Length") or 0)
+            win = self.rfile.read(min(length, 64)).decode("utf-8", "replace") if length else ""
+            if Inbox.bye(win):  # the last window: the server may stop soon
+                Handler.last_seen = min(Handler.last_seen, time.monotonic() - IDLE_EXIT + 8)
             return self._send(HTTPStatus.NO_CONTENT, b"", "text/plain")
         if not self._host_ok() or self.headers.get(API_HEADER) != "1":
             return self._send(HTTPStatus.FORBIDDEN, b"Forbidden", "text/plain")
@@ -315,14 +365,22 @@ class Handler(BaseHTTPRequestHandler):
             here = str(doc.parent) if doc else ""
             if path == "/api/inbox":
                 after = int(req.get("after") or 0) if req.get("boot") == Inbox.boot else 0
-                return self._json({"boot": Inbox.boot, "items": Inbox.take(after, bool(req.get("wait")), str(req.get("title") or ""))})
+                return self._json({"boot": Inbox.boot, "items": Inbox.take(after, bool(req.get("wait")), str(req.get("title") or ""), str(req.get("window") or ""))})
+            if path == "/api/to-window":
+                # A tab moved to a new window: kept for that window, which asks for it as it opens.
+                move = req.get("move")
+                if not isinstance(move, dict) or not req.get("to"):
+                    return self._json({"error": "Nothing to move"})
+                Inbox.put([{"move": move}], str(req["to"]))
+                return self._json({"ok": True})
             if path == "/api/forward":
                 # Another start of the program hands over its files (see the exe's Forward).
                 if not Inbox.live():
                     return self._json({"ok": False})
                 d = req.get("diff")
-                Inbox.put([diff_item(d["old"], d["new"], d.get("names"))] if d else [file_item(str(p)) for p in req.get("files") or []])
-                return self._json({"ok": True, "app": "SimpleMarkdownEditor", "title": Inbox.title})
+                seq = Inbox.put([diff_item(d["old"], d["new"], d.get("names"))] if d else [file_item(str(p)) for p in req.get("files") or []])
+                # The window it opens in, to bring to the front.
+                return self._json({"ok": True, "app": "SimpleMarkdownEditor", "title": Inbox.taken_by(seq)})
             if path == "/api/read":
                 return self._json(open_doc(doc)) if doc else self._json({"error": "No file"})
             if path == "/api/open":

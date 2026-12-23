@@ -381,7 +381,9 @@ interface CompareTab {
   sources: [NoteTab, NoteTab] | null;
 }
 type Tab = NoteTab | CompareTab;
-type InboxItem = { seq: number; file?: DiskFile; diff?: DiffDoc; error?: string };
+/** A note tab moved here from another window, as it was there (unsaved changes too). */
+type MovedTab = { path: string | null; name: string; text: string; saved: string; mtime: string | null; dir: number | null };
+type InboxItem = { seq: number; file?: DiskFile; diff?: DiffDoc; move?: MovedTab; error?: string };
 
 const tabs: Tab[] = [];
 let active: Tab | null = null;
@@ -538,6 +540,32 @@ async function closeTab(tab: Tab) {
   }
 }
 
+/** Moves a note tab to a window of its own, as it is (unsaved changes go with it). */
+async function toNewWindow(tab: NoteTab) {
+  const id = Math.random().toString(36).slice(2, 12);
+  const d = tab.doc;
+  try {
+    await api("/api/to-window", { to: id, move: { path: d.path, name: d.name, text: noteText(tab), saved: d.saved, mtime: d.mtime, dir: d.dir } });
+  } catch (e) {
+    status(`Could not move the tab: ${(e as Error).message}`, true);
+    return;
+  }
+  // noopener: the new window starts with nothing of this one's (its tabs, its inbox place).
+  window.open(`${location.pathname}?w=${id}`, "_blank", "popup,noopener,width=1280,height=900");
+  // The tab now lives there: gone from here without asking (nothing is lost). An untitled note's
+  // draft stays, for the new window.
+  const only = tabs.length === 1;
+  if (tab === active) {
+    const i = tabs.indexOf(tab);
+    await activate(tabs[i + 1] ?? tabs[i - 1] ?? openNoteTab({ text: "" }));
+  }
+  removeTab(tab);
+  for (const t of tabs) if (t.kind === "diff" && t.sources?.includes(tab)) t.sources = null;
+  // Its only tab: the window closes, if the browser lets a page close it (a window opened by "Open
+  // in new window" yes; the first one not, and it keeps a new note).
+  if (only) window.close();
+}
+
 async function closeOthers(keep: Tab) {
   for (const t of [...tabs]) if (t !== keep) await closeTab(t);
 }
@@ -582,13 +610,33 @@ async function openNote() {
 
 /** Files and comparisons sent by the server: given on the command line, or by a later start. */
 async function receive(item: InboxItem) {
-  if (item.file) await showFile(item.file);
+  if (item.move) {
+    const m = item.move;
+    const tab = openNoteTab({ path: m.path, name: m.name, text: m.text, mtime: m.mtime, dir: m.dir });
+    tab.doc.saved = m.saved; // unsaved changes stay unsaved
+    const blank = active?.kind === "note" && !doc.path && !text() ? active : null;
+    // The same file open here already (from the disk): the moved tab, with its edits, takes its place.
+    const same = m.path ? tabs.find((t): t is NoteTab => t.kind === "note" && t !== tab && samePath(t.doc.path, m.path)) : undefined;
+    await activate(tab);
+    if (blank) removeTab(blank);
+    if (same) removeTab(same);
+  } else if (item.file) await showFile(item.file);
   else if (item.diff) {
     const tab: CompareTab = { kind: "diff", diff: new DiffTab(item.diff, diffDeps()), scroll: 0, el: tabHeader(), sources: null };
     addTab(tab);
     await activate(tab);
   } else if (item.error) status(item.error, true);
 }
+
+/** This window's id, for the server's inbox (several windows may be open). A window opened by
+ *  "Open in new window" is given its id in its address. Kept over a reload. */
+const windowId = (() => {
+  const given = new URLSearchParams(location.search).get("w");
+  const id = given ?? sessionStorage.getItem("md-window") ?? Math.random().toString(36).slice(2, 12);
+  sessionStorage.setItem("md-window", id);
+  if (given) window.history.replaceState(null, "", location.pathname);
+  return id;
+})();
 
 /** The last item taken from the server's inbox, and the server run it is from (kept over a
  *  reload, which must not open them again). */
@@ -597,7 +645,7 @@ let boot = sessionStorage.getItem("md-boot") ?? "";
 
 /** What the server has for this window: files and diffs given at start, or by a later start. */
 async function takeInbox(wait: boolean) {
-  const r = await api<{ boot: string; items: InboxItem[] }>("/api/inbox", { after: seen, boot, wait, title: document.title });
+  const r = await api<{ boot: string; items: InboxItem[] }>("/api/inbox", { after: seen, boot, wait, title: document.title, window: windowId });
   if (r.boot !== boot) {
     boot = r.boot; // a new run of the server numbers from 1 again
     seen = 0;
@@ -697,6 +745,7 @@ function tabMenu(tab: Tab, e: MouseEvent) {
   const items: MenuItem[] = [];
   const me = active;
   if (tab.kind === "note" && me?.kind === "note" && tab !== me) items.push({ title: `Compare "${tabTitle(me)}" with this`, run: () => void compareTabs(me, tab) }, "-");
+  if (tab.kind === "note") items.push({ title: "Open in new window", run: () => void toNewWindow(tab) }, "-");
   items.push({ title: "Close", run: () => void closeTab(tab) }, { title: "Close other tabs", run: () => void closeOthers(tab) });
   contextMenu(e.clientX, e.clientY, items);
 }
@@ -2113,7 +2162,7 @@ function keepAlive() {
   const ping = () => void api("/api/ping").catch(() => undefined);
   ping();
   window.setInterval(ping, 15000);
-  window.addEventListener("pagehide", () => navigator.sendBeacon("/api/bye"));
+  window.addEventListener("pagehide", () => navigator.sendBeacon("/api/bye", windowId));
 }
 
 async function start() {

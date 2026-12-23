@@ -48,8 +48,13 @@ tab, or a double-click on the empty tab bar) and Open (`Ctrl+O`, several files a
 a file that is open already goes to its tab. `Ctrl+Tab` / `Ctrl+Shift+Tab` (or `Ctrl+PageDown` /
 `Ctrl+PageUp`) move between tabs, `Ctrl+W`, the **×** or a middle click closes one (asking first
 if it has unsaved changes). Each tab keeps its cursor, scroll and undo history. Right-click a tab:
-**Compare** with the active note, **Close**, **Close other tabs**. Reloading the page (`F5`) opens
-the same files again.
+**Compare** with the active note, **Open in new window**, **Close**, **Close other tabs**.
+Reloading the page (`F5`) opens the same files again.
+
+**Open in new window** moves a note's tab to a window of its own, as it is: unsaved changes go
+with it (and are still unsaved there). Its window closes when that was its only tab. Each window
+has its own tabs; a file sent by a later start of the program (or `--diff`) opens in one of them,
+which comes to the front, and the program keeps running until the last window is closed.
 
 **Compare with another tab** (the ribbon button, the **⋮** menu or the palette) shows the active
 note against another open note, in a tab of its own, the same view as for git below. The active

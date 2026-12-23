@@ -65,16 +65,24 @@ static class App
     // the program sends opens at once, even in a window the browser has slowed down. Items are
     // numbered and kept a while: the page asks for those after the last it has seen, so a request
     // left over from before a reload cannot take them away from the page.
+    // Several windows may be open, each with an id of its own. An item for one window ("to": a tab
+    // moved there) goes to it only; any other goes to the first window that takes it, and to that
+    // window only after that.
     static readonly object InboxLock = new object();
     /// <summary>Files written by Export, which /api/reveal may open or show in their folder.</summary>
     static readonly HashSet<string> Exported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     static readonly List<Dictionary<string, object>> Inbox = new List<Dictionary<string, object>>();
     static long inboxSeq;
     static readonly string Boot = Guid.NewGuid().ToString("N"); // this run: numbers from an earlier run mean nothing
-    static int inboxWaiting;
-    static DateTime inboxLast = DateTime.MinValue; // when the page last asked
-    static bool pageGone; // the window said it was closing
-    static string pageTitle = ""; // the page's (and its window's) title
+    sealed class Win
+    {
+        public int Waiting;
+        public DateTime Last = DateTime.MinValue; // when it last asked
+        public bool Gone; // it said it was closing
+        public string Title = ""; // its title, to bring it to the front
+        public long Asks; // how many times it has asked
+    }
+    static readonly Dictionary<string, Win> Windows = new Dictionary<string, Win>();
 
     // Where the running program writes its port, for the next start to find it.
     static readonly string PortFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "SimpleMarkdownEditor.port");
@@ -376,9 +384,17 @@ static class App
         {
             // The window is closing (sendBeacon, which cannot add headers). It only shortens the
             // idle wait: a page that is still open pings again and keeps the program running.
+            // Its body is the window's id. Only the last window closing lets the program stop soon.
+            string win = Utf8.GetString(req.Body, 0, Math.Min(req.Body.Length, 64));
+            bool last;
+            lock (InboxLock)
+            {
+                Win w;
+                if (Windows.TryGetValue(win, out w)) w.Gone = true;
+                last = !AnyLive(win);
+            }
             long soon = DateTime.UtcNow.AddSeconds(8 - IdleExitSeconds).Ticks;
-            if (soon < Interlocked.Read(ref lastSeen)) Interlocked.Exchange(ref lastSeen, soon);
-            lock (InboxLock) pageGone = true;
+            if (last && soon < Interlocked.Read(ref lastSeen)) Interlocked.Exchange(ref lastSeen, soon);
             return new Reply { Status = 204 };
         }
         string api;
@@ -442,7 +458,16 @@ static class App
         if (path == "/api/inbox")
         {
             long after = Convert.ToString(Get(req, "boot")) == Boot ? Convert.ToInt64(Get(req, "after") ?? 0) : 0;
-            return Json(Obj("boot", Boot, "items", TakeInbox(after, Truthy(Get(req, "wait")), Convert.ToString(Get(req, "title") ?? ""))));
+            return Json(Obj("boot", Boot, "items", TakeInbox(after, Truthy(Get(req, "wait")), Convert.ToString(Get(req, "title") ?? ""), Convert.ToString(Get(req, "window") ?? ""))));
+        }
+        if (path == "/api/to-window")
+        {
+            // A tab moved to a new window: kept for that window, which asks for it as it opens.
+            var move = Get(req, "move") as Dictionary<string, object>;
+            string to = Convert.ToString(Get(req, "to") ?? "");
+            if (move == null || to == "") return Json(Obj("error", "Nothing to move"));
+            PutInbox(new List<Dictionary<string, object>> { Obj("move", move) }, to);
+            return Json(Obj("ok", true));
         }
         if (path == "/api/forward")
         {
@@ -456,10 +481,9 @@ static class App
                     names != null && names.Length == 2 ? Convert.ToString(names[0]) : null, names != null && names.Length == 2 ? Convert.ToString(names[1]) : null));
             var list = Get(req, "files") as object[];
             if (list != null) foreach (object f in list) items.Add(FileItem(Convert.ToString(f)));
-            string title;
-            lock (InboxLock) title = pageTitle;
-            PutInbox(items);
-            return Json(Obj("ok", true, "app", "SimpleMarkdownEditor", "title", title));
+            long seq = PutInbox(items);
+            // The window it opens in, to bring to the front.
+            return Json(Obj("ok", true, "app", "SimpleMarkdownEditor", "title", TakenBy(seq)));
         }
         lock (Gate)
         {
@@ -530,41 +554,101 @@ static class App
 
     // ------------------------------------------------------------------ inbox
 
-    static void PutInbox(List<Dictionary<string, object>> items)
+    static long PutInbox(List<Dictionary<string, object>> items, string to = null)
     {
         lock (InboxLock)
         {
             foreach (var item in items)
             {
                 item["seq"] = ++inboxSeq;
+                item["to"] = to;
                 Inbox.Add(item);
             }
             if (Inbox.Count > 20) Inbox.RemoveRange(0, Inbox.Count - 20);
             Monitor.PulseAll(InboxLock);
+            return inboxSeq;
         }
     }
 
-    static List<object> TakeInbox(long after, bool wait, string title)
+    /// <summary>The title of the window that took item `seq` (waiting a little for one to), or "".
+    /// The title it has with the file open: it asks again at once, with that title.</summary>
+    static string TakenBy(long seq)
+    {
+        DateTime end = DateTime.UtcNow.AddSeconds(2);
+        lock (InboxLock)
+        {
+            string to = null;
+            while (to == null)
+            {
+                var item = Inbox.Find(i => (long)i["seq"] == seq);
+                if (item == null) return "";
+                to = (string)item["to"];
+                if (to != null) break;
+                int left = (int)(end - DateTime.UtcNow).TotalMilliseconds;
+                if (left <= 0) return "";
+                Monitor.Wait(InboxLock, left);
+            }
+            Win w;
+            if (!Windows.TryGetValue(to, out w)) return "";
+            long asks = w.Asks;
+            DateTime until = DateTime.UtcNow.AddSeconds(1.5);
+            while (w.Asks == asks)
+            {
+                int left = (int)(until - DateTime.UtcNow).TotalMilliseconds;
+                if (left <= 0) break;
+                Monitor.Wait(InboxLock, left);
+            }
+            return w.Title;
+        }
+    }
+
+    /// <summary>The items after `after` for this window: its own, and those no window has taken.</summary>
+    static List<Dictionary<string, object>> InboxFor(string win, long after)
+    {
+        return Inbox.FindAll(i => (long)i["seq"] > after && ((string)i["to"] ?? win) == win);
+    }
+
+    static List<object> TakeInbox(long after, bool wait, string title, string win)
     {
         lock (InboxLock)
         {
-            pageGone = false;
-            if (title != "") pageTitle = title;
-            if (wait && !Inbox.Exists(i => (long)i["seq"] > after))
+            Win w;
+            if (!Windows.TryGetValue(win, out w)) Windows[win] = w = new Win();
+            w.Gone = false;
+            if (title != "") w.Title = title;
+            w.Asks++;
+            Monitor.PulseAll(InboxLock); // for TakenBy
+            if (wait && InboxFor(win, after).Count == 0)
             {
-                inboxWaiting++;
+                w.Waiting++;
                 Monitor.Wait(InboxLock, 25000);
-                inboxWaiting--;
+                w.Waiting--;
             }
-            inboxLast = DateTime.UtcNow;
-            return Inbox.FindAll(i => (long)i["seq"] > after).ConvertAll(i => (object)i);
+            w.Last = DateTime.UtcNow;
+            var taken = InboxFor(win, after).ConvertAll(i =>
+            {
+                i["to"] = win; // taken: this window's from now on
+                var copy = new Dictionary<string, object>(i);
+                copy.Remove("to");
+                return (object)copy;
+            });
+            if (taken.Count > 0) Monitor.PulseAll(InboxLock); // for TakenBy
+            return taken;
         }
+    }
+
+    /// <summary>A window (other than `skip`) is open and asking. Call with InboxLock held.</summary>
+    static bool AnyLive(string skip = null)
+    {
+        foreach (var kv in Windows)
+            if (kv.Key != skip && !kv.Value.Gone && (kv.Value.Waiting > 0 || (DateTime.UtcNow - kv.Value.Last).TotalSeconds < 5)) return true;
+        return false;
     }
 
     /// <summary>A page is open and asking, so what is put in the inbox now reaches it.</summary>
     static bool PageLive()
     {
-        lock (InboxLock) return !pageGone && (inboxWaiting > 0 || (DateTime.UtcNow - inboxLast).TotalSeconds < 5);
+        lock (InboxLock) return AnyLive();
     }
 
     static Dictionary<string, object> FileItem(string path)
