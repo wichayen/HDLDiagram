@@ -10,7 +10,7 @@ import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetTy
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { SyntaxNodeRef } from "@lezer/common";
 import type { HdlReply } from "./globals";
-import { MIN_WIDTH, applyWidths, fitWidths, parseWidths, widthsAbove, writeWidths } from "./tableWidths";
+import { MIN_WIDTH, alignAbove, applyCenter, applyWidths, fitWidths, isAlignLine, parseWidths, widthsAbove, writeCenter, writeWidths } from "./tableWidths";
 import { escapeCell, readTable, rowCount, rowOf, setCellChange, tableOps, unescapeCell } from "./tableEdit";
 import { redo, undo } from "@codemirror/commands";
 import { blockIdOf, linkFound } from "./links";
@@ -281,7 +281,7 @@ export function contextMenu(x: number, y: number, items: MenuItem[]) {
 function headerLineOf(view: EditorView, dom: HTMLElement): number {
   const doc = view.state.doc;
   let n = doc.lineAt(view.posAtDOM(dom)).number;
-  while (n < doc.lines && (parseWidths(doc.line(n).text) || doc.line(n).text.trim() === "")) n++;
+  while (n < doc.lines && (parseWidths(doc.line(n).text) || isAlignLine(doc.line(n).text) || doc.line(n).text.trim() === "")) n++;
   return n;
 }
 
@@ -306,11 +306,11 @@ const tableState = (dom: Element): TableState | undefined => (dom as unknown as 
  * Every change goes into the note at once, as one undo step per typing pause.
  */
 class TableWidget extends WidgetType {
-  constructor(readonly src: string, readonly widths: number[] | null) {
+  constructor(readonly src: string, readonly widths: number[] | null, readonly center = false) {
     super();
   }
   eq(o: TableWidget) {
-    return o.src === this.src && String(o.widths) === String(this.widths);
+    return o.src === this.src && String(o.widths) === String(this.widths) && o.center === this.center;
   }
   /** While a cell is being edited the drawn table stays (so typing keeps the focus). */
   updateDOM(dom: HTMLElement): boolean {
@@ -341,6 +341,7 @@ class TableWidget extends WidgetType {
       const t = table();
       if (t) {
         applyWidths(t, st.widget.widths);
+        applyCenter(t, st.widget.center);
         this.handles(view, dom, inner, t, () => st.widget.widths);
       }
     };
@@ -520,6 +521,7 @@ class TableWidget extends WidgetType {
           items.push({ title: `Align column ${a}${t.aligns[c] === a ? "  ✓" : ""}`, run: op(() => tableOps.align(view, t, c, t.aligns[c] === a ? null : a)) });
         }
       }
+      items.push({ title: st.widget.center ? "Align table left" : "Align table center", run: op(() => writeCenter(view, headerLineOf(view, dom), !st.widget.center)) });
       if (st.widget.widths) items.push({ title: "Reset column widths", run: op(() => writeWidths(view, headerLineOf(view, dom), null)) });
       items.push({
         title: "Edit table source",
@@ -719,13 +721,16 @@ function buildBlocks(state: EditorState): DecorationSet {
       if (n.name === "Table") {
         // Its widths comment (and the blank line under it) is part of the drawn table; while the
         // table's source is shown, the comment is shown too (faint), so the widths can be typed.
-        const stored = widthsAbove(state.doc, state.doc.lineAt(n.from).number);
-        const start = stored ? stored.from : from;
+        const header = state.doc.lineAt(n.from).number;
+        const stored = widthsAbove(state.doc, header);
+        const center = alignAbove(state.doc, header);
+        const start = center ? center.from : stored ? stored.from : from;
         if (!touches(state, start, to)) {
           const src = state.doc.sliceString(from, to);
-          out.push(Decoration.replace({ widget: new TableWidget(src, stored?.widths ?? null), block: true }).range(start, to));
-        } else if (stored) {
-          out.push(Decoration.line({ class: "cm-lp-widths" }).range(stored.from));
+          out.push(Decoration.replace({ widget: new TableWidget(src, stored?.widths ?? null, !!center), block: true }).range(start, to));
+        } else {
+          if (center) out.push(Decoration.line({ class: "cm-lp-widths" }).range(center.from));
+          if (stored) out.push(Decoration.line({ class: "cm-lp-widths" }).range(stored.from));
         }
         return false;
       }

@@ -8,6 +8,14 @@
 //
 // One width in px per column, in an HTML comment directly above the table's header (a blank line
 // between is allowed, and written). Other Markdown viewers ignore the comment.
+//
+// A centered table has a line of its own above that (or above the table, when it has no widths):
+//
+//   <!-- table-align: center -->
+//   <!-- col-widths: 166 156 378 -->
+//
+// Not in the col-widths comment itself: Cult Wide Tables reads only numbers there, and would drop
+// the widths.
 import { Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { isolateHistory } from "@codemirror/commands";
@@ -26,6 +34,51 @@ export function parseWidths(line: string): number[] | null {
     .filter((n) => Number.isFinite(n) && n > 0)
     .map(Math.round);
   return ws.length ? ws : null;
+}
+
+const ALIGN = /^\s*<!--\s*table-align:\s*center\s*-->\s*$/i;
+export const isAlignLine = (line: string) => ALIGN.test(line);
+
+/** The `<!-- table-align: center -->` line of the table whose header is line `header`: its start,
+ *  and the start of the line after it (null: the table is not centered). */
+export function alignAbove(doc: Text, header: number): { from: number; to: number } | null {
+  if (header < 2 || header > doc.lines) return null;
+  let n = header - 1;
+  const blank = (k: number) => k >= 1 && doc.line(k).text.trim() === "";
+  if (blank(n)) n--;
+  if (n >= 1 && parseWidths(doc.line(n).text)) {
+    n--;
+    if (blank(n)) n--;
+  }
+  if (n < 1 || !ALIGN.test(doc.line(n).text)) return null;
+  const line = doc.line(n);
+  return { from: line.from, to: n < doc.lines ? doc.line(n + 1).from : line.to };
+}
+
+/** Centers the table whose header is line `header`, or (on false) not. One undo step. */
+export function writeCenter(view: EditorView, header: number, on: boolean) {
+  const doc = view.state.doc;
+  const old = alignAbove(doc, header);
+  if (on === !!old) return;
+  let change: { from: number; to?: number; insert: string };
+  if (old) {
+    // The line, and the blank line written under it when there were no widths.
+    const next = doc.lineAt(old.to);
+    const to = old.to < doc.length && next.text.trim() === "" && next.number < header ? Math.min(doc.length, next.to + 1) : old.to;
+    change = { from: old.from, to, insert: "" };
+  } else {
+    const widths = widthsAbove(doc, header);
+    const at = doc.lineAt(widths ? widths.from : doc.line(header).from);
+    const indent = at.text.match(/^\s*/)![0];
+    change = { from: at.from, insert: `${indent}<!-- table-align: center -->\n${widths ? "" : "\n"}` };
+  }
+  view.dispatch({ changes: change, annotations: isolateHistory.of("full"), userEvent: "input.table-align" });
+}
+
+/** Centers a rendered table (the screen and Word read align="center"). */
+export function applyCenter(table: HTMLTableElement, on: boolean) {
+  if (on) table.setAttribute("align", "center");
+  else table.removeAttribute("align");
 }
 
 export const formatWidths = (ws: number[]) => `<!-- col-widths: ${ws.map((w) => Math.round(w)).join(" ")} -->`;

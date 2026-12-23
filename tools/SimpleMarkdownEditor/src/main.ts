@@ -14,7 +14,7 @@ import { type MenuItem, contextMenu, livePreview, refreshWidgets, setHost } from
 import { openWordExport } from "./wordSettings";
 import { hdlToolbar } from "./zoomBar";
 import { buildDocx, diagramsToImages, fitTables, pageTextWidth, wordStageVars } from "./wordExport";
-import { applyWidths, widthsAbove, writeWidths } from "./tableWidths";
+import { alignAbove, applyCenter, applyWidths, widthsAbove, writeWidths } from "./tableWidths";
 import { make, setHtml } from "./dom";
 import {
   InlineKind,
@@ -723,6 +723,7 @@ function finishRendered(el: HTMLElement) {
     if (t.closest(".wt-scroll")) continue;
     const stored = t.dataset.line ? widthsAbove(view.state.doc, +t.dataset.line + 1) : null;
     if (stored) applyWidths(t, stored.widths);
+    if (t.dataset.line) applyCenter(t, !!alignAbove(view.state.doc, +t.dataset.line + 1));
     const wrap = document.createElement("div");
     wrap.className = "wt-scroll";
     t.replaceWith(wrap);

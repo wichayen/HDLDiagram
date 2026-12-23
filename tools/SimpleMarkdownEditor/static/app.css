@@ -534,15 +534,17 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .wt-inner { position: relative; }
 /* An empty table cell keeps a line's height (a new table's empty row stays clickable). */
 .markdown-rendered td:empty::after { content: "\00a0"; }
-/* The <!-- col-widths: ... --> line above a table, while the table's source is shown. */
 .cm-line.cm-lp-center { text-align: center; }
 .cm-line.cm-lp-center-tag { color: var(--text-faint); font-family: var(--font-monospace); font-size: 0.85em; }
+/* The <!-- col-widths: ... --> (and table-align) line above a table, while its source is shown. */
 .cm-line.cm-lp-widths { color: var(--text-faint); font-family: var(--font-monospace); font-size: 0.85em; }
 .wt-inner.wt-has-sized { width: max-content; min-width: 100%; }
 table.wt-sized { table-layout: fixed; max-width: none; }
 table.wt-sized :is(th, td) { overflow-wrap: anywhere; }
 .wt-scroll { overflow-x: auto; margin: 0 0 1em; }
 .wt-scroll > table { margin: 0; }
+/* <!-- table-align: center --> */
+:is(.wt-scroll, .wt-inner) > table[align="center"] { margin-left: auto; margin-right: auto; }
 .wt-handles { position: absolute; left: 0; width: 0; z-index: 3; }
 .wt-handle { position: absolute; top: 0; bottom: 0; width: 9px; margin-left: -5px; cursor: col-resize; }
 .wt-handle::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3.5px; width: 2px; border-radius: 1px; }

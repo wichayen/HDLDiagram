@@ -169,6 +169,7 @@ blockquote { margin: 0 0 ${after}px 0; padding-left: 12px; border-left: 3px soli
 .callout-title { font-weight: bold; }
 mark { background: #fff3a3; }
 table { border-collapse: collapse; table-layout: fixed; margin: 0 0 ${after}px 0; }
+table[align="center"] { margin-left: auto; margin-right: auto; }
 th, td { border: 1px solid #bfbfbf; padding: 3px 6px; vertical-align: top; ${template ? "" : "line-height: 1.2;"} }
 th { background: #f2f2f2; font-weight: bold; }
 hr { border: 0; border-top: 1px solid #bfbfbf; }
