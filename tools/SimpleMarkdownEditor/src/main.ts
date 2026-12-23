@@ -43,6 +43,7 @@ import { hideCaptionIds } from "./hongdian/hideIds";
 import { centerAround, toggleCenter } from "./center";
 import { DiffTab, type DiffDoc } from "./diffView";
 import { renderTinycalc } from "./tinycalcView";
+import { renderTinygantt, tinyganttClicks } from "./tinyganttView";
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -64,6 +65,9 @@ async function api<T = Record<string, unknown>>(path: string, payload: object = 
 const renderHdl = (source: string): Promise<HdlReply> => editorRender(source);
 // ```tinycalc blocks show their results (the Hongdian plugin's calculator).
 window.mdRender.addKind("tinycalc", renderTinycalc);
+// ```tinygantt blocks are drawn as timelines.
+window.mdRender.addKind("tinygantt", renderTinygantt);
+tinyganttClicks();
 const isDark = () => body.classList.contains("theme-dark");
 setHost({ isDark, renderHdl, editHdl: (line, source) => editHdl(line, source), followLink: (href) => followLink(href) });
 
@@ -935,6 +939,7 @@ async function renderForExport(opts: { light?: boolean; width?: number; vars?: R
   document.body.appendChild(stage);
   try {
     await window.mdRender.fillDiagrams(box, r.sources, { dark: opts.light ? false : isDark(), renderHdl, previous: null });
+    box.querySelectorAll(".tg-tools").forEach((t) => t.remove()); // TinyGantt's scale buttons: for the page only
     for (const c of box.querySelectorAll(".callout.folded")) c.classList.remove("folded"); // all content shows
     if (opts.whileShown) await opts.whileShown(box);
   } finally {
