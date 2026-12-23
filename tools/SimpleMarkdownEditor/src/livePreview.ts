@@ -14,6 +14,7 @@ import { MIN_WIDTH, applyWidths, fitWidths, parseWidths, widthsAbove, writeWidth
 import { escapeCell, readTable, rowCount, rowOf, setCellChange, tableOps, unescapeCell } from "./tableEdit";
 import { redo, undo } from "@codemirror/commands";
 import { blockIdOf, linkFound } from "./links";
+import { centerLines } from "./center";
 import { make, setHtml } from "./dom";
 
 export interface Host {
@@ -194,44 +195,86 @@ class HtmlWidget extends WidgetType {
 
 const renderMd = (src: string) => () => window.mdRender.render(src).html;
 
-/** A one-item-or-more context menu at the pointer (same look as the ⋮ menu). */
-/** A context-menu row: an action, a separator ("-"), or a label that is not clickable. */
-export type MenuItem = { title: string; run: () => void; indent?: number } | "-" | { label: string };
+/** A context-menu row: an action, a submenu, a separator ("-"), or a label that is not clickable. */
+export type MenuItem = { title: string; run: () => void; indent?: number } | { title: string; items: MenuItem[] } | "-" | { label: string };
 
+/** A context menu at the pointer (same look as the ⋮ menu). A row with `items` opens a submenu
+ *  beside it, on hover or click. */
 export function contextMenu(x: number, y: number, items: MenuItem[]) {
-  document.querySelector(".menu.is-context")?.remove();
-  const menu = document.createElement("div");
-  menu.className = "menu is-context";
-  for (const it of items) {
-    if (it === "-" || "label" in it) {
-      const el = document.createElement("div");
-      el.className = it === "-" ? "menu-separator" : "menu-label";
-      if (it !== "-") el.textContent = it.label;
-      menu.appendChild(el);
-      continue;
-    }
-    const row = document.createElement("div");
-    row.className = "menu-item";
-    row.append(make("span", "menu-item-check"), make("span", "menu-item-title", it.title));
-    if (it.indent) (row.lastElementChild as HTMLElement).style.paddingLeft = `${it.indent * 14}px`;
-    row.addEventListener("click", () => {
-      close();
-      it.run();
-    });
-    menu.appendChild(row);
-  }
-  const close = () => {
-    menu.remove();
+  for (const m of document.querySelectorAll(".menu.is-context")) m.remove();
+  const open: HTMLElement[] = []; // the menu, then its open submenus
+  const closeAll = () => {
+    for (const m of open) m.remove();
+    open.length = 0;
     document.removeEventListener("mousedown", outside, true);
     document.removeEventListener("keydown", esc, true);
   };
-  const outside = (e: MouseEvent) => !menu.contains(e.target as Node) && close();
-  const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
+  const outside = (e: MouseEvent) => !open.some((m) => m.contains(e.target as Node)) && closeAll();
+  const esc = (e: KeyboardEvent) => e.key === "Escape" && closeAll();
+  /** Closes the submenus deeper than `level`. */
+  const closeFrom = (level: number) => {
+    for (const m of open.splice(level + 1)) m.remove();
+  };
+  const build = (list: MenuItem[], level: number, at: (menu: HTMLElement) => void) => {
+    const menu = document.createElement("div");
+    menu.className = "menu is-context";
+    for (const it of list) {
+      if (it === "-" || "label" in it) {
+        const el = document.createElement("div");
+        el.className = it === "-" ? "menu-separator" : "menu-label";
+        if (it !== "-") el.textContent = it.label;
+        menu.appendChild(el);
+        continue;
+      }
+      const row = document.createElement("div");
+      row.className = "menu-item";
+      row.append(make("span", "menu-item-check"), make("span", "menu-item-title", it.title));
+      if ("items" in it) {
+        row.classList.add("has-submenu");
+        row.appendChild(make("span", "menu-item-arrow", "›"));
+        const show = () => {
+          if (open[level + 1]?.dataset.from === it.title) return; // already open
+          closeFrom(level);
+          for (const r of menu.querySelectorAll(".is-open")) r.classList.remove("is-open");
+          row.classList.add("is-open");
+          const sub = build(it.items, level + 1, (m) => {
+            // The side its parent opened to (right at first), if there is room; else the other.
+            const r = row.getBoundingClientRect();
+            const fitsRight = r.right + 2 + m.offsetWidth <= innerWidth - 8;
+            const fitsLeft = r.left - m.offsetWidth - 2 >= 8;
+            const right = menu.dataset.side === "left" ? !fitsLeft : fitsRight;
+            m.dataset.side = right ? "right" : "left";
+            m.style.left = `${right ? r.right + 2 : Math.max(8, r.left - m.offsetWidth - 2)}px`;
+            m.style.top = `${Math.max(8, Math.min(r.top - 7, innerHeight - m.offsetHeight - 8))}px`;
+          });
+          sub.dataset.from = it.title;
+        };
+        row.addEventListener("mouseenter", show);
+        row.addEventListener("click", show);
+      } else {
+        if (it.indent) (row.lastElementChild as HTMLElement).style.paddingLeft = `${it.indent * 14}px`;
+        row.addEventListener("mouseenter", () => {
+          closeFrom(level);
+          for (const r of menu.querySelectorAll(".is-open")) r.classList.remove("is-open");
+        });
+        row.addEventListener("click", () => {
+          closeAll();
+          it.run();
+        });
+      }
+      menu.appendChild(row);
+    }
+    open[level] = menu;
+    document.body.appendChild(menu);
+    at(menu);
+    return menu;
+  };
   document.addEventListener("mousedown", outside, true);
   document.addEventListener("keydown", esc, true);
-  document.body.appendChild(menu);
-  menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
-  menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
+  build(items, 0, (m) => {
+    m.style.left = `${Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8))}px`;
+    m.style.top = `${Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8))}px`;
+  });
 }
 
 /** Line (1-based) of the header of the table drawn by the widget `dom` (below its widths comment). */
@@ -956,5 +999,6 @@ export function livePreview(): Extension {
     ])),
     EditorView.contentAttributes.of({ class: "is-live-preview" }),
     followOnClick,
+    centerLines,
   ];
 }

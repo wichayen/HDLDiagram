@@ -40,6 +40,7 @@ import { type Caption, DEFAULT_LABELS, addCaption, addCaptionLink, captionEdits,
 import { scan } from "./hongdian/headings";
 import type { Edit } from "./hongdian/links";
 import { hideCaptionIds } from "./hongdian/hideIds";
+import { centerAround, toggleCenter } from "./center";
 import { DiffTab, type DiffDoc } from "./diffView";
 import { renderTinycalc } from "./tinycalcView";
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
@@ -1159,7 +1160,7 @@ function linkSelection(h: Heading) {
   const shown = view.state.sliceDoc(r.from, r.to);
   const target = linkText(h.text);
   const link =
-    shown.trim() === target ? `[[#${target}]]`
+    !shown.trim() || shown.trim() === target ? `[[#${target}]]`
     : /[|[\]]/.test(shown) ? `[${shown.replace(/([[\]])/g, "\\$1")}](#${mdTarget(h.text)})`
     : `[[#${target}|${shown}]]`;
   view.dispatch({ changes: { from: r.from, to: r.to, insert: link }, selection: { anchor: r.from + link.length } });
@@ -1179,32 +1180,37 @@ function retarget(pos: number, h: Heading) {
   }
 }
 
-/** Right-click in the note: on selected text, link it to a heading (a list of the note's
- *  headings); on a link to a heading, go there. Elsewhere the browser's own menu shows. */
+/** Right-click in the note: Cut / Copy / Paste; on a link to a heading, go there (a broken one:
+ *  point it at a heading); Link to heading › (over the selected text, or at the cursor); Figures
+ *  and tables ›. A right-click away from the selection puts the cursor there first, as Obsidian. */
 function editorMenu(e: MouseEvent) {
   if (e.defaultPrevented) return; // a table cell's own menu
   const items: MenuItem[] = [];
   const link = (e.target as HTMLElement).closest<HTMLElement>("[data-href]");
   const list = headings();
   const top = Math.min(...list.map((h) => h.level));
-  if (link?.classList.contains("is-unresolved")) {
-    // A broken link: pick the heading it should go to.
-    const at = view.posAtDOM(link);
-    items.push({ label: "Point this link to heading" });
-    for (const h of list) items.push({ title: h.text, indent: h.level - top, run: () => retarget(at, h) });
-  } else if (link) items.push({ title: "Go to heading", run: () => followLink(link.dataset.href!) });
+  const tree = (run: (h: Heading) => void): MenuItem[] => list.map((h) => ({ title: h.text, indent: h.level - top, run: () => run(h) }));
   const r = view.state.selection.main;
   const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
   const onSelection = !r.empty && pos !== null && pos >= r.from && pos <= r.to;
-  if (!link && onSelection && !view.state.sliceDoc(r.from, r.to).includes("\n") && list.length) {
-    items.push({ label: "Link selection to heading" });
-    for (const h of list) items.push({ title: h.text, indent: h.level - top, run: () => linkSelection(h) });
+  if (!onSelection && pos !== null && !link) view.dispatch({ selection: { anchor: pos } });
+  if (link?.classList.contains("is-unresolved")) {
+    // A broken link: pick the heading it should go to.
+    const at = view.posAtDOM(link);
+    if (list.length) items.push({ title: "Point this link to heading", items: tree((h) => retarget(at, h)) });
+  } else if (link) items.push({ title: blockIdOf(link.dataset.href!) ? "Go to caption" : "Go to heading", run: () => followLink(link.dataset.href!) });
+  const sel = view.state.selection.main;
+  if (!link && list.length && !view.state.sliceDoc(sel.from, sel.to).includes("\n")) {
+    items.push({ title: sel.empty ? "Link to heading" : "Link selection to heading", items: tree(linkSelection) });
   }
-  const captions = captionMenuItems(e.clientX, e.clientY);
-  if (!items.length && !captions.length) return;
+  if (!link) {
+    const centered = centerAround(view.state, sel.from, sel.to) !== null;
+    items.push({ title: centered ? "Remove center" : "Center", run: () => (toggleCenter(view), view.focus()) });
+  }
+  const captions = captionMenu();
+  if (captions) items.push(captions);
   e.preventDefault();
-  const all = [...clipboardItems(), ...(items.length ? ["-" as const, ...items] : []), ...captions];
-  contextMenu(e.clientX, e.clientY, all);
+  contextMenu(e.clientX, e.clientY, [...clipboardItems(), ...(items.length ? ["-" as const, ...items] : [])]);
 }
 view.contentDOM.addEventListener("contextmenu", editorMenu);
 
@@ -1348,26 +1354,23 @@ function linkCaption(index: number, label: string) {
   applyCaptionEdits(added.edits, added.cursor, added.shown);
 }
 
-/** The right-click items for captions: add one for each label, and links to those there are. */
-function captionMenuItems(x: number, y: number): MenuItem[] {
+/** The right-click submenu for captions: add one for each label, and links to those there are. */
+function captionMenu(): MenuItem | null {
   const labels = captionLabels();
-  if (!labels.length) return [];
+  if (!labels.length) return null;
   const all = noteCaptions();
-  const items: MenuItem[] = ["-", { label: "Figures and tables" }];
-  for (const label of labels) items.push({ title: `Add ${label}`, run: () => addCaptionHere(label) });
+  const items: MenuItem[] = labels.map((label) => ({ title: `Add ${label}`, run: () => addCaptionHere(label) }));
+  const links: MenuItem[] = [];
   for (const label of labels) {
     const list = all.map((c, i) => ({ c, i })).filter(({ c }) => c.label === label);
     if (!list.length) continue; // nothing to link to yet
-    items.push({
-      title: `Add link to ${label}…`,
-      run: () =>
-        contextMenu(x, y, [
-          { label: `Link to ${label}` },
-          ...list.map(({ c, i }) => ({ title: c.title ? `${c.shown}: ${c.title}` : c.shown, run: () => linkCaption(i, label) })),
-        ]),
+    links.push({
+      title: `Link to ${label}`,
+      items: list.map(({ c, i }) => ({ title: c.title ? `${c.shown}: ${c.title}` : c.shown, run: () => linkCaption(i, label) })),
     });
   }
-  return items;
+  if (links.length) items.push("-", ...links);
+  return { title: "Figures and tables", items };
 }
 
 /** Cut, Copy and Paste: the editor's own menu replaces the browser's. */
@@ -1715,6 +1718,7 @@ const commands: Command[] = [
   { id: "reload", name: "Reload from disk", keys: "Ctrl+R", run: () => void reload() },
   { id: "reset-widths", name: "Reset column widths of the table at the cursor", run: resetTableWidths },
   { id: "formatbar", name: "Formatting toolbar", run: () => setFormatBar(!flag("formatbar", true)), checked: () => flag("formatbar", true) },
+  { id: "center", name: "Center the selected lines (or remove centering)", run: () => (setMode("editing"), toggleCenter(view), view.focus()) },
   { id: "number", name: "Number headings", run: () => numberHeadings() },
   { id: "unnumber", name: "Remove heading numbers", run: () => numberHeadings(true) },
   {

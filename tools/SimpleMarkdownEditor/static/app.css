@@ -308,6 +308,8 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .menu-item-keys { color: var(--text-faint); font-size: 12px; }
 .menu-label { padding: 4px 10px 2px 6px; color: var(--text-faint); font-size: 12px; }
 .menu.is-context { max-height: 70vh; overflow-y: auto; }
+.menu-item.is-open { background: var(--background-modifier-hover); }
+.menu-item-arrow { color: var(--text-faint); font-size: 15px; line-height: 1; padding-left: 12px; }
 .menu-separator { height: 1px; margin: 5px 4px; background: var(--background-modifier-border); }
 
 .modal-container { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 35%); }
@@ -519,6 +521,8 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 /* An empty table cell keeps a line's height (a new table's empty row stays clickable). */
 .markdown-rendered td:empty::after { content: "\00a0"; }
 /* The <!-- col-widths: ... --> line above a table, while the table's source is shown. */
+.cm-line.cm-lp-center { text-align: center; }
+.cm-line.cm-lp-center-tag { color: var(--text-faint); font-family: var(--font-monospace); font-size: 0.85em; }
 .cm-line.cm-lp-widths { color: var(--text-faint); font-family: var(--font-monospace); font-size: 0.85em; }
 .wt-inner.wt-has-sized { width: max-content; min-width: 100%; }
 table.wt-sized { table-layout: fixed; max-width: none; }
