@@ -255,10 +255,12 @@ export function ganttSvg(g: Gantt, scale: Scale | null, now: number): { svg: str
   }
   // Weekends, shaded (day scale).
   for (const l of lower) if (l.weekend) out.push(`<rect class="tg-weekend" x="${x(l.day)}" y="${bodyTop}" width="${px}" height="${bodyBottom - bodyTop}"/>`);
-  for (const u of upper) {
+  upper.forEach((u, i) => {
     if (u.day !== from) out.push(`<line class="tg-grid-major" x1="${x(u.day)}" y1="${top}" x2="${x(u.day)}" y2="${bodyBottom}"/>`);
+    // A month with only a few days on the chart has no room for its name: it would run into the next.
+    if (((upper[i + 1]?.day ?? to) - u.day) * px < textWidth(u.text) + 10) return;
     out.push(`<text class="tg-upper" x="${x(u.day) + 6}" y="${top + 18}">${esc(u.text)}</text>`);
-  }
+  });
   for (const l of lower) {
     out.push(`<line class="tg-grid" x1="${x(l.day)}" y1="${top + 26}" x2="${x(l.day)}" y2="${bodyBottom}"/>`);
     const tx = sc === "day" ? x(l.day) + px / 2 : x(l.day) + 4;

@@ -65,3 +65,9 @@ test("tinygantt: scale and SVG", () => {
   assert.match(year, />2027</);
   assert.match(year, />Q4</);
 });
+
+test("tinygantt: a month's name is left out where it would run into the next one", () => {
+  const months = (source: string) => [...ganttSvg(parseGantt(source), "week", 0).svg.matchAll(/class="tg-upper"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  assert.deepEqual(months("A,2027-01-04,8w"), ["Jan 2027", "Feb 2027", "Mar 2027"]); // from Dec 28: no room for Dec
+  assert.deepEqual(months("A,2026-12-28,5w"), ["Dec 2026", "Jan 2027", "Feb 2027"]); // from Dec 21: room
+});
