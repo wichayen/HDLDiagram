@@ -12,7 +12,7 @@
 //   Review,2027-02-01,,Milestones
 //   ```
 //
-// - `key: value` lines before the rows: title, scale (day, week, month; else chosen from the
+// - `key: value` lines before the rows: title, scale (day, week, month, year; else chosen from the
 //   span), today (a date; else the computer's date).
 // - Rows are CSV: task, start, end, group. A first row naming the columns (task,start,end,group,
 //   in any order) is optional. A cell with a comma in it is quoted: "Survey, part 1".
@@ -21,8 +21,8 @@
 // - Rows of one group have one colour, named in the legend.
 // - `#` starts a comment line.
 
-export type Scale = "day" | "week" | "month";
-export const SCALES: Scale[] = ["day", "week", "month"];
+export type Scale = "day" | "week" | "month" | "year";
+export const SCALES: Scale[] = ["day", "week", "month", "year"];
 
 export interface GanttRow {
   task: string;
@@ -103,7 +103,7 @@ export function parseGantt(source: string): Gantt {
       else if (key === "scale") {
         const s = value.toLowerCase().replace(/s$/, "") as Scale;
         if (SCALES.includes(s)) g.scale = s;
-        else g.errors.push(`Line ${n}: scale is day, week or month`);
+        else g.errors.push(`Line ${n}: scale is day, week, month or year`);
       } else if (key === "today") {
         g.today = parseDate(value);
         if (g.today === null) g.errors.push(`Line ${n}: today is a date (YYYY-MM-DD)`);
@@ -151,10 +151,10 @@ export function parseGantt(source: string): Gantt {
 
 /** The scale that shows the whole span at a readable size. */
 export function autoScale(days: number): Scale {
-  return days <= 45 ? "day" : days <= 210 ? "week" : "month";
+  return days <= 45 ? "day" : days <= 210 ? "week" : days <= 1100 ? "month" : "year";
 }
 
-const PX: Record<Scale, number> = { day: 30, week: 12, month: 4 };
+const PX: Record<Scale, number> = { day: 30, week: 12, month: 4, year: 1.2 };
 const PALETTE = ["#3b82f6", "#e8590c", "#2f9e44", "#7048e8", "#d6336c", "#0c8599", "#f08c00", "#868e96"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -198,6 +198,10 @@ export function ganttSvg(g: Gantt, scale: Scale | null, now: number): { svg: str
     const b = dateOf(last);
     to = Math.round(Date.UTC(b.getUTCFullYear(), b.getUTCMonth() + 1, 1) / DAY_MS);
   }
+  if (sc === "year") {
+    from = Math.round(Date.UTC(dateOf(first).getUTCFullYear(), 0, 1) / DAY_MS);
+    to = Math.round(Date.UTC(dateOf(last).getUTCFullYear() + 1, 0, 1) / DAY_MS);
+  }
   const groups = [...new Set(g.rows.map((r) => r.group))];
   const colour = (group: string) => PALETTE[groups.indexOf(group) % PALETTE.length];
 
@@ -232,7 +236,13 @@ export function ganttSvg(g: Gantt, scale: Scale | null, now: number): { svg: str
   const lower: { day: number; text: string; weekend?: boolean }[] = [];
   for (let d = from; d < to; d++) {
     const t = dateOf(d);
-    if (sc === "month") {
+    if (sc === "year") {
+      // Years above, quarters below.
+      if (t.getUTCDate() === 1 && t.getUTCMonth() % 3 === 0) {
+        lower.push({ day: d, text: `Q${t.getUTCMonth() / 3 + 1}` });
+        if (t.getUTCMonth() === 0) upper.push({ day: d, text: String(t.getUTCFullYear()) });
+      }
+    } else if (sc === "month") {
       if (t.getUTCDate() === 1) {
         lower.push({ day: d, text: MONTHS[t.getUTCMonth()] });
         if (t.getUTCMonth() === 0 || d === from) upper.push({ day: d, text: String(t.getUTCFullYear()) });

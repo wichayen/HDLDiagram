@@ -52,6 +52,7 @@ test("tinygantt: scale and SVG", () => {
   assert.equal(autoScale(30), "day");
   assert.equal(autoScale(100), "week");
   assert.equal(autoScale(365), "month");
+  assert.equal(autoScale(1500), "year");
   const g = parseGantt("A,2027-01-01,2027-01-10,One\nB <x>,2027-01-05,,Two");
   const { svg, scale } = ganttSvg(g, null, parseDate("2027-01-03")!);
   assert.equal(scale, "day");
@@ -60,4 +61,7 @@ test("tinygantt: scale and SVG", () => {
   assert.match(svg, />Today</);
   assert.equal((svg.match(/class="tg-bar"/g) ?? []).length, 2);
   assert.doesNotMatch(ganttSvg(g, "month", parseDate("2030-01-01")!).svg, />Today</);
+  const year = ganttSvg(g, "year", parseDate("2027-01-03")!).svg;
+  assert.match(year, />2027</);
+  assert.match(year, />Q4</);
 });

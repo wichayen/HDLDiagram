@@ -1,4 +1,4 @@
-// TinyGantt in this page: the chart, with Day / Week / Month buttons above it. The note's text
+// TinyGantt in this page: the chart, with Day / Week / Month / Year buttons above it. The note's text
 // is never changed: the scale chosen with the buttons lasts while the page is open.
 import { type Scale, SCALES, ganttSvg, localToday, parseGantt } from "./tinygantt/gantt";
 import { make, setHtml } from "./dom";
