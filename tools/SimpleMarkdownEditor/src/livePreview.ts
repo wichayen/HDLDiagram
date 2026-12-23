@@ -13,7 +13,7 @@ import type { HdlReply } from "./globals";
 import { MIN_WIDTH, applyWidths, fitWidths, parseWidths, widthsAbove, writeWidths } from "./tableWidths";
 import { escapeCell, readTable, rowCount, rowOf, setCellChange, tableOps, unescapeCell } from "./tableEdit";
 import { redo, undo } from "@codemirror/commands";
-import { findHeadingIndex, noteHeadings } from "./links";
+import { blockIdOf, linkFound } from "./links";
 import { make, setHtml } from "./dom";
 
 export interface Host {
@@ -103,10 +103,11 @@ function editOnClick(dom: HTMLElement, view: EditorView) {
 function linkMark(state: EditorState, href: string, wiki = false): Decoration {
   const cls = wiki ? "cm-lp-link cm-internal-link" : "cm-lp-link";
   if (!href.startsWith("#")) return Decoration.mark({ class: cls });
-  const found = findHeadingIndex(noteHeadings(state).map((h) => h.text), href) >= 0;
+  const found = linkFound(state, href);
+  const what = blockIdOf(href) ? "block id" : "heading";
   return Decoration.mark({
     class: `${cls} cm-heading-link${found ? "" : " is-unresolved"}`,
-    attributes: { "data-href": href, title: found ? "Ctrl+click to go to this heading" : "No heading with this name in the note" },
+    attributes: { "data-href": href, title: found ? `Ctrl+click to go to this ${what}` : `No ${what} ${blockIdOf(href) ? `^${blockIdOf(href)}` : "with this name"} in the note` },
   });
 }
 

@@ -34,8 +34,12 @@ import { BlockRef, findBlock, replaceBlock } from "../../../src/noteBlock";
 import type { HdlReply } from "./globals";
 import { editorLibrary, editorRender } from "../../../src/core/editorApi";
 import { editorDocument, examples } from "../../../src/editorPage";
-import { type Heading, LINK_RE, NUMBER_EVENT, findHeading, findHeadingIndex, frontMatterEnd, headingRenames, headingsRenamed, linkText, mdTarget, noteHeadings, targetPart } from "./links";
+import { type Heading, LINK_RE, NUMBER_EVENT, blockIdOf, blockLines, findHeading, findHeadingIndex, frontMatterEnd, headingRenames, headingsRenamed, linkFound, linkText, mdTarget, noteHeadings, targetPart } from "./links";
 import { OtherNoteLinks } from "./hongdian/otherNotes";
+import { type Caption, DEFAULT_LABELS, addCaption, addCaptionLink, captionEdits, captionLinkEdits, newCaptionId, parseLabels } from "./hongdian/captions";
+import { scan } from "./hongdian/headings";
+import type { Edit } from "./hongdian/links";
+import { hideCaptionIds } from "./hongdian/hideIds";
 import { DiffTab, type DiffDoc } from "./diffView";
 import { renderTinycalc } from "./tinycalcView";
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
@@ -114,6 +118,8 @@ function extensions() {
     headingRenames({ enabled: () => flag("links", true), pointsHere: () => pointsHere(doc) }),
     keymap.of([...editKeys, ...searchKeymap, ...historyKeymap, indentWithTab, ...defaultKeymap]),
     lpConf.of(flag("source", false) ? [] : livePreview()),
+    // A numbered caption's block id is hidden until the cursor is on its line (not in Source mode).
+    hideCaptionIds(() => (flag("hide-ids", true) && !flag("source", false) ? captionLabels() : [])),
     numbersConf.of(flag("lines", false) ? lineNumbers() : []),
     EditorView.updateListener.of((u) => {
       if (u.docChanged) changed();
@@ -663,6 +669,24 @@ function finishRendered(el: HTMLElement) {
     a.target = "_blank";
     a.rel = "noopener noreferrer";
   }
+  hideBlockIds(el);
+}
+
+/** Block ids at the end of a paragraph, list item or cell ("Figure 1.1: Title ^fig-block") are
+ *  not shown, as Obsidian's reading view does; the block keeps it, for links to find it. */
+function hideBlockIds(el: HTMLElement) {
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const found: Text[] = [];
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) if (/(?:^|\s)\^[A-Za-z0-9-]+\s*$/.test(n.textContent ?? "")) found.push(n as Text);
+  for (const n of found) {
+    if (n.parentElement?.closest("code, pre, .diagram")) continue;
+    const block = n.parentElement?.closest<HTMLElement>("p, li, td, th, h1, h2, h3, h4, h5, h6");
+    const end = (block?.textContent ?? "").trimEnd();
+    if (!block || !end.endsWith((n.textContent ?? "").trimEnd())) continue; // not the block's end
+    const m = /(?:^|\s)\^([A-Za-z0-9-]+)\s*$/.exec(n.textContent)!;
+    n.textContent = n.textContent.slice(0, m.index).trimEnd();
+    block.dataset.blockId = m[1].toLowerCase();
+  }
 }
 
 const escHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -710,7 +734,18 @@ html { scroll-behavior: smooth; }
 function exportLinks(box: HTMLElement) {
   const hs = [...box.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")];
   const texts = hs.map((h) => h.textContent ?? "");
+  let blocks = 0;
   for (const a of box.querySelectorAll<HTMLAnchorElement>("a[data-href]")) {
+    const id = blockIdOf(a.dataset.href!);
+    if (id) {
+      const el = box.querySelector<HTMLElement>(`[data-block-id="${id.toLowerCase()}"]`);
+      if (el) {
+        el.id ||= `block-${id.toLowerCase()}-${++blocks}`;
+        a.setAttribute("href", "#" + el.id);
+      }
+      a.removeAttribute("title");
+      continue;
+    }
     const i = findHeadingIndex(texts, a.dataset.href!);
     if (i >= 0 && hs[i].id) a.setAttribute("href", "#" + hs[i].id);
     a.removeAttribute("title");
@@ -1011,7 +1046,9 @@ function goToHeading(h: Heading, flash = false) {
     window.setTimeout(() => el.classList.remove("is-flashing"), 1500);
   };
   if (body.classList.contains("mode-reading")) {
-    const el = $("reading").querySelector<HTMLElement>(`[data-line="${h.line}"]`);
+    // The block that starts on the line, or else the last one before it (a line inside a block).
+    let el = $("reading").querySelector<HTMLElement>(`[data-line="${h.line}"]`);
+    if (!el) for (const c of $("reading").querySelectorAll<HTMLElement>("[data-line]")) if (+c.dataset.line! <= h.line) el = c;
     el?.scrollIntoView({ block: "start", behavior: "smooth" });
     blink(el);
     return;
@@ -1029,9 +1066,11 @@ function goToHeading(h: Heading, flash = false) {
 const backStack: (() => void)[] = [];
 
 function followLink(href: string): boolean {
-  const h = findHeading(headings(), href);
+  const id = blockIdOf(href);
+  const line = id ? blockLines(view.state.doc).get(id.toLowerCase()) : undefined;
+  const h = id ? (line === undefined ? undefined : { level: 0, text: "", line }) : findHeading(headings(), href);
   if (!h) {
-    status(`No heading "${href.replace(/^#/, "")}" in this note.`, true);
+    status(id ? `No block ^${id} in this note.` : `No heading "${href.replace(/^#/, "")}" in this note.`, true);
     return false;
   }
   // The page scrolls in .view-content (the editor grows with the note), in both views.
@@ -1161,9 +1200,11 @@ function editorMenu(e: MouseEvent) {
     items.push({ label: "Link selection to heading" });
     for (const h of list) items.push({ title: h.text, indent: h.level - top, run: () => linkSelection(h) });
   }
-  if (!items.length) return;
+  const captions = captionMenuItems(e.clientX, e.clientY);
+  if (!items.length && !captions.length) return;
   e.preventDefault();
-  contextMenu(e.clientX, e.clientY, items);
+  const all = [...clipboardItems(), ...(items.length ? ["-" as const, ...items] : []), ...captions];
+  contextMenu(e.clientX, e.clientY, all);
 }
 view.contentDOM.addEventListener("contextmenu", editorMenu);
 
@@ -1174,7 +1215,7 @@ function markLinks(root: HTMLElement) {
     const href = a.dataset.href ?? a.getAttribute("href")!;
     a.dataset.href = href;
     a.classList.add("internal-link");
-    a.classList.toggle("is-unresolved", findHeadingIndex(list, href) < 0);
+    a.classList.toggle("is-unresolved", blockIdOf(href) ? !linkFound(view.state, href) : findHeadingIndex(list, href) < 0);
   }
 }
 
@@ -1230,8 +1271,13 @@ const NUMBER = /^\d+(?:\.\d+)*\.?[ \t]+/;
 function numberHeadings(remove = false) {
   if (body.classList.contains("mode-reading")) setMode("editing");
   const list = headings();
-  if (!list.length) {
-    status("No headings to number.");
+  // Captions too ("Figure: Title" → "Figure 1.1: Title"), with the links to them, as Hongdian does.
+  const text = view.state.doc.toString();
+  const scanned = scan(text);
+  const labels = captionLabels();
+  const captions = captionEdits(text, scanned.headings, scanned.skip, labels, remove);
+  if (!list.length && !captions.captions.length) {
+    status("No headings or captions to number.");
     return;
   }
   const top = Math.min(...list.map((h) => h.level));
@@ -1253,9 +1299,107 @@ function numberHeadings(remove = false) {
     }
     if (old !== insert) changes.push({ from, to: from + old.length, insert });
   }
+  changes.push(...captions.edits);
+  if (flag("links", true)) {
+    changes.push(...captionLinkEdits(text, captions.shown, labels, pointsHere(doc), scanned.skip));
+    // Also when nothing changed here: another tab may have a new link to a caption.
+    if (captions.shown.size) queueOtherLinks(new Map(), captions.shown, labels);
+  }
+  changes.sort((a, b) => a.from - b.from);
   // One step: Ctrl+Z undoes it all, with the links to the headings that headingRenames updates.
   if (changes.length) view.dispatch({ changes, userEvent: NUMBER_EVENT });
-  status(remove ? "Heading numbers removed" : changes.length ? "Headings numbered" : "Heading numbers are up to date");
+  status(remove ? (changes.length ? "Numbers removed" : "No numbers to remove") : changes.length ? "Headings and captions numbered" : "Numbers are up to date");
+}
+
+// ------------------------------------------------------------------ figure and table captions
+// As the Hongdian plugin (src/hongdian/captions.ts): "Figure 1.1: Title ^fig-block", numbered by
+// Number headings, added and linked to from the right-click menu.
+
+/** The words that start a caption; none when captions are turned off. */
+function captionLabels(): string[] {
+  return flag("captions", true) ? parseLabels(settings.get("caption-labels", DEFAULT_LABELS)) : [];
+}
+
+/** Edits made as one step; the cursor goes to `cursor` (in the note after them). */
+function applyCaptionEdits(edits: Edit[], cursor: number, shown: Map<string, string>) {
+  view.dispatch({ changes: [...edits].sort((a, b) => a.from - b.from), selection: { anchor: cursor }, scrollIntoView: true });
+  view.focus();
+  if (flag("links", true)) queueOtherLinks(new Map(), shown, captionLabels());
+}
+
+/** Adds a numbered caption for the block at the cursor, ready for its title. */
+function addCaptionHere(label: string) {
+  const text = view.state.doc.toString();
+  const added = addCaption(text, view.state.selection.main.head, label, newCaptionId(text, label), captionLabels(), flag("links", true) ? pointsHere(doc) : null);
+  applyCaptionEdits(added.edits, added.cursor, added.shown);
+}
+
+function noteCaptions(): Caption[] {
+  const text = view.state.doc.toString();
+  const { headings: hs, skip } = scan(text);
+  return captionEdits(text, hs, skip, captionLabels()).captions;
+}
+
+/** A link to the caption, at the cursor or over the selected text. */
+function linkCaption(index: number, label: string) {
+  const text = view.state.doc.toString();
+  const { from, to } = view.state.selection.main;
+  const added = addCaptionLink(text, from, to, index, newCaptionId(text, label), captionLabels(), flag("links", true) ? pointsHere(doc) : null);
+  applyCaptionEdits(added.edits, added.cursor, added.shown);
+}
+
+/** The right-click items for captions: add one for each label, and links to those there are. */
+function captionMenuItems(x: number, y: number): MenuItem[] {
+  const labels = captionLabels();
+  if (!labels.length) return [];
+  const all = noteCaptions();
+  const items: MenuItem[] = ["-", { label: "Figures and tables" }];
+  for (const label of labels) items.push({ title: `Add ${label}`, run: () => addCaptionHere(label) });
+  for (const label of labels) {
+    const list = all.map((c, i) => ({ c, i })).filter(({ c }) => c.label === label);
+    if (!list.length) continue; // nothing to link to yet
+    items.push({
+      title: `Add link to ${label}…`,
+      run: () =>
+        contextMenu(x, y, [
+          { label: `Link to ${label}` },
+          ...list.map(({ c, i }) => ({ title: c.title ? `${c.shown}: ${c.title}` : c.shown, run: () => linkCaption(i, label) })),
+        ]),
+    });
+  }
+  return items;
+}
+
+/** Cut, Copy and Paste: the editor's own menu replaces the browser's. */
+function clipboardItems(): MenuItem[] {
+  const r = view.state.selection.main;
+  const items: MenuItem[] = [];
+  if (!r.empty) {
+    const sel = view.state.sliceDoc(r.from, r.to);
+    items.push(
+      {
+        title: "Cut",
+        run: () =>
+          void navigator.clipboard.writeText(sel).then(() => {
+            view.dispatch({ changes: { from: r.from, to: r.to }, userEvent: "delete.cut" });
+            view.focus();
+          }),
+      },
+      { title: "Copy", run: () => void navigator.clipboard.writeText(sel).then(() => view.focus()) },
+    );
+  }
+  items.push({
+    title: "Paste",
+    run: () =>
+      void navigator.clipboard.readText().then(
+        (t) => {
+          view.dispatch(view.state.replaceSelection(t), { userEvent: "input.paste", scrollIntoView: true });
+          view.focus();
+        },
+        () => status("Paste with Ctrl+V: this page may not read the clipboard.", true),
+      ),
+  });
+  return items;
 }
 
 /** The table the cursor is in: its stored column widths are removed (automatic layout again). */
@@ -1515,12 +1659,13 @@ const otherLinks = new OtherNoteLinks({
 });
 let otherLinksTimer = 0;
 
-function queueOtherLinks(renames: Map<string, string>) {
+function queueOtherLinks(renames: Map<string, string>, captions?: Map<string, string>, labels: string[] = []) {
   if (active?.kind !== "note" || !flag("other-links", true) || noteTabs().length < 2) return;
   otherLinks.add(tabId(active), renames);
+  if (captions) otherLinks.addCaptions(tabId(active), captions, labels);
   window.clearTimeout(otherLinksTimer);
   otherLinksTimer = window.setTimeout(() => {
-    void otherLinks.flush().then((n) => n && status(`Updated heading links in ${n} other ${n === 1 ? "tab" : "tabs"}`));
+    void otherLinks.flush().then((n) => n && status(`Updated links in ${n} other ${n === 1 ? "tab" : "tabs"}`));
   }, OTHER_LINKS_DELAY);
 }
 
@@ -1572,6 +1717,21 @@ const commands: Command[] = [
   { id: "formatbar", name: "Formatting toolbar", run: () => setFormatBar(!flag("formatbar", true)), checked: () => flag("formatbar", true) },
   { id: "number", name: "Number headings", run: () => numberHeadings() },
   { id: "unnumber", name: "Remove heading numbers", run: () => numberHeadings(true) },
+  {
+    id: "captions",
+    name: "Number figures and tables too",
+    run: () => setFlag("captions", !flag("captions", true), "Number headings also numbers Figure, Table, 図, 表 captions", "Captions are left as they are"),
+    checked: () => flag("captions", true),
+  },
+  {
+    id: "hide-ids",
+    name: "Hide caption ids while editing",
+    run: () => {
+      setFlag("hide-ids", !flag("hide-ids", true), "Caption block ids hidden until the cursor is on the line", "Caption block ids shown");
+      view.dispatch({}); // redraw
+    },
+    checked: () => flag("hide-ids", true),
+  },
   {
     id: "links",
     name: "Update links when a heading changes",
@@ -1812,7 +1972,7 @@ function setupChrome() {
   $("outline-close").addEventListener("click", () => setOutline(false));
   $("btn-mode").addEventListener("click", toggleMode);
   $("btn-more").addEventListener("click", (e) =>
-    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "formatbar", "number", "unnumber", "links", "other-links", "-", "reload", "source", "lines", "readable", "mono", "-", "save", "autosave", "open", "save-as", "html", "docx", "pdf", "-", "compare", "close", "-", "theme", "search", "-", "about"]),
+    openMenu(e.currentTarget as HTMLElement, ["mode", "outline", "formatbar", "number", "unnumber", "captions", "hide-ids", "links", "other-links", "-", "reload", "source", "lines", "readable", "mono", "-", "save", "autosave", "open", "save-as", "html", "docx", "pdf", "-", "compare", "close", "-", "theme", "search", "-", "about"]),
   );
   // Click below the end of the note: put the cursor at the end, as Obsidian does.
   $("view-content").addEventListener("mousedown", (e) => {

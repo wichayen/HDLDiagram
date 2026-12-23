@@ -96,6 +96,39 @@ export function findHeading(list: Heading[], href: string): Heading | undefined 
   return i >= 0 ? list[i] : undefined;
 }
 
+// ---- links to a block id: [[#^fig-block|Figure 1.1]], [Figure 1.1](#^fig-block)
+
+/** The block id a same-note link points to ("#^fig-block" → "fig-block"), or null. */
+export const blockIdOf = (href: string): string | null => /^#\^([A-Za-z0-9-]+)$/.exec(href)?.[1] ?? null;
+
+const BLOCK_AT_END = /(?:^|[ \t])\^([A-Za-z0-9-]+)[ \t]*$/;
+const blockCache = new WeakMap<Text, Map<string, number>>();
+
+/** The note's block ids (lower case) → their 0-based lines; code, math and comment blocks left out. */
+export function blockLines(doc: Text): Map<string, number> {
+  const known = blockCache.get(doc);
+  if (known) return known;
+  const text = doc.toString();
+  const { skip } = scan(text);
+  const out = new Map<string, number>();
+  let pos = 0;
+  text.split("\n").forEach((line, i) => {
+    const from = pos;
+    pos += line.length + 1;
+    const m = BLOCK_AT_END.exec(line.replace(/\r$/, ""));
+    if (m && !skip.some(([a, b]) => from >= a && from < b) && !out.has(m[1].toLowerCase())) out.set(m[1].toLowerCase(), i);
+  });
+  blockCache.set(doc, out);
+  return out;
+}
+
+/** Does a same-note link find its target: a heading, or a block id? */
+export function linkFound(state: EditorState, href: string): boolean {
+  const id = blockIdOf(href);
+  if (id) return blockLines(state.doc).has(id.toLowerCase());
+  return findHeadingIndex(noteHeadings(state).map((h) => h.text), href) >= 0;
+}
+
 /** A heading's text as Obsidian writes it in a link (its stripHeadingForLink). */
 export const linkText = (heading: string) =>
   heading

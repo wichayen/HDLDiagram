@@ -346,7 +346,7 @@ export class DiffTab {
   private levelRows: HTMLTableRowElement[][][] = [];
   private levelWidth = -1;
   private levelTables() {
-    for (const [l, r] of this.levelRows) for (const tr of [...l, ...r]) tr.style.height = "";
+    for (const [l, r] of this.levelRows) for (const tr of [...l, ...r]) tr.style.removeProperty("height");
     const heights = this.levelRows.map(([l, r]) => l.map((tr, i) => Math.max(tr.getBoundingClientRect().height, r[i].getBoundingClientRect().height)));
     this.levelRows.forEach(([l, r], k) =>
       l.forEach((tr, i) => {

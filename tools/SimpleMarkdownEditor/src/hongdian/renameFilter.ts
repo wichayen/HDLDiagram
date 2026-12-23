@@ -9,7 +9,8 @@ import { renameLinks, safeRenames } from "./links";
 export const headingsRenamed = StateEffect.define<Map<string, string>>();
 
 const cache = new WeakMap<Text, Scan>();
-function scanDoc(doc: Text): Scan {
+/** scan(), once per version of the text. */
+export function scanDoc(doc: Text): Scan {
   let s = cache.get(doc);
   if (!s) cache.set(doc, (s = scan(doc.toString())));
   return s;

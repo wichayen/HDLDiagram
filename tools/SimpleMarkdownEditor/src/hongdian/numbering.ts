@@ -1,6 +1,6 @@
 // Heading numbers: "# 1 Title", "## 1.1 Part", "### 1.1.1 Detail". Numbering starts at the
-// highest heading level in the note, including a single top heading. Numbers already there (from an earlier run, or typed) are replaced, so
-// running it again after editing renumbers.
+// highest heading level in the note, including a single top heading. Numbers already there (from
+// an earlier run, or typed) are replaced, so running it again after editing renumbers.
 import type { Heading } from "./headings";
 import type { Edit } from "./links";
 
