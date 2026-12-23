@@ -66,6 +66,8 @@ static class App
     // numbered and kept a while: the page asks for those after the last it has seen, so a request
     // left over from before a reload cannot take them away from the page.
     static readonly object InboxLock = new object();
+    /// <summary>Files written by Export, which /api/reveal may open or show in their folder.</summary>
+    static readonly HashSet<string> Exported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     static readonly List<Dictionary<string, object>> Inbox = new List<Dictionary<string, object>>();
     static long inboxSeq;
     static readonly string Boot = Guid.NewGuid().ToString("N"); // this run: numbers from an earlier run mean nothing
@@ -504,7 +506,22 @@ static class App
                     System.IO.File.WriteAllBytes(p, docx
                         ? Convert.FromBase64String(Convert.ToString(Get(req, "base64") ?? ""))
                         : Utf8.GetBytes(Convert.ToString(Get(req, "html") ?? "")));
-                    return Json(Obj("path", System.IO.Path.GetFullPath(p)));
+                    string done = System.IO.Path.GetFullPath(p);
+                    lock (Exported) Exported.Add(done);
+                    return Json(Obj("path", done));
+                }
+                case "/api/reveal":
+                {
+                    // Open an exported file, or show it in its folder: only files this server wrote.
+                    string p = Convert.ToString(Get(req, "path") ?? "");
+                    bool known;
+                    lock (Exported) known = Exported.Contains(p);
+                    if (!known || !System.IO.File.Exists(p)) return Json(Obj("error", "Not an exported file"), 404);
+                    if (Convert.ToBoolean(Get(req, "open") ?? false))
+                        Process.Start(new ProcessStartInfo(p) { UseShellExecute = true });
+                    else
+                        Process.Start("explorer.exe", "/select,\"" + p + "\"");
+                    return Json(Obj("ok", true));
                 }
             }
         }

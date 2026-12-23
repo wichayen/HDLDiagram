@@ -191,6 +191,68 @@ function status(msg: string, error = false) {
   if (msg && !error) saveMsg = window.setTimeout(() => (el.textContent = ""), 2500);
 }
 
+/** A notice at the top right, as Obsidian's: one that stays while work goes on (`busy`), then
+ *  says how it ended. A done notice goes after a while; an error one stays until closed. */
+interface Notice {
+  set(msg: string, kind?: "busy" | "done" | "error", actions?: [string, () => void][]): void;
+  close(): void;
+}
+
+function notice(msg: string): Notice {
+  const box = make("div", "notice-box");
+  const text = make("div", "notice-text");
+  const buttons = make("div", "notice-actions");
+  const shut = make("button", "notice-close", "×");
+  shut.title = "Close";
+  box.append(text, buttons, shut);
+  let timer = 0;
+  const close = () => {
+    window.clearTimeout(timer);
+    box.remove();
+  };
+  shut.addEventListener("click", close);
+  const set: Notice["set"] = (m, kind = "busy", actions = []) => {
+    text.textContent = m;
+    box.className = `notice-box is-${kind}`;
+    buttons.replaceChildren(
+      ...actions.map(([label, run]) => {
+        const b = make("button", "notice-action", label);
+        b.addEventListener("click", run);
+        return b;
+      }),
+    );
+    window.clearTimeout(timer);
+    if (kind === "done") timer = window.setTimeout(close, actions.length ? 10000 : 4000);
+  };
+  set(msg);
+  let host = document.querySelector(".notice-container");
+  if (!host) document.body.appendChild((host = make("div", "notice-container")));
+  host.appendChild(box);
+  return { set, close };
+}
+
+/** Writes an export through the server (it asks where), and says how it went. */
+async function writeExport(n: Notice, payload: object) {
+  n.set("Choose where to save it…");
+  const res = await api<{ cancelled?: boolean; path?: string }>("/api/export", payload);
+  if (res.cancelled || !res.path) {
+    n.set("Export cancelled", "done");
+    return;
+  }
+  const path = res.path;
+  const file = path.split(/[\\/]/).pop() ?? path;
+  const reveal = (open: boolean) => () =>
+    void api("/api/reveal", { path, open }).then(
+      () => n.close(),
+      (e: Error) => n.set(`Could not open it: ${e.message}`, "error"),
+    );
+  n.set(`Exported ${file}`, "done", [
+    ["Open", reveal(true)],
+    ["Show in folder", reveal(false)],
+  ]);
+  status(`Exported to ${path}`);
+}
+
 // Autosave: a moment after the last change, as Obsidian does. A note never saved stays a draft
 // in the browser until Save (Ctrl+S) gives it a file.
 let saveTimer = 0;
@@ -839,7 +901,15 @@ async function renderForExport(opts: { light?: boolean; width?: number; vars?: R
 }
 
 async function exportHtml() {
-  status("Exporting…");
+  const n = notice("Preparing the HTML page…");
+  try {
+    await buildAndWriteHtml(n);
+  } catch (e) {
+    n.set(`Export failed: ${(e as Error).message}`, "error");
+  }
+}
+
+async function buildAndWriteHtml(n: Notice) {
   const box = await renderForExport();
   const css = await (await fetch("/static/app.css")).text();
   const name = title();
@@ -867,17 +937,12 @@ async function exportHtml() {
     "</html>",
     "",
   ].join("\n");
-  try {
-    const res = await api<{ cancelled?: boolean; path?: string }>("/api/export", { html, name: `${name}.html`, path: doc.path });
-    status(res.cancelled ? "" : `Exported to ${res.path}`);
-  } catch (e) {
-    status(`Export failed: ${(e as Error).message}`, true);
-  }
+  await writeExport(n, { html, name: `${name}.html`, path: doc.path });
 }
 
 /** Export as Word: the reading view's content in a .docx, with the template and fonts of its dialog. */
 async function exportDocx() {
-  status("Exporting…");
+  const n = notice("Preparing the Word file…");
   try {
     let images: Awaited<ReturnType<typeof diagramsToImages>> = {};
     const box = await renderForExport({ light: true, width: pageTextWidth(), vars: wordStageVars(), whileShown: async (b) => {
@@ -887,10 +952,9 @@ async function exportDocx() {
     });
     const name = title();
     const base64 = await buildDocx(box, name, images);
-    const res = await api<{ cancelled?: boolean; path?: string }>("/api/export", { kind: "docx", base64, name: `${name}.docx`, path: doc.path });
-    status(res.cancelled ? "" : `Exported to ${res.path}`);
+    await writeExport(n, { kind: "docx", base64, name: `${name}.docx`, path: doc.path });
   } catch (e) {
-    status(`Export failed: ${(e as Error).message}`, true);
+    n.set(`Export failed: ${(e as Error).message}`, "error");
   }
 }
 

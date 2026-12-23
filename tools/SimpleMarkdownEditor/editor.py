@@ -79,6 +79,23 @@ def write_text(path: Path, text: str, newline: str) -> None:
 API_HEADER = "X-MD-Editor"
 
 # --app: the page pings every 15 s (browsers may slow timers of hidden pages to once a minute);
+# Files written by Export, which /api/reveal may open or show in their folder.
+EXPORTED: set[str] = set()
+
+
+def reveal(path: str, open_it: bool) -> None:
+    """Opens the file with its app, or shows it selected in its folder."""
+    if sys.platform == "win32":
+        if open_it:
+            os.startfile(path)  # noqa: S606 - a file this server exported
+        else:
+            subprocess.Popen(["explorer", "/select,", path])  # noqa: S603, S607
+    else:
+        opener = "open" if sys.platform == "darwin" else "xdg-open"
+        target = path if open_it else str(Path(path).parent)
+        subprocess.Popen([opener, target])  # noqa: S603
+
+
 # with no request for this long the server stops. Closing the window says so at once (/api/bye).
 IDLE_EXIT = 150.0
 
@@ -335,7 +352,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"cancelled": True})
                 data = base64.b64decode(str(req.get("base64", ""))) if docx else str(req.get("html", "")).encode("utf-8")
                 Path(p).write_bytes(data)
-                return self._json({"path": str(Path(p).resolve())})
+                done = str(Path(p).resolve())
+                EXPORTED.add(done)
+                return self._json({"path": done})
+            if path == "/api/reveal":
+                # Open an exported file, or show it in its folder: only files this server wrote.
+                p = str(req.get("path", ""))
+                if p not in EXPORTED or not Path(p).is_file():
+                    return self._json({"error": "Not an exported file"}, 404)
+                reveal(p, bool(req.get("open")))
+                return self._json({"ok": True})
             if path == "/api/ping":
                 return self._json({"ok": True})
             if path == "/api/version":
