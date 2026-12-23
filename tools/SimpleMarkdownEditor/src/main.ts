@@ -1200,12 +1200,12 @@ function editorMenu(e: MouseEvent) {
     if (list.length) items.push({ title: "Point this link to heading", items: tree((h) => retarget(at, h)) });
   } else if (link) items.push({ title: blockIdOf(link.dataset.href!) ? "Go to caption" : "Go to heading", run: () => followLink(link.dataset.href!) });
   const sel = view.state.selection.main;
-  if (!link && list.length && !view.state.sliceDoc(sel.from, sel.to).includes("\n")) {
-    items.push({ title: sel.empty ? "Link to heading" : "Link selection to heading", items: tree(linkSelection) });
-  }
   if (!link) {
     const centered = centerAround(view.state, sel.from, sel.to) !== null;
     items.push({ title: centered ? "Align left" : "Align center", run: () => (toggleCenter(view), view.focus()) });
+  }
+  if (!link && list.length && !view.state.sliceDoc(sel.from, sel.to).includes("\n")) {
+    items.push({ title: sel.empty ? "Link to heading" : "Link selection to heading", items: tree(linkSelection) });
   }
   const captions = captionMenu();
   if (captions) items.push(captions);
