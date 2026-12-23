@@ -19,6 +19,7 @@
       <button id="btn-save-as" title="Save to another file (Ctrl+Shift+S)">Save as</button>
     </div>
     <div class="group">
+      <button id="btn-code" aria-pressed="true" title="Hide the code (or show it again). Hidden, you edit in the picture alone: right-click blocks, pins, wires and empty space; drag from a pin to connect (Ctrl+Z undoes)">Hide code</button>
       <select id="insert" title="Insert code at the right place (autocomplete: Ctrl+Space)">
         <option value="">Insert…</option>
       </select>
@@ -63,6 +64,21 @@
               <option value="simple" title="Label-only boxes and arrows">simple</option>
               <option value="schematic" title="Round pins, thin lines, net names at each end">schematic</option>
               <option value="rtl" title="Module frame, clock marks, bit widths on vector wires">rtl</option>
+            </select>
+          </label>
+          <label>Direction
+            <select id="direction" title="direction : … in the layout block (the main flow)">
+              <option value="left-to-right">left → right</option>
+              <option value="right-to-left">right → left</option>
+              <option value="top-to-bottom">top → bottom</option>
+              <option value="bottom-to-top">bottom → top</option>
+            </select>
+          </label>
+          <label>Wires
+            <select id="routing" title="routing : … in the layout block">
+              <option value="orthogonal">orthogonal</option>
+              <option value="straight">straight</option>
+              <option value="polyline">polyline</option>
             </select>
           </label>
           <button id="btn-add-component" title="Declare a new component and place one instance of it (or right-click empty space in the picture)">+ Component</button>

@@ -88,6 +88,10 @@ button.active { background: var(--accent); color: #fff; border-color: var(--acce
 .preview-pane { flex: 1; }
 .splitter { width: 5px; cursor: col-resize; background: var(--border); }
 .splitter:hover, .splitter.dragging { background: var(--accent); }
+/* Code hidden (the Code button): the picture alone. The code pane stays in the page, out of
+   sight, so the picture's edits still go through it (and its undo). */
+body.gui-mode .editor-pane { position: absolute; left: -10000px; top: 0; width: 600px !important; height: 400px; opacity: 0; pointer-events: none; }
+body.gui-mode .splitter, body.gui-mode #insert, body.gui-mode #format { display: none; }
 
 /* ---- code editor: textarea over a highlighted <pre> ---- */
 .editor {

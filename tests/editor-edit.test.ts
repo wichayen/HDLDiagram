@@ -225,3 +225,51 @@ end diagram;
     assert.doesNotMatch(t, /N1/);
   });
 });
+
+describe("editor edits: signals, title and library parts", () => {
+  const two = `diagram "T" is
+    component A is port ( clk : in std_logic; x : out std_logic ); end component;
+    signal clk, y : std_logic;
+begin
+    U1 : A port map ( clk => clk, x => y );
+    U2 : A port map ( clk => clk );
+end diagram;
+
+layout is
+    clk ( color => blue );
+end layout;`;
+
+  it("renames a signal in its declaration, port maps and layout line, not the port of the same name", () => {
+    const t = E.renameSignal(two, "clk", "sys_clk");
+    valid(t);
+    assert.match(t, /signal sys_clk, y : std_logic;/);
+    assert.match(t, /U1 : A port map \( clk => sys_clk, x => y \);/);
+    assert.match(t, /U2 : A port map \( clk => sys_clk \);/);
+    assert.match(t, /^    sys_clk \( color => blue \);$/m);
+    assert.match(t, /clk : in std_logic/);
+    assert.throws(() => E.renameSignal(two, "clk", "y"), /already used/);
+  });
+
+  it("sets a signal's type, giving it its own line when it shared one", () => {
+    const t = E.setSignalType(two, "y", "std_logic_vector(3 downto 0)");
+    assert.match(t, /signal clk : std_logic;\n    signal y : std_logic_vector\(3 downto 0\);/);
+    const u = E.setSignalType(E.setSignalType(two, "y", "bus"), "y", null);
+    assert.match(u, /signal y;/);
+  });
+
+  it("reads and sets the diagram title", () => {
+    assert.equal(E.diagramTitle(two), "T");
+    const t = E.setDiagramTitle(two, "Power board");
+    valid(t);
+    assert.match(t, /^diagram "Power board" is$/m);
+    assert.equal(E.diagramTitle(E.setDiagramTitle(two.replace('"T"', "Top"), "X")), "X");
+    assert.throws(() => E.setDiagramTitle(two, 'a "b"'), /double quote/);
+  });
+
+  it("adds an instance of a library part", () => {
+    const t = E.addInstance(two, "gate-and", "G1");
+    valid(t);
+    assert.match(t, /U2 : A port map \( clk => clk \);\n    G1 : gate-and port map \( \);/);
+    assert.throws(() => E.addInstance(two, "gate-and", "U1"), /already used/);
+  });
+});

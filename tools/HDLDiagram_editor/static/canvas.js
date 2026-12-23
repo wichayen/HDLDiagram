@@ -195,11 +195,18 @@
 
   const styleSel = document.getElementById("style");
 
+  const dirSel = document.getElementById("direction");
+  const routeSel = document.getElementById("routing");
+
   function syncSelectors() {
     styleSel.value = getSetting(src.value, "style") || "classic";
+    dirSel.value = getSetting(src.value, "direction") || "left-to-right";
+    routeSel.value = getSetting(src.value, "routing") || "orthogonal";
   }
 
   styleSel.addEventListener("change", () => applyText(setSetting(src.value, "style", styleSel.value)));
+  dirSel.addEventListener("change", () => applyText(setSetting(src.value, "direction", dirSel.value)));
+  routeSel.addEventListener("change", () => applyText(setSetting(src.value, "routing", routeSel.value)));
   src.addEventListener("input", syncSelectors);
   src.addEventListener("hdl-loaded", syncSelectors);
   document.getElementById("btn-auto-layout").addEventListener("click", () => applyText(clearAllPositions(src.value)));
@@ -477,7 +484,7 @@
         let input;
         if (f.options) {
           input = document.createElement("select");
-          for (const o of f.options) input.add(new Option(o, o));
+          for (const o of f.options) input.add(Array.isArray(o) ? new Option(o[0], o[1]) : new Option(o, o));
         } else if (f.multiline) {
           input = document.createElement("textarea");
           input.rows = 4;
@@ -554,6 +561,86 @@
   };
 
   // ---- actions
+
+  /** A string value from the code ("a\nb") as text, or "". */
+  const unquote = (v) => (v && /^"[\s\S]*"$/.test(v) ? v.slice(1, -1).replace(/\\n/g, "\n") : v || "");
+  const noQuote = (s) => (s.includes('"') ? 'The text cannot hold a double quote (").' : null);
+
+  /** Label… / Comment… of a block or group: 'NAME ( label => "…" );' (empty removes it). */
+  async function editTextSetting(name, key) {
+    const cur = unquote(findHint(src.value, name, key)?.pairs.find(([k]) => k === key)?.[1]);
+    const label = key === "label" ? "Label (empty: the name)" : "Comment (empty: none)";
+    const v = await ask(`${key === "label" ? "Label" : "Comment"} of ${name}`, [{ key: "text", label, value: cur, multiline: key === "comment" }], (v) => noQuote(v.text));
+    if (!v) return;
+    const value = v.text ? `"${v.text.replace(/\r?\n/g, "\\n")}"` : null;
+    edit((t) => editHint(t, name, (pairs) => [...pairs.filter(([k]) => k !== key), ...(value ? [[key, value]] : [])], key));
+  }
+
+  async function renameSignalDlg(sig) {
+    const v = await ask(`Rename signal ${sig}`, [{ key: "name", label: "Signal name", value: sig }], (v) =>
+      v.name === sig ? null : E.checkName(v.name, E.usedNames(src.value)),
+    );
+    if (v && v.name !== sig) edit((t) => E.renameSignal(t, sig, v.name));
+  }
+
+  const SIGNAL_KINDS = [["std_logic", "std_logic"], ["std_logic_vector", "std_logic_vector"], ["bus", "bus"], ["from its ports", "any"]];
+  async function signalTypeDlg(sig) {
+    const cur = E.signals(src.value).find((s) => s.name.toLowerCase() === sig.toLowerCase());
+    if (!cur) return toast(`Signal ${sig} is not declared in the code.`, true);
+    const t = cur.type ? E.parseType(cur.type) : { kind: "any", width: 8 };
+    const v = await ask(
+      `Type of signal ${sig}`,
+      [
+        { key: "kind", label: "Type", value: t.kind, options: SIGNAL_KINDS },
+        { key: "width", label: "Width (bits)", value: String(t.width), type: "number" },
+      ],
+      () => null,
+      widthFollowsKind,
+    );
+    if (v) edit((code) => E.setSignalType(code, sig, v.kind === "any" ? null : typeFrom(v, cur.type || undefined)));
+  }
+
+  /** A pin not connected yet: a new signal on it alone, drawn as a diagram port. */
+  async function diagramPortDlg(inst, port) {
+    const p = E.portInfo(src.value, inst, port);
+    const v = await ask(`Diagram port for ${inst}.${port}`, [{ key: "name", label: "Signal name", value: E.freshSignal(src.value, port) }], (v) =>
+      E.checkName(v.name, E.usedNames(src.value)),
+    );
+    if (!v) return;
+    const type = p && p.type && p.type.trim().toLowerCase() !== "any" ? p.type : null;
+    edit((t) => ({ text: E.setAssoc(E.addSignal(t, v.name, type), inst, port, v.name), note: `Diagram port ${v.name}. Drag it anywhere.` }));
+  }
+
+  async function diagramTitleDlg() {
+    const v = await ask("Diagram title", [{ key: "title", label: "Title", value: E.diagramTitle(src.value) || "" }], (v) => (v.title ? noQuote(v.title) : "Write a title."));
+    if (v) edit((t) => E.setDiagramTitle(t, v.title));
+  }
+
+  // Library parts (gates, amplifiers, …): placed as they are, their ports fixed.
+  let library = [];
+  api("/api/library").then((l) => (library = l), () => {});
+
+  /** Add an instance of a library part; `at` (layout point) places it there. */
+  async function addLibraryPart(at) {
+    if (!library.length) return toast("The library is not loaded yet.", true);
+    const used = E.usedNames(src.value);
+    let n = 1;
+    while (used.some((u) => u.toLowerCase() === `u${n}`)) n++;
+    const v = await ask(
+      "Add library part",
+      [
+        { key: "part", label: "Part", value: library[0].name, options: library.map((c) => [`${c.name} — ${c.description}`, c.name]) },
+        { key: "inst", label: "Instance name", value: `U${n}` },
+      ],
+      (v) => E.checkName(v.inst, used),
+    );
+    if (!v) return;
+    edit((t) => {
+      let next = E.addInstance(t, v.part, v.inst);
+      if (at) next = setPosition(next, v.inst, Math.round(at.x / GRID) * GRID, Math.round(at.y / GRID) * GRID);
+      return { text: next, note: `Added ${v.inst} : ${v.part}. Drag from its pins to connect.` };
+    });
+  }
 
   async function addPortTo(inst, kind) {
     const info = E.instances(src.value).find((i) => i.name === inst);
@@ -825,6 +912,7 @@
         })),
         { label: "Automatic side", run: () => edit((t) => E.setPortSide(t, hit.inst, hit.port, null)), disabled: !current, hint: "Back to the side its direction gives (in: input side, out: output side)" },
         "-",
+        { label: "Connect to a new diagram port…", run: () => diagramPortDlg(hit.inst, hit.port), disabled: !!(p && p.signal), hint: "A signal on this pin alone, drawn as a terminal at the diagram's edge" },
         { label: "Disconnect", run: () => edit((t) => E.removeAssoc(t, hit.inst, hit.port)), disabled: !(p && p.signal) },
       ]);
       return;
@@ -838,7 +926,7 @@
         "-",
         { label: "Delete note", run: () => edit((t) => E.removeNote(t, name)) },
         "-",
-        colorItem(name),
+        colorItem(name, true), // the text's colour: the same tones as a signal's
       ]);
       return;
     }
@@ -867,6 +955,8 @@
         "-",
         { label: "Rename instance…", run: () => renameInst(inst) },
         { label: "Rename component…", run: () => renameComp(i.component), ...lib },
+        { label: "Label…", run: () => editTextSetting(inst, "label"), hint: "The text in the box, in place of the name" },
+        { label: "Comment…", run: () => editTextSetting(inst, "comment"), hint: "A small note inside the box" },
         "-",
         { label: "Delete instance", run: () => edit((t) => E.removeInstance(t, inst)) },
         "-",
@@ -883,6 +973,8 @@
       const g = E.groups(code).find((x) => x.name === name);
       openMenu(e.clientX, e.clientY, `Group ${name}`, [
         { label: "Rename group…", run: () => renameGroupDlg(name) },
+        { label: "Label…", run: () => editTextSetting(name, "label"), hint: "The frame's title, in place of the name" },
+        { label: "Comment…", run: () => editTextSetting(name, "comment") },
         { label: "Ungroup", run: () => leaveGroup(g ? g.members : [], (t) => E.removeGroup(t, name)) },
         "-",
         { label: "Automatic position", run: () => applyText(clearPosition(src.value, name)), disabled: !hasPosition(code, name) },
@@ -895,7 +987,12 @@
     const net = netAt(e) || e.target.closest("g.hdl-terminal[data-signal]");
     if (net) {
       const sig = net.getAttribute("data-signal");
-      openMenu(e.clientX, e.clientY, `Signal ${sig}`, [colorItem(sig, true)]);
+      openMenu(e.clientX, e.clientY, `Signal ${sig}`, [
+        { label: "Rename signal…", run: () => renameSignalDlg(sig) },
+        { label: "Type…", run: () => signalTypeDlg(sig) },
+        "-",
+        colorItem(sig, true),
+      ]);
       return;
     }
     // Empty space: add a component where the click was.
@@ -903,7 +1000,10 @@
     const p = toSvg(svg, e.clientX, e.clientY);
     openMenu(e.clientX, e.clientY, "Diagram", [
       { label: "Add component here…", run: () => addComponent({ x: p.x - ox, y: p.y - oy }) },
+      { label: "Add library part here…", run: () => addLibraryPart({ x: p.x - ox, y: p.y - oy }), hint: "A gate, amplifier, ADC, … with its own ports" },
       { label: "Add note here…", run: () => addNote({ x: p.x - ox, y: p.y - oy }) },
+      "-",
+      { label: "Diagram title…", run: diagramTitleDlg },
     ]);
   });
 

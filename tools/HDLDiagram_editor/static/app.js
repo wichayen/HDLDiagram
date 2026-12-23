@@ -146,6 +146,8 @@ async function render() {
     // Keep the last good picture, dimmed, while the code has errors.
     preview.classList.add("stale");
     $("empty").hidden = false;
+    // Errors the picture cannot show or fix: show the code (the setting is kept).
+    if (document.body.classList.contains("gui-mode")) setCodeShown(true, false);
   }
   $("render-status").textContent = `${Math.round(performance.now() - t0)} ms`;
   paintEditor();
@@ -170,6 +172,7 @@ function showProblems() {
 }
 
 function goTo(line, col) {
+  setCodeShown(true, false);
   const lines = src.value.split("\n");
   let pos = 0;
   for (let i = 0; i < line - 1 && i < lines.length; i++) pos += lines[i].length + 1;
@@ -454,6 +457,8 @@ function replaceSelection(text, selStart, selEnd) {
   }
   if (selStart !== undefined) src.setSelectionRange(selStart, selEnd ?? selStart);
   onInput();
+  // Code hidden: keys must not go on typing into it.
+  if (document.body.classList.contains("gui-mode")) src.blur();
 }
 
 function selectedLines() {
@@ -556,6 +561,48 @@ window.addEventListener("beforeunload", (e) => {
   });
 })();
 
+// ---------------------------------------------------------------- Code: shown or hidden (picture only)
+
+const GUI_KEY = "hdldiagram-editor-gui";
+
+/** Show or hide the code pane; `remember` keeps the choice for next time. */
+function setCodeShown(show, remember = true) {
+  const was = !document.body.classList.contains("gui-mode");
+  document.body.classList.toggle("gui-mode", !show);
+  $("btn-code").setAttribute("aria-pressed", String(show));
+  $("btn-code").textContent = show ? "Hide code" : "Show code";
+  if (remember) {
+    try {
+      localStorage.setItem(GUI_KEY, show ? "0" : "1");
+    } catch {
+      /* no storage here (Obsidian's frame): just this time */
+    }
+  }
+  if (was !== show && state.zoom.mode === "fit") applyZoom();
+  if (show) src.focus({ preventScroll: true });
+  else src.blur();
+}
+$("btn-code").onclick = () => setCodeShown(document.body.classList.contains("gui-mode"));
+try {
+  if (localStorage.getItem(GUI_KEY) === "1") setCodeShown(false, false);
+} catch {
+  /* no storage */
+}
+
+// Code hidden: Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) undo the picture's edits, through the code's undo.
+document.addEventListener("keydown", (e) => {
+  if (!document.body.classList.contains("gui-mode") || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) return;
+  const k = shortcutLetter(e);
+  const redo = k === "y" || (k === "z" && e.shiftKey);
+  if (k !== "z" && k !== "y") return;
+  e.preventDefault();
+  src.focus({ preventScroll: true });
+  document.execCommand(redo ? "redo" : "undo");
+  onInput();
+  src.blur();
+});
+
 function setTheme(dark) {
   document.documentElement.classList.toggle("dark", dark);
   if (!HOST) localStorage.setItem("hdldiagram-editor-theme", dark ? "dark" : "light");
@@ -589,5 +636,5 @@ let examples = [];
     const draft = localStorage.getItem(DRAFT_KEY);
     setText(draft ?? examples[0].source, "");
   }
-  src.focus();
+  if (!document.body.classList.contains("gui-mode")) src.focus();
 })();

@@ -398,6 +398,18 @@
       at = first.index - 1;
     }
     text = text.slice(0, at) + `\n${ind}component ${comp} is\n${ind}end component;` + text.slice(at);
+    return addInstanceLine(text, inst, comp);
+  }
+
+  /** Place one instance of a component (declared or from the library) with an empty port map. */
+  function addInstance(text, comp, inst) {
+    const err = checkName(inst, usedNames(text));
+    if (err) throw new Error(`instance: ${err}`);
+    return addInstanceLine(text, inst, comp);
+  }
+
+  /** 'INST : COMP port map ( );' after the last instance (or after 'begin'). */
+  function addInstanceLine(text, inst, comp) {
     const insts = instances(text);
     if (insts.length) {
       const last = insts[insts.length - 1];
@@ -617,6 +629,77 @@
     return dropSettingLines(text, name);
   }
 
+  // ------------------------------------------------------------ signals and the diagram
+
+  const SIGNAL_DECL = () => /\bsignal\s+([^;:]+?)\s*(?::\s*([^;]+?))?\s*;/gi;
+
+  /** Rename a signal: its declaration, every port map that uses it and its layout line. */
+  function renameSignal(text, old, name) {
+    if (same(old, name)) return text;
+    const err = checkName(name, usedNames(text));
+    if (err) throw new Error(err);
+    const m = mask(text);
+    const hits = [];
+    const take = (from, to) => hits.push(...idents(m, from, to).filter((n) => n.start < to && same(n.name, old)));
+    for (const x of m.matchAll(SIGNAL_DECL())) {
+      const s = x.index + x[0].indexOf(x[1]);
+      take(s, s + x[1].length);
+    }
+    // In a port map only the actual (right of '=>') is a signal; a port may have the same name.
+    for (const i of instances(text)) for (const a of i.assocs) a.formal ? take(a.actualStart, a.actualEnd) : take(a.start, a.end);
+    // Its settings line in the layout block: 'old ( color => ... );'.
+    for (const x of m.matchAll(new RegExp(`^([ \\t]*)(${escName(old)})\\s*\\(`, "gim"))) {
+      if (/\bport\s+map\b/i.test(m.slice(x.index, m.indexOf(";", x.index) + 1))) continue;
+      const s = x.index + x[1].length;
+      hits.push({ start: s, end: s + x[2].length });
+    }
+    if (!hits.length) throw new Error(`Signal '${old}' not found.`);
+    const seen = new Set();
+    for (const h of hits.sort((a, b) => b.start - a.start)) {
+      if (seen.has(h.start)) continue;
+      seen.add(h.start);
+      text = text.slice(0, h.start) + name + text.slice(h.end);
+    }
+    return text;
+  }
+
+  /** Set a signal's type (null: none, taken from its ports). A signal declared with others on
+   *  one line gets a line of its own. */
+  function setSignalType(text, name, type) {
+    const m = mask(text);
+    for (const x of m.matchAll(SIGNAL_DECL())) {
+      const s = x.index + x[0].indexOf(x[1]);
+      const names = idents(m, s, s + x[1].length).filter((n) => n.start < s + x[1].length);
+      const k = names.findIndex((n) => same(n.name, name));
+      if (k < 0) continue;
+      const decl = type ? `signal ${names[k].name} : ${type};` : `signal ${names[k].name};`;
+      const end = x.index + x[0].length;
+      if (names.length === 1) return text.slice(0, x.index) + decl + text.slice(end);
+      const t = removeItem(text, names, k);
+      const at = end - (text.length - t.length);
+      return t.slice(0, at) + `\n${indentAt(t, x.index)}${decl}` + t.slice(at);
+    }
+    throw new Error(`Signal '${name}' is not declared.`);
+  }
+
+  const TITLE_RE = () => new RegExp(`^([ \\t]*diagram\\s+)("(?:[^"\\\\\\n]|\\\\.)*"|${NAME_PAT})(?=\\s+is\\b)`, "im");
+
+  /** The diagram's title (the name after 'diagram'), or null. */
+  function diagramTitle(text) {
+    const x = TITLE_RE().exec(text);
+    if (!x) return null;
+    return x[2].startsWith('"') ? x[2].slice(1, -1).replace(/\\n/g, "\n") : x[2];
+  }
+
+  /** Set the diagram's title (written as a string). */
+  function setDiagramTitle(text, title) {
+    if (title.includes('"')) throw new Error('A title cannot hold a double quote (").');
+    const x = TITLE_RE().exec(text);
+    if (!x) throw new Error("No 'diagram … is' line found.");
+    const at = x.index + x[1].length;
+    return text.slice(0, at) + `"${title.replace(/\s*\n\s*/g, " ")}"` + text.slice(at + x[2].length);
+  }
+
   /** Type text for a port kind: std_logic, std_logic_vector(W-1 downto 0), bus or any. */
   function typeText(kind, width) {
     if (kind === "std_logic_vector") return `std_logic_vector(${Math.max(1, width | 0) - 1} downto 0)`;
@@ -638,6 +721,7 @@
     addComponent, renameInstance, renameComponent, removeInstance, typeText, parseType,
     getPortSide, setPortSide, groups, groupOf, addGroup, removeGroup, removeFromGroup, renameGroup,
     notes, addNote, setNoteText, removeNote,
+    addInstance, renameSignal, setSignalType, diagramTitle, setDiagramTitle,
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.hdlEdit = api;
