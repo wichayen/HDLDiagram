@@ -1,6 +1,6 @@
 // TinyGantt in this page: the chart, with Day / Week / Month / Year buttons above it. The note's text
 // is never changed: the scale chosen with the buttons lasts while the page is open.
-import { type Scale, SCALES, ganttSvg, localToday, parseGantt } from "./tinygantt/gantt";
+import { type Scale, SCALES, fixGanttLabels, ganttSvg, localToday, parseGantt } from "./tinygantt/gantt";
 import { make, setHtml } from "./dom";
 
 /** The scale chosen with the buttons, by the block's source. */
@@ -35,6 +35,11 @@ export function renderTinygantt(source: string): string {
 
 /** The buttons: draws the block again at the scale clicked (one listener for the page). */
 export function tinyganttClicks(): void {
+  // Scrolling sideways keeps the task names in view (scroll events do not bubble: caught on the way down).
+  document.addEventListener("scroll", (e) => {
+    const t = e.target;
+    if (t instanceof Element && t.classList.contains("tg-scroll")) fixGanttLabels(t);
+  }, true);
   document.addEventListener("mousedown", (e) => {
     const b = (e.target as Element).closest?.(".tg-scale");
     if (b) e.preventDefault(); // Live Preview: the click must not move the cursor into the block

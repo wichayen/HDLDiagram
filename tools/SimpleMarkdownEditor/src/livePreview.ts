@@ -87,8 +87,9 @@ function onScrollbar(el: HTMLElement, e: MouseEvent): boolean {
 function editOnClick(dom: HTMLElement, view: EditorView) {
   dom.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return; // right-click: the block's own menu
-    // On a scrollbar (the block's own, or that of the box an hdldiagram scrolls in): the browser scrolls it.
-    const inner = (e.target as HTMLElement).closest<HTMLElement>(".hdl-canvas");
+    // On a scrollbar (the block's own, or that of the box an hdldiagram or a tinygantt chart scrolls
+    // in): the browser scrolls it.
+    const inner = (e.target as HTMLElement).closest<HTMLElement>(".hdl-canvas, .tg-scroll");
     if (onScrollbar(dom, e) || (inner && dom.contains(inner) && onScrollbar(inner, e))) return;
     const t = e.target as HTMLElement;
     if (t.closest("a, input, button, .callout.foldable > .callout-title")) return;

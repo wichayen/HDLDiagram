@@ -816,6 +816,7 @@ body.diff-split-mode .sizer { max-width: none; margin: 0; padding: 0 16px; }
 .tg-svg .tg-mid { text-anchor: middle; }
 .tg-svg .tg-task { font-weight: 500; }
 .tg-svg .tg-head { fill: var(--background-secondary); }
+.tg-svg .tg-labels-bg { fill: var(--background-primary); }
 .tg-svg .tg-weekend { fill: var(--background-modifier-border); opacity: 0.35; }
 .tg-svg .tg-grid { stroke: var(--background-modifier-border); stroke-width: 1; }
 .tg-svg .tg-grid-major, .tg-svg .tg-rule { stroke: var(--text-faint, #999); stroke-width: 1; opacity: 0.6; }

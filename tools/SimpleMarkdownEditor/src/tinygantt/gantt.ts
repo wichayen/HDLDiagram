@@ -219,19 +219,28 @@ export function ganttSvg(g: Gantt, scale: Scale | null, now: number): { svg: str
   const height = bodyBottom + footH;
   const x = (day: number) => labelW + (day - from) * px;
   const out: string[] = [];
+  // The title, the legend and the task names: kept in view when the chart scrolls sideways (the
+  // page moves this group by the scroll; see fixGanttLabels).
+  const fixed: string[] = [];
 
-  if (g.title) out.push(`<text class="tg-title" x="10" y="22">${esc(g.title)}</text>`);
+  if (g.title) fixed.push(`<text class="tg-title" x="10" y="22">${esc(g.title)}</text>`);
   // Legend: a dot and the name of each group.
   let lx = 10;
   for (const name of named) {
     const y = titleH + 16;
-    out.push(`<circle cx="${lx + 6}" cy="${y - 4}" r="5" fill="${colour(name)}"/>`, `<text class="tg-legend" x="${lx + 16}" y="${y}">${esc(name)}</text>`);
+    fixed.push(`<circle cx="${lx + 6}" cy="${y - 4}" r="5" fill="${colour(name)}"/>`, `<text class="tg-legend" x="${lx + 16}" y="${y}">${esc(name)}</text>`);
     lx += 16 + textWidth(name) + 22;
   }
 
   // Header: the larger unit above (months; years on a month scale), the ticks below.
   out.push(`<rect class="tg-head" x="0" y="${top}" width="${width}" height="${headH}"/>`);
-  out.push(`<text class="tg-col" x="10" y="${top + 30}">Task</text>`);
+  fixed.push(
+    `<rect class="tg-labels-bg" x="0" y="${top}" width="${labelW}" height="${bodyBottom - top}"/>`,
+    `<rect class="tg-head" x="0" y="${top}" width="${labelW}" height="${headH}"/>`,
+    `<text class="tg-col" x="10" y="${top + 30}">Task</text>`,
+    `<line class="tg-rule" x1="0" y1="${bodyTop}" x2="${labelW}" y2="${bodyTop}"/>`,
+    `<line class="tg-rule" x1="${labelW}" y1="${top}" x2="${labelW}" y2="${bodyBottom}"/>`,
+  );
   const upper: { day: number; text: string }[] = [];
   const lower: { day: number; text: string; weekend?: boolean }[] = [];
   for (let d = from; d < to; d++) {
@@ -272,7 +281,8 @@ export function ganttSvg(g: Gantt, scale: Scale | null, now: number): { svg: str
   g.rows.forEach((r, i) => {
     const y = bodyTop + i * rowH;
     if (i) out.push(`<line class="tg-row" x1="0" y1="${y}" x2="${width}" y2="${y}"/>`);
-    out.push(`<text class="tg-task" x="10" y="${y + rowH / 2 + 4}"><title>${esc(r.task)}</title>${esc(fit(r.task, labelW - 20))}</text>`);
+    if (i) fixed.push(`<line class="tg-row" x1="0" y1="${y}" x2="${labelW}" y2="${y}"/>`);
+    fixed.push(`<text class="tg-task" x="10" y="${y + rowH / 2 + 4}"><title>${esc(r.task)}</title>${esc(fit(r.task, labelW - 20))}</text>`);
     const days = r.end - r.start + 1;
     const tip = `${r.task}${r.group ? ` (${r.group})` : ""}: ${r.milestone ? iso(r.start) : `${iso(r.start)} – ${iso(r.end)}, ${days} ${days === 1 ? "day" : "days"}`}`;
     const c = colour(r.group);
@@ -292,6 +302,7 @@ export function ganttSvg(g: Gantt, scale: Scale | null, now: number): { svg: str
     out.push(`<line class="tg-today" x1="${tx}" y1="${bodyTop}" x2="${tx}" y2="${bodyBottom + 4}"/>`, `<text class="tg-today-label tg-mid" x="${tx}" y="${bodyBottom + 15}">Today</text>`);
   }
 
+  out.push(`<g class="tg-fixed">${fixed.join("")}</g>`);
   return {
     svg: `<svg class="tg-svg" xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${out.join("")}</svg>`,
     scale: sc,
@@ -302,4 +313,11 @@ export function ganttSvg(g: Gantt, scale: Scale | null, now: number): { svg: str
 export function localToday(): number {
   const t = new Date();
   return Math.round(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / DAY_MS);
+}
+
+/** Keeps the title, the legend and the task names in view while `scroll` (the box the chart
+ *  scrolls in) scrolls sideways. */
+export function fixGanttLabels(scroll: Element): void {
+  const g = scroll.querySelector(".tg-fixed");
+  if (g) g.setAttribute("transform", `translate(${scroll.scrollLeft} 0)`);
 }
