@@ -158,6 +158,8 @@ end diagram;
 - ซ้าย: code พร้อม highlight, autocomplete (`Ctrl+Space`), Insert และปุ่ม Format (กดสลับ expanded ↔ compact)
 - **New…** เลือก diagram เปล่าหรือตัวอย่าง (เช่น *Port sides* ที่วาง port ไว้ครบทั้ง บน ล่าง ซ้าย ขวา) มาแทน code ของ block นี้ กด Save แล้วจึงเขียนลงโน้ต
 - ขวา: preview สด, ปุ่ม **+ Component**, คลิกขวาที่ block หรือ port เพื่อเพิ่ม/แก้/ลบ port และเปลี่ยนชื่อ, ลากจาก pin ไป pin เพื่อต่อสาย, ลาก block เพื่อย้ายตำแหน่ง
+- คลิกขวาที่สาย: *Rename signal…*, *Type…*, เลือกสี, คลิกขวาที่ pin ที่ยังไม่ต่อ: *Connect to a new diagram port…*, คลิกขวาที่ block: *Label…*, *Comment…*, คลิกขวาที่ว่าง: *Add library part here…*, *Diagram title…* และเลือก Style / Direction / Wires ได้จากแถบเหนือรูป
+- ปุ่ม **Hide code** (กดอีกครั้งเป็น **Show code**) ซ่อน code ให้เหลือแต่รูป แก้ทุกอย่างจากรูปได้ (ทุกการแก้ยังเขียนลง code เหมือนเดิม) จำค่าไว้ครั้งหน้า ถ้า code มี error จะเปิดช่อง code ให้เอง
 - **Save** (`Ctrl+S`) เขียน code กลับเข้า code block ใน note, **Close** ถามก่อนถ้ายังไม่ได้ save, `Ctrl+Z` ย้อนได้
 
 ถ้า note ถูกแก้ที่ block นี้ระหว่างเปิด editor อยู่ Save จะไม่เขียนทับ ให้ copy code ไว้ ปิดแล้วเปิดใหม่ ปุ่ม Edit ใช้ได้เมื่อเปิด note นั้นเอง (ไม่ใช่ note ที่ embed มา)
@@ -597,9 +599,9 @@ end layout;
 
 ดูตัวอย่างทีละขั้นได้ที่โน้ต **Layout Group**
 
-### Note: กล่องข้อความวางอิสระ
+### Note: ข้อความวางอิสระ
 
-`note ชื่อ is "ข้อความ";` วาดกล่องข้อความ (sticky note) ลงใน diagram ใช้เขียนคำอธิบาย หมายเหตุ หรือ TODO ได้ทุก style
+`note ชื่อ is "ข้อความ";` วาดข้อความอิสระ (ไม่มีกรอบ) ลงใน diagram ใช้เขียนคำอธิบาย หมายเหตุ หรือ TODO ได้ทุก style
 
 ```vhdl
 layout is
@@ -610,7 +612,7 @@ layout is
 end layout;
 ```
 
-- **ค่าของ note**: `position` (พิกัด ใช้ได้ทุก `mode`), `size` (ขนาดกล่องขั้นต่ำ), `color` (สีพื้น ถ้าไม่ใส่เป็นกล่องขาวขอบเทา ใส่ `yellow` ได้แบบ sticky note)
+- **ค่าของ note**: `position` (พิกัด ใช้ได้ทุก `mode`), `size` (ขนาดพื้นที่ขั้นต่ำ), `color` (สีตัวอักษร โทนเดียวกับสี signal)
 - **ไม่มีผลกับ layout**: block ไม่ขยับหนี note และเส้นลากผ่านใต้ note ได้ จึงควรวางในที่ว่าง
 - **ข้อความ**: ใส่ `"` ในข้อความไม่ได้ (ใช้ `'` แทน)
 - **ใน editor**: ลาก note ไปวางได้เลย, ปุ่ม **+ Note** (วางไว้แถวล่างของรูป) หรือคลิกขวาที่ว่าง → *Add note here…* (วางตรงนั้น), คลิกขวา note → *Edit text…*, *Automatic position*, *Delete note* และเลือกสี, ดับเบิลคลิก = ลบ `position`

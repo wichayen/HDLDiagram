@@ -270,7 +270,7 @@ function renderGroup(gr: GroupGeom, offset: Point): string {
   return o.join("");
 }
 
-/** A note: a sticky-note box with its lines. data-at is its top-left, for editors (as terminals). */
+/** A note: its lines on a frameless background box. data-at is its top-left, for editors (as terminals). */
 function renderNote(n: NoteGeom): string {
   const spans = n.lines.map((l, i) => `<tspan x="${f(n.x + NOTE_PAD)}" dy="${i ? NOTE_LINE : 0}">${esc(l) || " "}</tspan>`).join("");
   return (

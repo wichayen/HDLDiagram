@@ -97,7 +97,7 @@ export interface NoteGeom {
   color?: BlockColor;
 }
 
-/** Note text: 12px italic lines, padded inside a sticky-note box. */
+/** Note text: 12px italic lines, padded inside the note's (frameless) box. */
 export const NOTE_LINE = 15;
 export const NOTE_PAD = 8;
 

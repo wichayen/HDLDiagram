@@ -474,19 +474,19 @@ hr { border: 0; border-top: 1px solid #bfbfbf; }
   stroke: var(--hdl-bg, var(--background-primary, #ffffff));
   stroke-width: 3px;
 }
-/* ---- notes: 'note N is "..."' in the layout block, a sticky note (yellow unless 'color =>') ---- */
-.hdl-svg .hdl-note {
-  --hdl-tint: #eab308;
-}
+/* ---- notes: 'note N is "..."' in the layout block, free text: no frame (the box is the background
+   colour, so a wire under it does not cross the text); 'color =>' colours the text as a signal's ---- */
 .hdl-svg .hdl-note .hdl-note-box {
-  fill: color-mix(in srgb, var(--hdl-tint) 16%, var(--hdl-bg, var(--background-primary, #ffffff)));
-  stroke: color-mix(in srgb, var(--hdl-tint) 60%, var(--hdl-fg, var(--text-normal, #1f2328)));
-  stroke-width: 1;
+  fill: var(--hdl-bg, var(--background-primary, #ffffff));
+  stroke: none;
 }
 .hdl-svg .hdl-note-text {
   font-size: 12px;
   font-style: italic;
   fill: var(--hdl-fg, var(--text-normal, #1f2328));
+}
+.hdl-svg .hdl-note.hdl-color .hdl-note-text {
+  fill: var(--hdl-signal);
 }
 /* ---- colours: 'color => blue' tints the fill, light in light themes and muted in dark ones ---- */
 .hdl-svg .hdl-color-red { --hdl-tint: #ef4444; }
@@ -513,7 +513,8 @@ hr { border: 0; border-top: 1px solid #bfbfbf; }
 .hdl-svg .hdl-net.hdl-color,
 .hdl-svg .hdl-width.hdl-color,
 .hdl-svg .hdl-terminal.hdl-color,
-.hdl-svg .hdl-net-label.hdl-color {
+.hdl-svg .hdl-net-label.hdl-color,
+.hdl-svg .hdl-note.hdl-color {
   --hdl-signal: color-mix(in srgb, var(--hdl-tint) 85%, var(--hdl-fg, var(--text-normal, #1f2328)));
 }
 /* a coloured wire is drawn a little thicker, so its colour stands out from the block fills */
@@ -563,6 +564,7 @@ hr { border: 0; border-top: 1px solid #bfbfbf; }
       <button id="btn-save-as" title="Save to another file (Ctrl+Shift+S)">Save as</button>
     </div>
     <div class="group">
+      <button id="btn-code" class="toggle" aria-pressed="true" title="Show or hide the code. Hidden, you edit in the picture alone: right-click blocks, pins, wires and empty space; drag from a pin to connect (Ctrl+Z undoes)">Code</button>
       <select id="insert" title="Insert code at the right place (autocomplete: Ctrl+Space)">
         <option value="">Insert\u2026</option>
       </select>
@@ -609,7 +611,23 @@ hr { border: 0; border-top: 1px solid #bfbfbf; }
               <option value="rtl" title="Module frame, clock marks, bit widths on vector wires">rtl</option>
             </select>
           </label>
+          <label>Direction
+            <select id="direction" title="direction : \u2026 in the layout block (the main flow)">
+              <option value="left-to-right">left \u2192 right</option>
+              <option value="right-to-left">right \u2192 left</option>
+              <option value="top-to-bottom">top \u2192 bottom</option>
+              <option value="bottom-to-top">bottom \u2192 top</option>
+            </select>
+          </label>
+          <label>Wires
+            <select id="routing" title="routing : \u2026 in the layout block">
+              <option value="orthogonal">orthogonal</option>
+              <option value="straight">straight</option>
+              <option value="polyline">polyline</option>
+            </select>
+          </label>
           <button id="btn-add-component" title="Declare a new component and place one instance of it (or right-click empty space in the picture)">+ Component</button>
+          <button id="btn-add-note" title="Add a note: a free text box in the picture (note NAME is &quot;\u2026&quot;), placed below the drawing; drag it anywhere (or right-click empty space \u2192 Add note here\u2026)">+ Note</button>
           <button id="btn-auto-layout" title="Remove every position => (x, y) and let the layout engine place all blocks">Auto layout</button>
         </div>
         <div class="zoom">
@@ -727,6 +745,11 @@ button.active { background: var(--accent); color: #fff; border-color: var(--acce
 .preview-pane { flex: 1; }
 .splitter { width: 5px; cursor: col-resize; background: var(--border); }
 .splitter:hover, .splitter.dragging { background: var(--accent); }
+/* Code hidden (the Code button): the picture alone. The code pane stays in the page, out of
+   sight, so the picture's edits still go through it (and its undo). */
+body.gui-mode .editor-pane { position: absolute; left: -10000px; top: 0; width: 600px !important; height: 400px; opacity: 0; pointer-events: none; }
+body.gui-mode .splitter, body.gui-mode #insert, body.gui-mode #format { display: none; }
+button.toggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 /* ---- code editor: textarea over a highlighted <pre> ---- */
 .editor {
@@ -1184,6 +1207,8 @@ async function render() {
     // Keep the last good picture, dimmed, while the code has errors.
     preview.classList.add("stale");
     $("empty").hidden = false;
+    // Errors the picture cannot show or fix: show the code (the setting is kept).
+    if (document.body.classList.contains("gui-mode")) setCodeShown(true, false);
   }
   $("render-status").textContent = \`\${Math.round(performance.now() - t0)} ms\`;
   paintEditor();
@@ -1208,6 +1233,7 @@ function showProblems() {
 }
 
 function goTo(line, col) {
+  setCodeShown(true, false);
   const lines = src.value.split("\\n");
   let pos = 0;
   for (let i = 0; i < line - 1 && i < lines.length; i++) pos += lines[i].length + 1;
@@ -1492,6 +1518,8 @@ function replaceSelection(text, selStart, selEnd) {
   }
   if (selStart !== undefined) src.setSelectionRange(selStart, selEnd ?? selStart);
   onInput();
+  // Code hidden: keys must not go on typing into it.
+  if (document.body.classList.contains("gui-mode")) src.blur();
 }
 
 function selectedLines() {
@@ -1594,6 +1622,47 @@ window.addEventListener("beforeunload", (e) => {
   });
 })();
 
+// ---------------------------------------------------------------- Code: shown or hidden (picture only)
+
+const GUI_KEY = "hdldiagram-editor-gui";
+
+/** Show or hide the code pane; \`remember\` keeps the choice for next time. */
+function setCodeShown(show, remember = true) {
+  const was = !document.body.classList.contains("gui-mode");
+  document.body.classList.toggle("gui-mode", !show);
+  $("btn-code").setAttribute("aria-pressed", String(show));
+  if (remember) {
+    try {
+      localStorage.setItem(GUI_KEY, show ? "0" : "1");
+    } catch {
+      /* no storage here (Obsidian's frame): just this time */
+    }
+  }
+  if (was !== show && state.zoom.mode === "fit") applyZoom();
+  if (show) src.focus({ preventScroll: true });
+  else src.blur();
+}
+$("btn-code").onclick = () => setCodeShown(document.body.classList.contains("gui-mode"));
+try {
+  if (localStorage.getItem(GUI_KEY) === "1") setCodeShown(false, false);
+} catch {
+  /* no storage */
+}
+
+// Code hidden: Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) undo the picture's edits, through the code's undo.
+document.addEventListener("keydown", (e) => {
+  if (!document.body.classList.contains("gui-mode") || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) return;
+  const k = shortcutLetter(e);
+  const redo = k === "y" || (k === "z" && e.shiftKey);
+  if (k !== "z" && k !== "y") return;
+  e.preventDefault();
+  src.focus({ preventScroll: true });
+  document.execCommand(redo ? "redo" : "undo");
+  onInput();
+  src.blur();
+});
+
 function setTheme(dark) {
   document.documentElement.classList.toggle("dark", dark);
   if (!HOST) localStorage.setItem("hdldiagram-editor-theme", dark ? "dark" : "light");
@@ -1627,7 +1696,7 @@ let examples = [];
     const draft = localStorage.getItem(DRAFT_KEY);
     setText(draft ?? examples[0].source, "");
   }
-  src.focus();
+  if (!document.body.classList.contains("gui-mode")) src.focus();
 })();
 `;var _Bt=`// Formatter for hdldiagram code, in two styles:
 //   compact : one line per port map, instances aligned in columns
@@ -2968,6 +3037,18 @@ api("/api/library")
       at = first.index - 1;
     }
     text = text.slice(0, at) + \`\\n\${ind}component \${comp} is\\n\${ind}end component;\` + text.slice(at);
+    return addInstanceLine(text, inst, comp);
+  }
+
+  /** Place one instance of a component (declared or from the library) with an empty port map. */
+  function addInstance(text, comp, inst) {
+    const err = checkName(inst, usedNames(text));
+    if (err) throw new Error(\`instance: \${err}\`);
+    return addInstanceLine(text, inst, comp);
+  }
+
+  /** 'INST : COMP port map ( );' after the last instance (or after 'begin'). */
+  function addInstanceLine(text, inst, comp) {
     const insts = instances(text);
     if (insts.length) {
       const last = insts[insts.length - 1];
@@ -3187,6 +3268,77 @@ api("/api/library")
     return dropSettingLines(text, name);
   }
 
+  // ------------------------------------------------------------ signals and the diagram
+
+  const SIGNAL_DECL = () => /\\bsignal\\s+([^;:]+?)\\s*(?::\\s*([^;]+?))?\\s*;/gi;
+
+  /** Rename a signal: its declaration, every port map that uses it and its layout line. */
+  function renameSignal(text, old, name) {
+    if (same(old, name)) return text;
+    const err = checkName(name, usedNames(text));
+    if (err) throw new Error(err);
+    const m = mask(text);
+    const hits = [];
+    const take = (from, to) => hits.push(...idents(m, from, to).filter((n) => n.start < to && same(n.name, old)));
+    for (const x of m.matchAll(SIGNAL_DECL())) {
+      const s = x.index + x[0].indexOf(x[1]);
+      take(s, s + x[1].length);
+    }
+    // In a port map only the actual (right of '=>') is a signal; a port may have the same name.
+    for (const i of instances(text)) for (const a of i.assocs) a.formal ? take(a.actualStart, a.actualEnd) : take(a.start, a.end);
+    // Its settings line in the layout block: 'old ( color => ... );'.
+    for (const x of m.matchAll(new RegExp(\`^([ \\\\t]*)(\${escName(old)})\\\\s*\\\\(\`, "gim"))) {
+      if (/\\bport\\s+map\\b/i.test(m.slice(x.index, m.indexOf(";", x.index) + 1))) continue;
+      const s = x.index + x[1].length;
+      hits.push({ start: s, end: s + x[2].length });
+    }
+    if (!hits.length) throw new Error(\`Signal '\${old}' not found.\`);
+    const seen = new Set();
+    for (const h of hits.sort((a, b) => b.start - a.start)) {
+      if (seen.has(h.start)) continue;
+      seen.add(h.start);
+      text = text.slice(0, h.start) + name + text.slice(h.end);
+    }
+    return text;
+  }
+
+  /** Set a signal's type (null: none, taken from its ports). A signal declared with others on
+   *  one line gets a line of its own. */
+  function setSignalType(text, name, type) {
+    const m = mask(text);
+    for (const x of m.matchAll(SIGNAL_DECL())) {
+      const s = x.index + x[0].indexOf(x[1]);
+      const names = idents(m, s, s + x[1].length).filter((n) => n.start < s + x[1].length);
+      const k = names.findIndex((n) => same(n.name, name));
+      if (k < 0) continue;
+      const decl = type ? \`signal \${names[k].name} : \${type};\` : \`signal \${names[k].name};\`;
+      const end = x.index + x[0].length;
+      if (names.length === 1) return text.slice(0, x.index) + decl + text.slice(end);
+      const t = removeItem(text, names, k);
+      const at = end - (text.length - t.length);
+      return t.slice(0, at) + \`\\n\${indentAt(t, x.index)}\${decl}\` + t.slice(at);
+    }
+    throw new Error(\`Signal '\${name}' is not declared.\`);
+  }
+
+  const TITLE_RE = () => new RegExp(\`^([ \\\\t]*diagram\\\\s+)("(?:[^"\\\\\\\\\\\\n]|\\\\\\\\.)*"|\${NAME_PAT})(?=\\\\s+is\\\\b)\`, "im");
+
+  /** The diagram's title (the name after 'diagram'), or null. */
+  function diagramTitle(text) {
+    const x = TITLE_RE().exec(text);
+    if (!x) return null;
+    return x[2].startsWith('"') ? x[2].slice(1, -1).replace(/\\\\n/g, "\\n") : x[2];
+  }
+
+  /** Set the diagram's title (written as a string). */
+  function setDiagramTitle(text, title) {
+    if (title.includes('"')) throw new Error('A title cannot hold a double quote (").');
+    const x = TITLE_RE().exec(text);
+    if (!x) throw new Error("No 'diagram \u2026 is' line found.");
+    const at = x.index + x[1].length;
+    return text.slice(0, at) + \`"\${title.replace(/\\s*\\n\\s*/g, " ")}"\` + text.slice(at + x[2].length);
+  }
+
   /** Type text for a port kind: std_logic, std_logic_vector(W-1 downto 0), bus or any. */
   function typeText(kind, width) {
     if (kind === "std_logic_vector") return \`std_logic_vector(\${Math.max(1, width | 0) - 1} downto 0)\`;
@@ -3208,6 +3360,7 @@ api("/api/library")
     addComponent, renameInstance, renameComponent, removeInstance, typeText, parseType,
     getPortSide, setPortSide, groups, groupOf, addGroup, removeGroup, removeFromGroup, renameGroup,
     notes, addNote, setNoteText, removeNote,
+    addInstance, renameSignal, setSignalType, diagramTitle, setDiagramTitle,
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.hdlEdit = api;
@@ -3409,11 +3562,18 @@ api("/api/library")
 
   const styleSel = document.getElementById("style");
 
+  const dirSel = document.getElementById("direction");
+  const routeSel = document.getElementById("routing");
+
   function syncSelectors() {
     styleSel.value = getSetting(src.value, "style") || "classic";
+    dirSel.value = getSetting(src.value, "direction") || "left-to-right";
+    routeSel.value = getSetting(src.value, "routing") || "orthogonal";
   }
 
   styleSel.addEventListener("change", () => applyText(setSetting(src.value, "style", styleSel.value)));
+  dirSel.addEventListener("change", () => applyText(setSetting(src.value, "direction", dirSel.value)));
+  routeSel.addEventListener("change", () => applyText(setSetting(src.value, "routing", routeSel.value)));
   src.addEventListener("input", syncSelectors);
   src.addEventListener("hdl-loaded", syncSelectors);
   document.getElementById("btn-auto-layout").addEventListener("click", () => applyText(clearAllPositions(src.value)));
@@ -3691,7 +3851,7 @@ api("/api/library")
         let input;
         if (f.options) {
           input = document.createElement("select");
-          for (const o of f.options) input.add(new Option(o, o));
+          for (const o of f.options) input.add(Array.isArray(o) ? new Option(o[0], o[1]) : new Option(o, o));
         } else if (f.multiline) {
           input = document.createElement("textarea");
           input.rows = 4;
@@ -3768,6 +3928,86 @@ api("/api/library")
   };
 
   // ---- actions
+
+  /** A string value from the code ("a\\nb") as text, or "". */
+  const unquote = (v) => (v && /^"[\\s\\S]*"$/.test(v) ? v.slice(1, -1).replace(/\\\\n/g, "\\n") : v || "");
+  const noQuote = (s) => (s.includes('"') ? 'The text cannot hold a double quote (").' : null);
+
+  /** Label\u2026 / Comment\u2026 of a block or group: 'NAME ( label => "\u2026" );' (empty removes it). */
+  async function editTextSetting(name, key) {
+    const cur = unquote(findHint(src.value, name, key)?.pairs.find(([k]) => k === key)?.[1]);
+    const label = key === "label" ? "Label (empty: the name)" : "Comment (empty: none)";
+    const v = await ask(\`\${key === "label" ? "Label" : "Comment"} of \${name}\`, [{ key: "text", label, value: cur, multiline: key === "comment" }], (v) => noQuote(v.text));
+    if (!v) return;
+    const value = v.text ? \`"\${v.text.replace(/\\r?\\n/g, "\\\\n")}"\` : null;
+    edit((t) => editHint(t, name, (pairs) => [...pairs.filter(([k]) => k !== key), ...(value ? [[key, value]] : [])], key));
+  }
+
+  async function renameSignalDlg(sig) {
+    const v = await ask(\`Rename signal \${sig}\`, [{ key: "name", label: "Signal name", value: sig }], (v) =>
+      v.name === sig ? null : E.checkName(v.name, E.usedNames(src.value)),
+    );
+    if (v && v.name !== sig) edit((t) => E.renameSignal(t, sig, v.name));
+  }
+
+  const SIGNAL_KINDS = [["std_logic", "std_logic"], ["std_logic_vector", "std_logic_vector"], ["bus", "bus"], ["from its ports", "any"]];
+  async function signalTypeDlg(sig) {
+    const cur = E.signals(src.value).find((s) => s.name.toLowerCase() === sig.toLowerCase());
+    if (!cur) return toast(\`Signal \${sig} is not declared in the code.\`, true);
+    const t = cur.type ? E.parseType(cur.type) : { kind: "any", width: 8 };
+    const v = await ask(
+      \`Type of signal \${sig}\`,
+      [
+        { key: "kind", label: "Type", value: t.kind, options: SIGNAL_KINDS },
+        { key: "width", label: "Width (bits)", value: String(t.width), type: "number" },
+      ],
+      () => null,
+      widthFollowsKind,
+    );
+    if (v) edit((code) => E.setSignalType(code, sig, v.kind === "any" ? null : typeFrom(v, cur.type || undefined)));
+  }
+
+  /** A pin not connected yet: a new signal on it alone, drawn as a diagram port. */
+  async function diagramPortDlg(inst, port) {
+    const p = E.portInfo(src.value, inst, port);
+    const v = await ask(\`Diagram port for \${inst}.\${port}\`, [{ key: "name", label: "Signal name", value: E.freshSignal(src.value, port) }], (v) =>
+      E.checkName(v.name, E.usedNames(src.value)),
+    );
+    if (!v) return;
+    const type = p && p.type && p.type.trim().toLowerCase() !== "any" ? p.type : null;
+    edit((t) => ({ text: E.setAssoc(E.addSignal(t, v.name, type), inst, port, v.name), note: \`Diagram port \${v.name}. Drag it anywhere.\` }));
+  }
+
+  async function diagramTitleDlg() {
+    const v = await ask("Diagram title", [{ key: "title", label: "Title", value: E.diagramTitle(src.value) || "" }], (v) => (v.title ? noQuote(v.title) : "Write a title."));
+    if (v) edit((t) => E.setDiagramTitle(t, v.title));
+  }
+
+  // Library parts (gates, amplifiers, \u2026): placed as they are, their ports fixed.
+  let library = [];
+  api("/api/library").then((l) => (library = l), () => {});
+
+  /** Add an instance of a library part; \`at\` (layout point) places it there. */
+  async function addLibraryPart(at) {
+    if (!library.length) return toast("The library is not loaded yet.", true);
+    const used = E.usedNames(src.value);
+    let n = 1;
+    while (used.some((u) => u.toLowerCase() === \`u\${n}\`)) n++;
+    const v = await ask(
+      "Add library part",
+      [
+        { key: "part", label: "Part", value: library[0].name, options: library.map((c) => [\`\${c.name} \u2014 \${c.description}\`, c.name]) },
+        { key: "inst", label: "Instance name", value: \`U\${n}\` },
+      ],
+      (v) => E.checkName(v.inst, used),
+    );
+    if (!v) return;
+    edit((t) => {
+      let next = E.addInstance(t, v.part, v.inst);
+      if (at) next = setPosition(next, v.inst, Math.round(at.x / GRID) * GRID, Math.round(at.y / GRID) * GRID);
+      return { text: next, note: \`Added \${v.inst} : \${v.part}. Drag from its pins to connect.\` };
+    });
+  }
 
   async function addPortTo(inst, kind) {
     const info = E.instances(src.value).find((i) => i.name === inst);
@@ -3865,6 +4105,8 @@ api("/api/library")
       return { text: next, note: \`Added note \${v.name}. Drag it anywhere.\` };
     });
   }
+
+  document.getElementById("btn-add-note").addEventListener("click", () => addNote(null));
 
   async function editNote(name) {
     const cur = E.notes(src.value).find((x) => x.name.toLowerCase() === name.toLowerCase());
@@ -4037,6 +4279,7 @@ api("/api/library")
         })),
         { label: "Automatic side", run: () => edit((t) => E.setPortSide(t, hit.inst, hit.port, null)), disabled: !current, hint: "Back to the side its direction gives (in: input side, out: output side)" },
         "-",
+        { label: "Connect to a new diagram port\u2026", run: () => diagramPortDlg(hit.inst, hit.port), disabled: !!(p && p.signal), hint: "A signal on this pin alone, drawn as a terminal at the diagram's edge" },
         { label: "Disconnect", run: () => edit((t) => E.removeAssoc(t, hit.inst, hit.port)), disabled: !(p && p.signal) },
       ]);
       return;
@@ -4050,7 +4293,7 @@ api("/api/library")
         "-",
         { label: "Delete note", run: () => edit((t) => E.removeNote(t, name)) },
         "-",
-        colorItem(name),
+        colorItem(name, true), // the text's colour: the same tones as a signal's
       ]);
       return;
     }
@@ -4079,6 +4322,8 @@ api("/api/library")
         "-",
         { label: "Rename instance\u2026", run: () => renameInst(inst) },
         { label: "Rename component\u2026", run: () => renameComp(i.component), ...lib },
+        { label: "Label\u2026", run: () => editTextSetting(inst, "label"), hint: "The text in the box, in place of the name" },
+        { label: "Comment\u2026", run: () => editTextSetting(inst, "comment"), hint: "A small note inside the box" },
         "-",
         { label: "Delete instance", run: () => edit((t) => E.removeInstance(t, inst)) },
         "-",
@@ -4095,6 +4340,8 @@ api("/api/library")
       const g = E.groups(code).find((x) => x.name === name);
       openMenu(e.clientX, e.clientY, \`Group \${name}\`, [
         { label: "Rename group\u2026", run: () => renameGroupDlg(name) },
+        { label: "Label\u2026", run: () => editTextSetting(name, "label"), hint: "The frame's title, in place of the name" },
+        { label: "Comment\u2026", run: () => editTextSetting(name, "comment") },
         { label: "Ungroup", run: () => leaveGroup(g ? g.members : [], (t) => E.removeGroup(t, name)) },
         "-",
         { label: "Automatic position", run: () => applyText(clearPosition(src.value, name)), disabled: !hasPosition(code, name) },
@@ -4107,7 +4354,12 @@ api("/api/library")
     const net = netAt(e) || e.target.closest("g.hdl-terminal[data-signal]");
     if (net) {
       const sig = net.getAttribute("data-signal");
-      openMenu(e.clientX, e.clientY, \`Signal \${sig}\`, [colorItem(sig, true)]);
+      openMenu(e.clientX, e.clientY, \`Signal \${sig}\`, [
+        { label: "Rename signal\u2026", run: () => renameSignalDlg(sig) },
+        { label: "Type\u2026", run: () => signalTypeDlg(sig) },
+        "-",
+        colorItem(sig, true),
+      ]);
       return;
     }
     // Empty space: add a component where the click was.
@@ -4115,7 +4367,10 @@ api("/api/library")
     const p = toSvg(svg, e.clientX, e.clientY);
     openMenu(e.clientX, e.clientY, "Diagram", [
       { label: "Add component here\u2026", run: () => addComponent({ x: p.x - ox, y: p.y - oy }) },
+      { label: "Add library part here\u2026", run: () => addLibraryPart({ x: p.x - ox, y: p.y - oy }), hint: "A gate, amplifier, ADC, \u2026 with its own ports" },
       { label: "Add note here\u2026", run: () => addNote({ x: p.x - ox, y: p.y - oy }) },
+      "-",
+      { label: "Diagram title\u2026", run: diagramTitleDlg },
     ]);
   });
 
@@ -4607,7 +4862,7 @@ layout is
 end layout;
 \`\`\`
 
-\`note NAME is "text"\` draws a free text box; \`\\n\` starts a new line. Give it a \`position\` to put it anywhere, or leave it out to line the notes up below the drawing. Notes move nothing: blocks keep their place and wires may pass under a note, so put it on empty space. In the editor, drag a note to move it, or right-click empty space \u2192 *Add note here\u2026*.
+\`note NAME is "text"\` draws a free text box; \`\\n\` starts a new line. Give it a \`position\` to put it anywhere, or leave it out to line the notes up below the drawing. Notes move nothing: blocks keep their place and wires may pass under a note, so put it on empty space. In the editor, drag a note to move it, or add one with **+ Note** or right-click empty space \u2192 *Add note here\u2026*.
 `;function XBt(){let r=[{name:"Blank diagram",source:QBt}],i=/^```hdldiagram[^\n]*\n([\s\S]*?)^```\s*$/gm;for(let o of HBt.replace(/\r\n/g,`
 `).matchAll(i)){let c=o[1].replace(/\n$/,""),h=/diagram\s+"([^"]*)"|diagram\s+([\w-]+)/i.exec(c);r.push({name:h&&(h[1]??h[2])||`Example ${r.length}`,source:c+`
 `})}return r}var LFn={"app.js":RBt,"format.js":_Bt,"assist.js":DBt,"diagram-edit.js":jBt,"canvas.js":BBt},UBt=r=>`<script>${r.replace(/<\/script/gi,"<\\/script")}<\/script>`;function qBt(r){let i=LBt.replace(/<link rel="stylesheet" href="\/plugin.css">/,()=>`<style>${FBt}</style>`).replace(/<link rel="stylesheet" href="\/static\/app.css">/,()=>`<style>${NBt}</style>`);return i=i.replace(/<script src="\/static\/([\w.-]+)"><\/script>/g,(o,c)=>{let h=LFn[c];if(h===void 0)throw new Error(`editor page script not bundled: ${c}`);return(c==="app.js"?UBt(`window.HDL_HOST = parent.__hdlEditorHosts && parent.__hdlEditorHosts[${JSON.stringify(r)}];`):"")+UBt(h)}),i}var koe=class{constructor(i){this.vault=i;this.pending=new Map}get waiting(){return this.pending.size>0}add(i,o){let c=this.pending.get(i)??new Map;for(let[h,p]of o){let b=h;for(let[m,O]of c)if(Iie(O)===h){b=m;break}Iie(p)===b?c.delete(b):c.set(b,p)}c.size?this.pending.set(i,c):this.pending.delete(i)}async flush(){let i=[...this.pending];this.pending.clear();let o=0;for(let[c,h]of i)for(let p of this.vault.linkingNotes(c))p!==c&&await this.vault.process(p,b=>{let m=Lie(b,h,O=>O!==""&&this.vault.resolve(O,p)===c,Mie(b).skip);return m.length&&o++,CIt(b,m)});return o}};function oA(r,i,o=4e3){let c=0;for(;c<r.length&&c<i.length&&r[c]===i[c];)c++;let h=r.length,p=i.length;for(;h>c&&p>c&&r[h-1]===i[p-1];)h--,p--;let b=r.slice(0,c).map(O=>[0,O]),m=r.slice(h).map(O=>[0,O]);return[...b,...NFn(r.slice(c,h),i.slice(c,p),o),...m]}function NFn(r,i,o){let c=r.length,h=i.length;if(!c||!h||c+h>2e5)return[...r.map(k=>[1,k]),...i.map(k=>[2,k])];let p=Math.min(c+h,o),b=new Int32Array(3).fill(0),m=[],O=(k,T,S)=>k[S+T+1];for(let k=0;k<=p;k++){m.push(b);let T=new Int32Array(2*(k+1)+3);for(let S=-k;S<=k;S+=2){let M=S===-k||S!==k&&O(b,k,S-1)<O(b,k,S+1)?O(b,k,S+1):O(b,k,S-1)+1,L=M-S;for(;M<c&&L<h&&r[M]===i[L];)M++,L++;if(T[S+k+2]=M,M>=c&&L>=h)return RFn(r,i,m,T,k)}b=T}return[...r.map(k=>[1,k]),...i.map(k=>[2,k])]}function RFn(r,i,o,c,h){let p=[],b=r.length,m=i.length;for(let O=h;O>=0;O--){let k=o[O],T=b-m,S=q=>k[q+O+1],M=T===-O||T!==O&&S(T-1)<S(T+1)?T+1:T-1,L=O===0?0:S(M),_=O===0?0:L-M;for(;b>L&&m>_;)p.push([0,r[--b]]),m--;O>0&&(b===L?p.push([2,i[--m]]):p.push([1,r[--b]]))}return p.reverse()}var aA=r=>r.match(/[^\n]*\n|[^\n]+/g)??[],YBt=/^ {0,3}(`{3,}|~{3,})/;function TIe(r){let i=aA(r.replace(/\r\n?/g,`
