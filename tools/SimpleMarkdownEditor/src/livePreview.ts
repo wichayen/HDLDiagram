@@ -521,7 +521,7 @@ class TableWidget extends WidgetType {
           items.push({ title: `Align column ${a}${t.aligns[c] === a ? "  ✓" : ""}`, run: op(() => tableOps.align(view, t, c, t.aligns[c] === a ? null : a)) });
         }
       }
-      items.push({ title: st.widget.center ? "Align table left" : "Align table center", run: op(() => writeCenter(view, headerLineOf(view, dom), !st.widget.center)) });
+      items.push({ title: st.widget.center ? "Reset table align" : "Align table center", run: op(() => writeCenter(view, headerLineOf(view, dom), !st.widget.center)) });
       if (st.widget.widths) items.push({ title: "Reset column widths", run: op(() => writeWidths(view, headerLineOf(view, dom), null)) });
       items.push({
         title: "Edit table source",
