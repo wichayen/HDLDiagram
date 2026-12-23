@@ -6,9 +6,9 @@
 //
 //   </div>
 // The blank lines let the Markdown inside be read as Markdown. Live Preview shows the lines in
-// between centered, and the two tag lines faint.
-import type { EditorState, Text } from "@codemirror/state";
-import { Decoration, type DecorationSet, type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+// between centered, and the tags only while the cursor is in the block.
+import { type EditorState, type Range, StateField, type Text } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 
 const OPEN = /^[ \t]*<div[ \t]+align=["']?center["']?[ \t]*>[ \t]*$/i;
 const CLOSE = /^[ \t]*<\/div>[ \t]*$/i;
@@ -93,30 +93,30 @@ export function toggleCenter(view: EditorView) {
   });
 }
 
-/** Live Preview: the lines of a centered block centered, its tag lines faint. */
-export const centerLines = ViewPlugin.fromClass(
-  class {
-    decorations: DecorationSet;
-    constructor(view: EditorView) {
-      this.decorations = this.build(view);
-    }
-    update(u: ViewUpdate) {
-      if (u.docChanged || u.viewportChanged) this.decorations = this.build(u.view);
-    }
-    build(view: EditorView): DecorationSet {
-      const doc = view.state.doc;
-      const top = doc.lineAt(view.viewport.from).number;
-      const bottom = doc.lineAt(view.viewport.to).number;
-      const out = [];
-      for (const b of centerBlocks(doc)) {
-        if (b.close < top || b.open > bottom) continue;
-        for (let n = Math.max(b.open, top); n <= Math.min(b.close, bottom); n++) {
-          const cls = n === b.open || n === b.close ? "cm-lp-center-tag" : "cm-lp-center";
-          out.push(Decoration.line({ class: cls }).range(doc.line(n).from));
-        }
-      }
-      return Decoration.set(out);
-    }
-  },
-  { decorations: (v) => v.decorations },
-);
+/** Live Preview: the lines of a centered block centered. Its tag lines (with the blank line next
+ *  to each) are hidden unless the cursor is in the block, when they show faint, to be edited. */
+function build(state: EditorState): DecorationSet {
+  const doc = state.doc;
+  const sel = state.selection.ranges.map((r) => [doc.lineAt(r.from).number, doc.lineAt(r.to).number]);
+  const blank = (n: number) => !doc.line(n).text.trim();
+  const out: Range<Decoration>[] = [];
+  for (const b of centerBlocks(doc)) {
+    const editing = sel.some(([a, z]) => a <= b.close && z >= b.open);
+    const openEnd = !editing && b.open + 1 < b.close && blank(b.open + 1) ? b.open + 1 : b.open;
+    const closeStart = !editing && b.close - 1 > openEnd && blank(b.close - 1) ? b.close - 1 : b.close;
+    if (!editing) out.push(Decoration.replace({ block: true }).range(doc.line(b.open).from, doc.line(openEnd).to));
+    for (let n = openEnd + 1; n < closeStart; n++) out.push(Decoration.line({ class: "cm-lp-center" }).range(doc.line(n).from));
+    if (editing) {
+      out.push(Decoration.line({ class: "cm-lp-center-tag" }).range(doc.line(b.open).from));
+      out.push(Decoration.line({ class: "cm-lp-center-tag" }).range(doc.line(b.close).from));
+    } else out.push(Decoration.replace({ block: true }).range(doc.line(closeStart).from, doc.line(b.close).to));
+  }
+  return Decoration.set(out, true);
+}
+
+// A state field: decorations that hide whole lines may not come from a view plugin.
+export const centerLines = StateField.define<DecorationSet>({
+  create: build,
+  update: (deco, tr) => (tr.docChanged || tr.selection ? build(tr.state) : deco),
+  provide: (f) => EditorView.decorations.from(f),
+});

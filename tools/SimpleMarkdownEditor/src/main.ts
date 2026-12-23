@@ -1205,7 +1205,7 @@ function editorMenu(e: MouseEvent) {
   }
   if (!link) {
     const centered = centerAround(view.state, sel.from, sel.to) !== null;
-    items.push({ title: centered ? "Remove center" : "Center", run: () => (toggleCenter(view), view.focus()) });
+    items.push({ title: centered ? "Align left" : "Align center", run: () => (toggleCenter(view), view.focus()) });
   }
   const captions = captionMenu();
   if (captions) items.push(captions);
@@ -1718,7 +1718,7 @@ const commands: Command[] = [
   { id: "reload", name: "Reload from disk", keys: "Ctrl+R", run: () => void reload() },
   { id: "reset-widths", name: "Reset column widths of the table at the cursor", run: resetTableWidths },
   { id: "formatbar", name: "Formatting toolbar", run: () => setFormatBar(!flag("formatbar", true)), checked: () => flag("formatbar", true) },
-  { id: "center", name: "Center the selected lines (or remove centering)", run: () => (setMode("editing"), toggleCenter(view), view.focus()) },
+  { id: "center", name: "Align center / align left (the selected lines)", run: () => (setMode("editing"), toggleCenter(view), view.focus()) },
   { id: "number", name: "Number headings", run: () => numberHeadings() },
   { id: "unnumber", name: "Remove heading numbers", run: () => numberHeadings(true) },
   {
