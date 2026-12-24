@@ -1,6 +1,6 @@
 ---
 name: hdldiagram
-description: Write, fix, explain and review HDLDiagram code: the VHDL-style ```hdldiagram code blocks the HDLDiagram Obsidian plugin renders as System, Circuit and FPGA block diagrams. Use this skill whenever the user wants a block diagram drawn in Obsidian with hdldiagram, asks to turn a system description, schematic idea, image or list of parts into an hdldiagram block, pastes hdldiagram code that shows a syntax/validation error, asks what a piece of hdldiagram syntax means, or wants layout changes (rows, columns, regions, size, style simple/schematic/rtl). Also use it for "block diagram in my vault/note", "diagram แบบ VHDL", or editing the demo-vault notes of this repo, even if the word hdldiagram is not said.
+description: Write, fix, explain and review HDLDiagram code: the VHDL-style ```hdldiagram code blocks the HDLDiagram Obsidian plugin renders as System, Circuit and FPGA block diagrams. Use this skill whenever the user wants a block diagram drawn in Obsidian with hdldiagram, asks to turn a system description, schematic idea, image or list of parts into an hdldiagram block, pastes hdldiagram code that shows a syntax/validation error, asks what a piece of hdldiagram syntax means, or wants layout changes (rows, columns, regions, size, style simple/schematic/rtl). Also use it for "block diagram in my vault/note", "diagram แบบ VHDL", or editing the hdldiagram-vault notes of this repo, even if the word hdldiagram is not said.
 ---
 
 # HDLDiagram
@@ -81,7 +81,7 @@ The repo ships the real parser and validator, so check code instead of guessing:
 
 ```bash
 # A Markdown note (checks every top-level ```hdldiagram block) or a bare .hdl text file
-npx tsx .claude/skills/hdldiagram/scripts/check.mts "demo-vault/My Note.md"
+npx tsx .claude/skills/hdldiagram/scripts/check.mts "hdldiagram-vault/My Note.md"
 # From stdin
 cat diagram.hdl | npx tsx .claude/skills/hdldiagram/scripts/check.mts -
 ```

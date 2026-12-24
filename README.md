@@ -36,7 +36,7 @@ Renders as:
 
 ## Install
 
-Install from GitHub with [BRAT](https://github.com/TfTHacker/obsidian42-brat) (`wichayen/HDLDiagram`), or download `main.js`, `manifest.json` and `styles.css` from [Releases](https://github.com/wichayen/HDLDiagram/releases) into `<vault>/.obsidian/plugins/hdldiagram/`. Full steps (Thai): `demo-vault/คู่มือ Syntax HDLDiagram.md` §0.
+Install from GitHub with [BRAT](https://github.com/TfTHacker/obsidian42-brat) (`wichayen/HDLDiagram`), or download `main.js`, `manifest.json` and `styles.css` from [Releases](https://github.com/wichayen/HDLDiagram/releases) into `<vault>/.obsidian/plugins/hdldiagram/`. Full steps (Thai): `hdldiagram-vault/คู่มือ Syntax HDLDiagram.md` §0.
 
 ## Release
 
@@ -60,7 +60,7 @@ npm install
 npm run build; npm run install-demo
 ```
 
-Then in Obsidian: **Open folder as vault** → select `demo-vault`. When prompted, choose **Trust author and enable plugins**, then open **HDLDiagram Showcase.md** in Reading View.
+Then in Obsidian: **Open folder as vault** → select `hdldiagram-vault`. When prompted, choose **Trust author and enable plugins**, then open **HDLDiagram Showcase.md** in Reading View.
 
 To preview without Obsidian (same rendering core), run `npm run preview` and open `preview.html` in a browser.
 
@@ -74,7 +74,7 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 | Types `std_logic`, `std_logic_vector(a downto/to b)`, `bus`; port type `any` (or none written) connects to every type; untyped `signal x;` takes its type from the ports | Done |
 | Validation: unknown component/port/signal, duplicates, type and width mismatch, multiple drivers (bus exempt), unconnected inputs | Done |
 | Diagnostics with line:column, syntax vs. semantic | Done |
-| Standard Component Library: digital (`gate-*`, `dff`, `mux`), circuit (`amplifier`, `opamp`, `comparator`, `filter-lp/hp/bp`, `summer`, `switch`, `mixer`, `oscillator`, `antenna`, `sensor`, `adc`, `dac`, `battery`, `dcdc`, `regulator`), system/FPGA (`cpu`, `fpga`, `memory`, `axi-dma`, `pll`). See `demo-vault/Component Library.md` | Done |
+| Standard Component Library: digital (`gate-*`, `dff`, `mux`), circuit (`amplifier`, `opamp`, `comparator`, `filter-lp/hp/bp`, `summer`, `switch`, `mixer`, `oscillator`, `antenna`, `sensor`, `adc`, `dac`, `battery`, `dcdc`, `regulator`), system/FPGA (`cpu`, `fpga`, `memory`, `axi-dma`, `pll`). See `hdldiagram-vault/Component Library.md` | Done |
 | Signal styles: thin / thick + width label / hollow block arrow (`bus`); arrowheads at `in`/`inout` ports for every type; bus ports and parallel bus wires get extra room so the arrows do not overlap; the wires of a signal that feeds several blocks share one trunk, with junction dots, also when blocks are placed by hand | Done |
 | ELK.js layered layout, orthogonal routing, junction dots, off-diagram terminals | Done |
 | `layout is ... end layout;`: `style`, `direction`, `mode`, `routing`; per instance `X ( row => 1, column => 2, region => top-left, size => (W, H), label => "...", comment => "...", color => blue, position => (x, y), locked => true, ports => declared );` (`ports => declared` keeps the component's port order on each side instead of following the wires); per signal `sig ( color => red );` (wire, arrows and labels in a dark tone of the colour; diagram ports also take `position`); per port `X.clk ( side => top );`; groups `group G is A, B;` drawn as a titled frame, member positions relative to the group; notes `note N is "text";` (free text boxes, `\n` for a new line) placed with `N ( position => (x, y) );`, otherwise in a row below the drawing | Done |

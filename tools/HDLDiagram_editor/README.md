@@ -41,7 +41,7 @@ The editor opens in your browser at `http://127.0.0.1:8765/`. Stop it with `Ctrl
 Open a file straight away (relative paths are from the folder you are in):
 
 ```powershell
-uv run editor.py "..\demo-vault\Simple System Block Diagram.md"
+uv run editor.py "..\hdldiagram-vault\Simple System Block Diagram.md"
 ```
 
 Options: `--port 9000` (or `--port 0` for any free port), `--no-browser`. If the port is already in use (for example, a second editor), the editor picks a free port and prints the address.

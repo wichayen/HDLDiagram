@@ -1,9 +1,9 @@
-// Copies the built plugin into demo-vault/.obsidian/plugins/hdldiagram and enables it.
+// Copies the built plugin into hdldiagram-vault/.obsidian/plugins/hdldiagram and enables it.
 // Usage: npm run build && npm run install-demo   (optionally: node scripts/install-demo.mjs <vault-path>)
 import { copyFileSync, existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-const vault = resolve(process.argv[2] ?? "demo-vault");
+const vault = resolve(process.argv[2] ?? "hdldiagram-vault");
 const pluginDir = join(vault, ".obsidian", "plugins", "hdldiagram");
 
 if (!existsSync("main.js")) {

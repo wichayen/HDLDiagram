@@ -54,7 +54,7 @@ cd HDLDiagram; npm install; npm run build
 node scripts/install-demo.mjs "D:\path\to\MyVault"
 ```
 
-script จะคัดลอกไฟล์ไปที่ `<vault>/.obsidian/plugins/hdldiagram/` และเปิดใช้งานให้ (ไม่ใส่ path จะติดตั้งลง `demo-vault` ในโปรเจกต์)
+script จะคัดลอกไฟล์ไปที่ `<vault>/.obsidian/plugins/hdldiagram/` และเปิดใช้งานให้ (ไม่ใส่ path จะติดตั้งลง `hdldiagram-vault` ในโปรเจกต์)
 
 ### 0.4 ออก Release ใหม่ (สำหรับเจ้าของ repo)
 
