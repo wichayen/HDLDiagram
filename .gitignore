@@ -16,6 +16,3 @@ demo-vault/.obsidian/plugins/hdldiagram/manifest.json
 .venv/
 __pycache__/
 
-# Windows launcher for the Markdown editor (built locally: tools/SimpleMarkdownEditor/launcher/build.ps1)
-tools/SimpleMarkdownEditor/SimpleMarkdownEditor.exe
-tools/SimpleMarkdownEditor/SimpleMarkdownEditor.old.exe

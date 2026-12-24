@@ -1,4 +1,0 @@
-# Simple Markdown editor: Python dependencies.
-# editor.py (the development server) uses only the Python standard library (http.server, json,
-# subprocess, tkinter), so there are no third-party packages to install. SimpleMarkdownEditor.exe
-# needs no Python at all (see README.md).

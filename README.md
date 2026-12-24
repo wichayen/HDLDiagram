@@ -95,10 +95,13 @@ To preview without Obsidian (same rendering core), run `npm run preview` and ope
 
 ## Tools
 
-[tools/](tools/README.md) holds two local helper apps (Python + the repo's Node packages):
+[tools/](tools/README.md) holds a local helper app (Python + the repo's Node packages):
 
 - [HDLDiagram_editor](tools/HDLDiagram_editor/README.md): edit one diagram with live preview; the plugin's **Edit** button opens it inside Obsidian.
-- [SimpleMarkdownEditor](tools/SimpleMarkdownEditor/README.md): edit one Markdown file with an Obsidian-style preview that draws `mermaid`, `wavedrom` and `hdldiagram` blocks.
+
+To edit whole Markdown notes outside Obsidian, with `hdldiagram` blocks drawn by this plugin's
+renderer, see [HongMdEditor](https://github.com/wichayen/HongMdEditor) (formerly
+`tools/SimpleMarkdownEditor`).
 
 ## Development
 

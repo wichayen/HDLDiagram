@@ -1,5 +1,5 @@
 // esbuild plugin: "editor-static:x" imports tools/HDLDiagram_editor/static/x as text (the HDLDiagram
-// editor page, src/editorPage.ts). Used by the plugin build and the Markdown editor build.
+// editor page, src/editorPage.ts). Used by the plugin build (HongMdEditor has its own copy, reading this repo as a package).
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
